@@ -29,6 +29,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const [follow, setFollow] = useState(false);
   const [open, setOpen] = useState<'menu' | 'catch' | 'caught' | null>(null);
   const [placing, setPlacing] = useState(false);
+  const [walked, setWalked] = useState(false);
 
   const hiding = game.phase === 'hiding';
   const zone = game.live!;
@@ -101,7 +102,10 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           net.send({ t: 'decoy', at });
           setPlacing(false);
         }
-      : game.practice ? (at) => locator.walk(at) : null;
+      : game.practice ? (at) => {
+          setWalked(true);
+          locator.walk(at);
+        } : null;
     return () => {
       map.onTap = null;
     };
@@ -181,6 +185,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       </div>
 
       <div ref={panel} className="panel play">
+        {game.practice && !walked && !placing && you.role !== 'out' && <p className="armed">Tap the map to walk there.</p>}
         {placing ? (
           <div className="placing">
             <span><b>Tap the map to place your decoy</b><small>Hunters will see you there at the next ping.</small></span>

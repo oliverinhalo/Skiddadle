@@ -1,0 +1,47 @@
+name: Apps
+# Builds an Android app you can install straight away, and checks the iOS app compiles.
+# Set the repository variable SERVER_URL to your deployed address first
+# (Settings > Secrets and variables > Actions > Variables).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ['android/**', 'ios/**', 'capacitor.config.ts', '.github/workflows/apps.yml']
+permissions:
+  contents: read
+env:
+  # Without the variable the build still proves everything compiles, but the app has no server.
+  VITE_SERVER_URL: ${{ vars.SERVER_URL || 'https://set-server-url.invalid' }}
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npm run build:app
+      - run: npx cap sync android
+      - run: ./gradlew assembleDebug
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        if: vars.SERVER_URL != ''
+        with:
+          name: skiddadle-android
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build:app
+      - run: npx cap sync ios
+      - run: >
+          xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+        working-directory: ios/App

@@ -84,6 +84,8 @@ export default {
 const TICK = 1000;
 const SAVE_EVERY = 10_000;
 const MAX_MESSAGE = 8192;
+/** Per connection, per second. Far more than the app ever sends. */
+const MAX_RATE = 30;
 
 /** One of these per game code. Holds the sockets, the clock and the storage. */
 export class GameRoom extends DurableObject<Env> {
@@ -91,6 +93,7 @@ export class GameRoom extends DurableObject<Env> {
   private timer: ReturnType<typeof setInterval> | null = null;
   private savedAt = 0;
   private moved = false;
+  private rates = new WeakMap<WebSocket, { second: number; count: number }>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -144,6 +147,7 @@ export class GameRoom extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (!this.game) return ws.close(4004, 'gone');
     if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return ws.close(1009, 'too big');
+    if (this.flooding(ws)) return;
     let m: ClientMsg;
     try {
       m = JSON.parse(raw);
@@ -172,6 +176,14 @@ export class GameRoom extends DurableObject<Env> {
         socket.close(4001, 'left');
       }
     }
+  }
+
+  private flooding(ws: WebSocket): boolean {
+    const second = Math.floor(Date.now() / 1000);
+    const rate = this.rates.get(ws);
+    if (rate?.second === second) return ++rate.count > MAX_RATE;
+    this.rates.set(ws, { second, count: 1 });
+    return false;
   }
 
   private greet(ws: WebSocket, m: ClientMsg, now: number) {

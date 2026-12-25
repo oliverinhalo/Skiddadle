@@ -13,8 +13,8 @@
   --primary: #10162f;
   --on-primary: #ffffff;
   --shadow: 0 1px 2px rgb(16 22 47 / 0.08), 0 12px 32px rgb(16 22 47 / 0.14);
-  --top: env(safe-area-inset-top, 0px);
-  --bottom: env(safe-area-inset-bottom, 0px);
+  --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   color-scheme: light;
 }
 :root[data-theme='night'] {
@@ -361,7 +361,7 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .pip.exposed b { animation: throb 0.9s infinite; border-color: var(--sun); }
 
 /* ---- wide screens ---- */
-@media (min-width: 900px) {
+@media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {
   .home { display: block; }
   .chase { inset: 0; height: 100dvh; }
   .home-top { position: absolute; right: 0; top: 0; z-index: 1; }
@@ -379,7 +379,7 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
   .game .maplibregl-ctrl-top-left.maplibregl-ctrl-top-left { top: 8px; left: auto; right: 76px; }
   .game:has(.alarm) .map-tools { top: 18px; }
 }
-@media (max-height: 640px) and (max-width: 899px) {
+@media (max-height: 640px) and (orientation: portrait) {
   .home { grid-template-rows: minmax(104px, 1fr) auto; }
   .lobby { top: 24dvh; }
   .results { top: 26dvh; }

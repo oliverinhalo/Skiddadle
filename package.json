@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -23,7 +23,6 @@
     "@capacitor/android": "^9.2.1",
     "@capacitor/app": "^9.0.3",
     "@capacitor/core": "^9.2.1",
-    "@capacitor/geolocation": "^9.0.1",
     "@capacitor/haptics": "^9.0.0",
     "@capacitor/ios": "^9.2.1",
     "@capacitor/local-notifications": "^9.0.1",
@@ -36,7 +35,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.7.2",
+    "@capacitor/cli": "^9.2.1",
     "@cloudflare/workers-types": "^5.20261223.1",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.12",

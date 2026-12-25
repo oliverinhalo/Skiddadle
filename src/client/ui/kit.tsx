@@ -185,7 +185,7 @@ export function QrCode({ text }: { text: string }) {
 
 // ---- layout ------------------------------------------------------------------------
 
-export const wide = matchMedia('(min-width: 900px)');
+export const wide = matchMedia('(min-width: 900px), (orientation: landscape) and (min-width: 600px)');
 
 /** Tells the map which part of itself is hidden, and calls back when that changes. */
 export function useClearance(map: MapEngine, panel: RefObject<HTMLElement | null>, top: number, after: () => void) {

@@ -24,29 +24,23 @@ export function App() {
     window.addEventListener('popstate', go);
     const idle = setTimeout(loadGame, 1500);
     const offError = net.onError((msg) => toast(msg, 'warn'));
-    let offLink = () => {};
+    let offBack = () => {};
     if (native) {
       void import('@capacitor/app').then(async ({ App: Shell }) => {
-        const open = await Shell.addListener('appUrlOpen', ({ url }) => {
-          net.visit(codeIn(new URL(url).pathname.slice(1)));
-        });
         // Android's back gesture should not drop anyone out of a running game.
         const back = await Shell.addListener('backButton', () => {
-          if (!net.get().code) void Shell.minimizeApp();
-          else if (!net.get().state) net.visit(null);
+          const { code, state } = net.get();
+          if (code && !state) net.visit(null);
           else void Shell.minimizeApp();
         });
-        offLink = () => {
-          void open.remove();
-          void back.remove();
-        };
+        offBack = () => void back.remove();
       });
     }
     return () => {
       window.removeEventListener('popstate', go);
       clearTimeout(idle);
       offError();
-      offLink();
+      offBack();
     };
   }, []);
 
