@@ -1,0 +1,95 @@
+export interface Settings {
+  /** Minutes of hunting, after the head start. */
+  duration: number;
+  hunters: number;
+  /** Seconds between runner pings. */
+  pingEvery: number;
+  /** Seconds runners get before hunters are released. */
+  headStart: number;
+  /** Number of times the zone closes. 0 keeps it still. */
+  shrinks: number;
+  /** Final size as a percentage of the starting radius. */
+  finalPct: number;
+  /** Whether each new circle can drift off centre. */
+  wander: boolean;
+  /** Runners see hunters live. */
+  huntersLive: boolean;
+  /** Runners see each other. */
+  runnersTogether: boolean;
+  /** Caught runners switch sides rather than sit out. */
+  infection: boolean;
+  /** Seconds outside the zone before the penalty lands. */
+  grace: number;
+  penalty: 'reveal' | 'out';
+  /** Uses of each power-up per player. 0 turns them off. */
+  powerups: number;
+}
+
+export const DEFAULTS: Settings = {
+  duration: 30,
+  hunters: 1,
+  pingEvery: 120,
+  headStart: 120,
+  shrinks: 4,
+  finalPct: 15,
+  wander: true,
+  huntersLive: true,
+  runnersTogether: true,
+  infection: true,
+  grace: 20,
+  penalty: 'reveal',
+  powerups: 1,
+};
+
+export const RANGES = {
+  duration: [5, 180],
+  hunters: [1, 20],
+  pingEvery: [10, 1800],
+  headStart: [0, 900],
+  shrinks: [0, 8],
+  finalPct: [5, 80],
+  grace: [5, 120],
+  powerups: [0, 5],
+} as const satisfies Partial<Record<keyof Settings, readonly [number, number]>>;
+
+export const PRESETS: { id: string; name: string; blurb: string; settings: Partial<Settings> }[] = [
+  {
+    id: 'classic',
+    name: 'Classic',
+    blurb: '30 min, pings every 2 min',
+    settings: { duration: 30, pingEvery: 120, headStart: 120, shrinks: 4, finalPct: 15 },
+  },
+  {
+    id: 'blitz',
+    name: 'Blitz',
+    blurb: '10 min, pings every 30 sec',
+    settings: { duration: 10, pingEvery: 30, headStart: 45, shrinks: 3, finalPct: 15 },
+  },
+  {
+    id: 'epic',
+    name: 'Epic',
+    blurb: '90 min, pings every 5 min',
+    settings: { duration: 90, pingEvery: 300, headStart: 300, shrinks: 6, finalPct: 10 },
+  },
+];
+
+/** Applies untrusted changes, dropping unknown keys and clamping the rest. */
+export function mergeSettings(current: Settings, patch: unknown): Settings {
+  const next: Settings = { ...current };
+  if (!patch || typeof patch !== 'object') return next;
+  const out = next as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(patch)) {
+    if (!Object.hasOwn(DEFAULTS, key)) continue;
+    if (Object.hasOwn(RANGES, key)) {
+      const [min, max] = RANGES[key as keyof typeof RANGES];
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        out[key] = Math.min(max, Math.max(min, Math.round(value)));
+      }
+    } else if (key === 'penalty') {
+      if (value === 'reveal' || value === 'out') out[key] = value;
+    } else if (typeof value === 'boolean') {
+      out[key] = value;
+    }
+  }
+  return next;
+}
