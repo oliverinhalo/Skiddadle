@@ -1,5 +1,7 @@
 # Skiddadle
 
+**[Play now](https://skiddadle.jacobelilevy.workers.dev)** · **[Download for Android](https://github.com/oliverinhalo/Skiddadle/releases/latest/download/skiddadle.apk)** · [All downloads](https://github.com/oliverinhalo/Skiddadle/releases/latest)
+
 Real-world hide and seek on a live map. One person starts a game and shares a five-letter code. Friends join from any phone, the host draws the zone, and the hunt is on.
 
 ![Home, lobby, hunter, runner at night, and results](docs/screens.png)
@@ -52,7 +54,7 @@ If your token can reach more than one Cloudflare account, also add the secret `C
 |---|---|
 | Website | Goes live a few minutes after a change reaches `main`. Open pages move to the new version when nobody is mid-game |
 | Android and iPhone apps | They show the live website, so they change with it. Nothing to download |
-| Android download | Rebuilt and published under **Releases** only when the app shell itself changes, such as a new icon or permission |
+| Downloads | Every update adds a numbered version under **Releases**, with the Android and iPhone builds. People only need a new one when the app shell itself changes, such as a new icon or permission |
 
 If a test fails, nothing is published and the old version stays up. A game in progress survives an update: players reconnect and carry on.
 
@@ -62,7 +64,7 @@ The website works everywhere. The apps add one thing: they keep sharing your loc
 
 **Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store.
 
-**iPhone.** Use Safari, then **Share > Add to Home Screen**. The real app needs a Mac with Xcode and an Apple developer account:
+**iPhone.** Use Safari, then **Share > Add to Home Screen**. Each release also has `skiddadle-iphone-unsigned.ipa`. Apple only lets it install once it is signed with an Apple account, which tools such as Sideloadly or AltStore can do. To build and sign it yourself, on a Mac with Xcode:
 
 ```sh
 SERVER_URL=https://skiddadle.your-name.workers.dev npm run ios
@@ -79,7 +81,8 @@ Use `npm run android` the same way for Android Studio.
 | `src/server/index.ts` | The Cloudflare Worker, with one Durable Object per game code |
 | `src/client` | The website and apps: React, with MapLibre for the map |
 | `android`, `ios` | Capacitor shells that open the live website |
-| `.github/workflows/ship.yml` | Tests, deploys, checks the live site, then publishes the Android app |
+| `.github/workflows/ship.yml` | Tests, deploys, checks the live site, then publishes the downloads |
+| `.github/workflows/apps.yml` | Builds the Android and iPhone apps |
 
 ```sh
 npm test            # rules, geometry, and a real server that gets killed mid-game

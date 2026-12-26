@@ -1,12 +1,20 @@
 name: Apps
-# Makes sure changes to the native projects still compile. Ship publishes the real Android app.
+# Builds the phone apps. Ship uses this for the downloads it publishes, and pull
+# requests that touch the native projects use it to prove they still build.
 on:
   pull_request:
     paths: ['android/**', 'ios/**', 'app-shell/**', 'capacitor.config.ts', 'package-lock.json', 'scripts/sync.mjs', '.github/workflows/apps.yml']
+  workflow_call:
+    inputs:
+      server_url: { type: string, required: true }
+    secrets:
+      ANDROID_KEY: { required: false }
 permissions:
   contents: read
 env:
-  SERVER_URL: https://skiddadle.invalid
+  SERVER_URL: ${{ inputs.server_url || 'https://skiddadle.invalid' }}
+  BUILD_NUMBER: ${{ github.run_number }}
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -18,8 +26,23 @@ jobs:
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - run: npm ci
       - run: node scripts/sync.mjs android
-      - run: ./gradlew assembleDebug
-        working-directory: android
+      - name: Build
+        env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+        run: |
+          KIND=debug
+          if [ -n "$ANDROID_KEY" ]; then
+            printf '%s' "$ANDROID_KEY" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/key.p12"
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/key.p12"
+            KIND=release
+          elif [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "::warning title=Android app is not signed with your key::Add the ANDROID_KEY secret. Until then, each new version has to be uninstalled before the next one installs."
+          fi
+          (cd android && ./gradlew "assemble${KIND^}")
+          cp "android/app/build/outputs/apk/$KIND/app-$KIND.apk" skiddadle.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: skiddadle.apk, if-no-files-found: error, retention-days: 7 }
+
   ios:
     runs-on: macos-latest
     steps:
@@ -28,7 +51,16 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: node scripts/sync.mjs ios
-      - run: >
-          xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator
-          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
-        working-directory: ios/App
+      - name: Build
+        # Unsigned: only an Apple account can sign it, and the person installing it does that.
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" \
+            CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="1.0.$BUILD_NUMBER" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" build
+          mkdir Payload
+          cp -R "$RUNNER_TEMP/build/Build/Products/Release-iphoneos/App.app" Payload/
+          test -f Payload/App.app/public/index.html
+          grep -q "$SERVER_URL" Payload/App.app/capacitor.config.json
+          zip -qry skiddadle-iphone-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: ios, path: skiddadle-iphone-unsigned.ipa, if-no-files-found: error, retention-days: 7 }
