@@ -45,7 +45,9 @@ public class LivePlugin extends Plugin {
      * and it goes when the app does. A test checks that the plugin still uses this number.
      */
     private static final int SLOT = 28351;
-    private static final String CHANNEL = "live";
+    private static final String CHANNEL = "game";
+    /** What version 1.0.6 used. It was of low importance, and an app can never raise that. */
+    private static final String OLD_CHANNEL = "live";
     private static final String DISMISSED = "app.skiddadle.LIVE_DISMISSED";
 
     /** Without the location service, a notification outlives the app. So it lasts this long, and is renewed. */
@@ -84,8 +86,12 @@ public class LivePlugin extends Plugin {
         notifications = ContextCompat.getSystemService(getContext(), NotificationManager.class);
         // Anything still here is from before the app was closed.
         notifications.cancel(SLOT);
-        // Low importance: it is there to be looked at, and never makes a sound.
-        NotificationChannel channel = new NotificationChannel(CHANNEL, "Live game", NotificationManager.IMPORTANCE_LOW);
+        notifications.deleteNotificationChannel(OLD_CHANNEL);
+        // It is there to be looked at, and never makes a sound. Newer phones keep anything of low importance off
+        // the lock screen, so it is of normal importance with the sound and the buzz taken out.
+        NotificationChannel channel = new NotificationChannel(CHANNEL, "Live game", NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setSound(null, null);
+        channel.enableVibration(false);
         channel.setDescription("The clock and the nearest player, on the lock screen and in the status bar.");
         channel.setShowBadge(false);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
