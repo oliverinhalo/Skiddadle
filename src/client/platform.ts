@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, type PluginListenerHandle, registerPlugin } from '@capacitor/core';
 
 export const native = Capacitor.isNativePlatform();
 export const isIOS =
@@ -9,9 +9,23 @@ export const isIOS =
 /** The apps open the live site too, so this is always the game's own server. */
 export const SERVER = location.origin;
 
-/** Set by the Ship workflow. Offered only where it can be installed. */
-export const APK_URL: string | null =
-  (!native && /Android/.test(navigator.userAgent) && (import.meta.env.VITE_APK_URL as string | undefined)) || null;
+/** Where the newest Android app is. Set by the Ship workflow. */
+export const LATEST_APK = (import.meta.env.VITE_APK_URL as string | undefined) || null;
+/** Offered only where it can be installed. */
+export const APK_URL = !native && /Android/.test(navigator.userAgent) ? LATEST_APK : null;
+
+/** The Android app's own abilities, in ShellPlugin.java. */
+export interface ShellPlugin {
+  about(): Promise<{ version: number; shell: string; allowed: boolean; quiet: boolean }>;
+  allow(): Promise<{ allowed: boolean }>;
+  download(o: { url: string; version: number }): Promise<void>;
+  install(o: { version: number }): Promise<void>;
+  buzz(o: { pattern: number[] }): Promise<void>;
+  addListener(event: 'progress', fn: (e: { percent: number }) => void): Promise<PluginListenerHandle>;
+}
+export const Shell = registerPlugin<ShellPlugin>('Shell');
+/** Apps installed before it existed do not have it. */
+export const hasShell = native && Capacitor.isPluginAvailable('Shell');
 
 /** An iPhone showing the website in a browser, rather than from its own icon. */
 export const iPhoneBrowser =

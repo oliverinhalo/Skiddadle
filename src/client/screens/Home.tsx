@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { CODE_LENGTH, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
+import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../appUpdate';
 import { net, useNet } from '../net';
 import { APK_URL, iPhoneBrowser, isIOS, native, store } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
@@ -12,6 +13,7 @@ export function Home() {
   const { code, link, bye } = useNet();
   const theme = useTheme();
   const canvas = useRef<HTMLCanvasElement>(null);
+  const update = useAppUpdate();
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | null>(null);
@@ -46,10 +48,8 @@ export function Home() {
     <main className="home">
       <header className="home-head">
         <Wordmark />
-        <div className="home-sub">
-          <p className="lede">Hide and seek across the whole neighbourhood.</p>
-          <IconButton icon={theme === 'night' ? 'sun' : 'moon'} label={theme === 'night' ? 'Day colours' : 'Night colours'} onClick={toggleTheme} />
-        </div>
+        <p className="lede">Hide and seek, all over town.</p>
+        <IconButton icon={theme === 'night' ? 'sun' : 'moon'} label={theme === 'night' ? 'Day colours' : 'Night colours'} onClick={toggleTheme} />
       </header>
       <div className="chase-box"><canvas ref={canvas} className="chase" aria-hidden="true" /></div>
       <section className="home-foot">
@@ -60,18 +60,19 @@ export function Home() {
             <button type="button" className="button" onClick={() => net.visit(null)}>Cancel</button>
           </div>
         ) : code ? <JoinForm key={code} code={code} /> : <>
+          {update && <UpdateLine update={update} />}
           <div className="slabs">
             {unfinished && (
               <button type="button" className="slab back" onClick={() => net.visit(unfinished)}>
-                Back to game {unfinished} <Icon name="arrow" size={28} turn={90} />
+                Back to game {unfinished} <Icon name="arrow" size={22} turn={90} />
               </button>
             )}
             <button type="button" className="slab go" disabled={busy}
               onClick={() => (savedName() ? void make(savedName(), false) : setOpen('start'))}>
-              {busy ? 'Making your game' : 'Start a game'} <Icon name="arrow" size={28} turn={90} />
+              {busy ? 'Making your game' : 'Start a game'} <Icon name="arrow" size={22} turn={90} />
             </button>
             <button type="button" className="slab ink" disabled={busy} onClick={() => setOpen('join')}>
-              Join with a code <Icon name="arrow" size={28} turn={90} />
+              Join a game <Icon name="arrow" size={22} turn={90} />
             </button>
           </div>
           <nav className="home-links">
@@ -103,6 +104,43 @@ export function Home() {
   );
 }
 
+/** Android app only: a newer version of the app itself is out. */
+function UpdateLine({ update }: { update: AppUpdate }) {
+  if (update.step === 'byHand') {
+    return (
+      <a className="update-line" href={update.url} target="_blank" rel="noreferrer">
+        <span><b>Get the new app</b><small>Do this once. After that it updates itself.</small></span>
+        <Icon name="arrow" size={22} turn={180} />
+      </a>
+    );
+  }
+  if (update.step === 'getting' || update.step === 'installing') {
+    return (
+      <div className="update-line" role="status">
+        <span><b>{update.step === 'getting' ? `Getting the update, ${update.percent}%` : 'Putting it in'}</b>
+          <small>The app will close. Open it again to play.</small></span>
+        <i style={{ transform: `scaleX(${update.step === 'getting' ? update.percent / 100 : 1})` }} />
+      </div>
+    );
+  }
+  return <>
+    <button type="button" className="update-line" onClick={() => updateApp()}>
+      <span><b>Update the app</b><small>{update.step === 'ready' && update.quiet ? 'Or leave it, and it updates when you put the app away.' : 'It takes a few seconds.'}</small></span>
+      <Icon name="arrow" size={22} turn={180} />
+    </button>
+    {update.step === 'permission' && (
+      <Sheet title="Let it update itself" onClose={dismissPermission}>
+        <ol className="steps">
+          <li><span><b>Switch on Allow from this source</b> on the page that opens next.</span></li>
+          <li><span><b>Come back here.</b> The update starts by itself.</span></li>
+        </ol>
+        <p className="aside">You only do this once. Android will only accept updates made by the same people as this app.</p>
+        <button type="button" className="slab go" onClick={() => updateApp(true)}>Open that page <Icon name="arrow" size={22} turn={90} /></button>
+      </Sheet>
+    )}
+  </>;
+}
+
 const explain = (e: unknown) =>
   e instanceof TypeError ? 'Could not reach the server. Check your signal.' : (e as Error).message;
 
@@ -118,7 +156,7 @@ export function NameForm({ action, onDone }: { action: string; onDone: (name: st
     }}>
       <NameField value={name} onChange={setName} autoFocus />
       {problem && <p className="problem" role="alert">{problem}</p>}
-      <button className="slab go">{action} <Icon name="arrow" size={28} turn={90} /></button>
+      <button className="slab go">{action} <Icon name="arrow" size={22} turn={90} /></button>
     </form>
   );
 }
@@ -159,7 +197,7 @@ function JoinForm({ code }: { code: string }) {
         <NameField value={name} onChange={setName} autoFocus={!name} />
         {problem && <p className="problem" role="alert">{problem}</p>}
       </div>
-      <button className="slab go" disabled={link !== 'idle'}>{link === 'idle' ? 'Join game' : 'Joining'} <Icon name="arrow" size={28} turn={90} /></button>
+      <button className="slab go" disabled={link !== 'idle'}>{link === 'idle' ? 'Join game' : 'Joining'} <Icon name="arrow" size={22} turn={90} /></button>
       <nav className="home-links">
         <button type="button" className="text-button" onClick={() => net.visit(null)}>Use a different code</button>
       </nav>
@@ -205,7 +243,7 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
         </label>
         <NameField value={name} onChange={setName} />
         {problem && <p className="problem" role="alert">{problem}</p>}
-        <button className="slab go" disabled={busy}>Join <Icon name="arrow" size={28} turn={90} /></button>
+        <button className="slab go" disabled={busy}>Join <Icon name="arrow" size={22} turn={90} /></button>
       </form>
     </Sheet>
   );

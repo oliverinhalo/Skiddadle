@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LatLng } from '../../shared/geo';
 import type { Place } from '../../shared/protocol';
-import { type Zone, ZONE_LIMITS, checkZone, zoneArea, zoneCenter } from '../../shared/zone';
+import { type Zone, ZONE_LIMITS, checkZone, finalRadius, zoneArea, zoneCenter } from '../../shared/zone';
 import { play } from '../fx';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
@@ -14,8 +14,8 @@ const MIN = Math.log(ZONE_LIMITS.minRadius);
 const MAX = Math.log(5000);
 
 /** Tap to place a circle, or tap out the corners of any shape. */
-export function ZoneEditor({ map, zone, near, onSave, onCancel }: {
-  map: MapEngine; zone: Zone | null; near: LatLng | null; onSave: (z: Zone) => void; onCancel: () => void;
+export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
+  map: MapEngine; zone: Zone | null; near: LatLng | null; finalPct: number | null; onSave: (z: Zone) => void; onCancel: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const { me, gps } = useMe();
@@ -41,13 +41,15 @@ export function ZoneEditor({ map, zone, near, onSave, onCancel }: {
   useClearance(map, panel, 66, () => map.fitZone());
 
   useEffect(() => {
-    map.setZone(mode === 'polygon' && points.length < 3 ? null : draft);
+    const drawn = mode === 'circle' || points.length >= 3;
+    map.setZone(drawn ? draft : null);
+    map.setGhost(drawn && finalPct ? { c: zoneCenter(draft), r: finalRadius(draft, finalPct) } : null);
     if (mode === 'circle') {
       map.setCorners([circle.center], (_, center) => setCircle((c) => ({ ...c, center })), 'centre');
     } else {
       map.setCorners(points, (i, p) => setPoints((all) => all.map((q, j) => (j === i ? p : q))));
     }
-  }, [map, mode, circle, points]);
+  }, [map, mode, circle, points, finalPct]);
 
   useEffect(() => {
     map.onTap = (p) => {
@@ -99,7 +101,7 @@ export function ZoneEditor({ map, zone, near, onSave, onCancel }: {
                   setCircle((c) => ({ ...c, radius: r < 200 ? Math.round(r / 5) * 5 : Math.round(r / 25) * 25 }));
                 }}
                 onPointerUp={() => map.fitZone()} onKeyUp={() => map.fitZone()} />
-              <output>{metres(size)}<small>across</small></output>
+              <output>{metres(size)}</output>
             </label>
           ) : (
             <div className="shape-tools">
@@ -163,7 +165,7 @@ function PlaceSearch({ map, onPick }: { map: MapEngine; onPick: (p: Place) => vo
         <div className="place-results" role="status">
           {note && <p>{note}</p>}
           {found?.map((p, i) => (
-            <button key={i} type="button" onClick={() => { play('tap'); setQuery(p.name); clear(); onPick(p); }}>
+            <button key={i} type="button" onClick={() => { setQuery(p.name); clear(); onPick(p); }}>
               <b>{p.name}</b>{p.where && <small>{p.where}</small>}
             </button>
           ))}

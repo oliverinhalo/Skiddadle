@@ -95,7 +95,7 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
     nextPing = 2.5;
     pings = [];
     const reach = Math.min(w, h) * 0.5;
-    zone = { x: w / 2, y: h / 2, r0: reach * 0.95, r1: reach * 0.4 };
+    zone = { x: w / 2, y: h / 2, r0: reach * 0.92, r1: reach * 0.4 };
     const inside = nodes.map((_, i) => i).filter((i) => out(nodes[i].x, nodes[i].y, zone.r0 * 0.85) < 0);
     agents = Array.from({ length: Math.min(9, inside.length) }, (_, i) => {
       const at = inside[Math.floor(rnd() * inside.length)];
@@ -184,10 +184,6 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
     g.fillStyle = c.paper;
     g.fillRect(0, 0, w, h);
 
-    // The map exists only inside the zone. Everything else is blank paper.
-    g.save();
-    disc(zone.x, zone.y, r);
-    g.clip();
     for (const b of blocks) {
       trace(b.p);
       g.fillStyle = c[b.kind];
@@ -212,9 +208,20 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
     g.strokeStyle = c.road;
     g.lineWidth = 9;
     g.stroke();
-    g.restore();
+
+    // Out of bounds, the map fades back to paper, as it does in a game.
+    g.beginPath();
+    g.rect(0, 0, w, h);
+    g.arc(zone.x, zone.y, r, 0, Math.PI * 2, true);
+    g.globalAlpha = 0.78;
+    g.fillStyle = c.paper;
+    g.fill('evenodd');
+    g.globalAlpha = 1;
 
     disc(zone.x, zone.y, r);
+    g.lineWidth = 9;
+    g.strokeStyle = c.paper;
+    g.stroke();
     g.lineWidth = 4.5;
     g.strokeStyle = c.course;
     g.stroke();

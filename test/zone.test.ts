@@ -87,8 +87,8 @@ it('plays the whole zone when shrinking is off', () => {
 
 it('clamps settings and ignores junk', () => {
   const s = mergeSettings(DEFAULTS, {
-    duration: 9999, hunters: 0, pingEvery: 'x', penalty: 'explode', infection: 1, __proto__: { a: 1 }, extra: 1,
+    duration: 9999, hunters: -3, pingEvery: 'x', penalty: 'explode', infection: 1, __proto__: { a: 1 }, extra: 1,
   });
-  expect(s).toEqual({ ...DEFAULTS, duration: 180, hunters: 1 });
+  expect(s).toEqual({ ...DEFAULTS, duration: 180, hunters: 0 });
   expect(mergeSettings(DEFAULTS, { penalty: 'out', infection: false })).toMatchObject({ penalty: 'out', infection: false });
 });

@@ -8,16 +8,18 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 
 - **Runners** see the hunters live, and try to outlast the clock.
 - **Hunters** get a frozen snapshot of every runner at each ping, and nothing in between.
-- **The zone** is a circle or any shape you tap out, and it keeps shrinking. Stay outside too long and hunters see you live.
+- **The zone** is a circle or any shape you tap out, and it keeps shrinking. The host sees how small it will get, drawn to size on the map. Stay outside too long and hunters see you live.
 - **Catching** is confirmed with a four-digit code on the runner's screen, so there are no arguments.
 - **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
-- **Team calls** send a quick message to your own side.
+- **Buzzes and sounds** let you play without looking: one buzz when somebody is near (150 m), two when they are close (70 m), three when they are right there (30 m), and others for pings, the zone edge and catches. iPhones cannot buzz from a web page.
+- **Team calls** send a quick message to your own side. Hold a finger on the map to mark a spot for them.
+- **Pocket screen** turns the phone black with just the clock and the nearest player, so nothing is pressed by accident.
 - **Pause and help**: the host can pause everything. Anyone playing can hold **Hold if you need help** in the menu, which stops the game and shows everyone where they are.
 - **Rounds**: play again with the same code and points add up: 3 for getting away, 1 for each catch. Random hunters are picked from whoever has hunted least.
-- **Afterwards**, watch the whole game replay on the map, and share a poster of the chase with no streets or place names on it.
+- **Afterwards**, watch the whole game replay on the map, jump to the first catch or the closest shave, and share a poster of the chase with no streets or place names on it.
 
-The host can change the game length, number of hunters, ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
+The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
 
 To try it alone, choose **Play against bots** and tap the map to walk.
 
@@ -55,8 +57,10 @@ If your token can reach more than one Cloudflare account, also add the secret `C
 | | How it updates |
 |---|---|
 | Website | Goes live a few minutes after a change reaches `main`. Open pages move to the new version when nobody is mid-game |
-| Android and iPhone apps | They show the live website, so they change with it. Nothing to download |
-| Downloads | Every update adds a numbered version under **Releases**, with the Android and iPhone builds. People only need a new one when the app shell itself changes, such as a new icon or permission |
+| Android and iPhone apps | They show the live website, so they change with it |
+| The Android app itself | When its own code changes, such as a new icon or permission, it fetches the new version from **Releases** and puts it in place. It asks for permission once. On Android 12 and later it then does this quietly, after you put the app away and never during a game |
+| The iPhone app itself | Apple does not let apps outside the App Store replace themselves, so install a new `.ipa` by hand when the app itself changes |
+| Downloads | Every update adds a numbered version under **Releases**, with the Android and iPhone builds |
 
 If a test fails, nothing is published and the old version stays up. A game in progress survives an update: players reconnect and carry on.
 
@@ -64,7 +68,7 @@ If a test fails, nothing is published and the old version stays up. A game in pr
 
 The website works everywhere. The apps add one thing: they keep sharing your location with the screen off. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
 
-**Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store.
+**Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out `ShellPlugin.java`'s updater and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there.
 
 **iPhone.** Use Safari, then **Share > Add to Home Screen**. Each release also has `skiddadle-iphone-unsigned.ipa`. Apple only lets it install once it is signed with an Apple account, which tools such as Sideloadly or AltStore can do. To build and sign it yourself, on a Mac with Xcode:
 

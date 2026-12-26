@@ -54,6 +54,12 @@ export interface You {
   outsideSince: number | null;
 }
 
+/** A spot someone has pointed out to their own side. */
+export interface Mark extends LatLng {
+  at: number;
+  until: number;
+}
+
 /** A crate both sides can race for. */
 export interface Drop extends LatLng {
   /** When it landed, and when it goes again. */
@@ -105,6 +111,8 @@ export interface StateMsg {
   players: PublicPlayer[];
   /** Newest first, per player. Only what this viewer is allowed to know. */
   pings: Record<string, Ping[]>;
+  /** By the player who made them, for this viewer's own side only. */
+  marks: Record<string, Mark>;
   live: LivePositions;
 }
 
@@ -123,6 +131,7 @@ export type GameEvent =
   /** The other side learns that it went, but not who has it or what was inside. */
   | { kind: 'looted'; side: Side; id: string | null; what: PowerUp | null }
   | { kind: 'said'; id: string; what: Saying }
+  | { kind: 'marked'; id: string }
   | { kind: 'caught'; id: string; by: string | null; how: CatchHow }
   | { kind: 'ended'; winner: Side };
 
@@ -169,6 +178,7 @@ export type ClientMsg =
   | { t: 'decoy'; at: LatLng }
   | { t: 'scan' }
   | { t: 'say'; what: Saying }
+  | { t: 'mark'; at: LatLng | null }
   | { t: 'replay' };
 
 export interface Place extends LatLng {

@@ -1,6 +1,7 @@
 export interface Settings {
   /** Minutes of hunting, after the head start. */
   duration: number;
+  /** 0 picks a number to suit the size of the group. */
   hunters: number;
   /** Seconds between runner pings. */
   pingEvery: number;
@@ -29,7 +30,7 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   duration: 30,
-  hunters: 1,
+  hunters: 0,
   pingEvery: 120,
   headStart: 120,
   shrinks: 4,
@@ -46,7 +47,7 @@ export const DEFAULTS: Settings = {
 
 export const RANGES = {
   duration: [5, 180],
-  hunters: [1, 20],
+  hunters: [0, 20],
   pingEvery: [10, 1800],
   headStart: [0, 900],
   shrinks: [0, 8],
@@ -72,6 +73,10 @@ export const PRESETS: { id: string; name: string; settings: Partial<Settings> }[
     settings: { duration: 90, pingEvery: 300, headStart: 300, shrinks: 6, finalPct: 10 },
   },
 ];
+
+/** How many hunters a game of this many players starts with. */
+export const huntersFor = (s: Settings, players: number) =>
+  Math.max(1, Math.min(s.hunters || Math.round(players / 5), players - 1));
 
 /** Applies untrusted changes, dropping unknown keys and clamping the rest. */
 export function mergeSettings(current: Settings, patch: unknown): Settings {

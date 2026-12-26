@@ -3,7 +3,7 @@ name: Apps
 # requests that touch the native projects use it to prove they still build.
 on:
   pull_request:
-    paths: ['android/**', 'ios/**', 'app-shell/**', 'capacitor.config.ts', 'package-lock.json', 'scripts/sync.mjs', '.github/workflows/apps.yml']
+    paths: ['android/**', 'ios/**', 'app-shell/**', 'capacitor.config.ts', 'package-lock.json', 'scripts/sync.mjs', 'scripts/shell.ts', '.github/workflows/apps.yml']
   workflow_call:
     inputs:
       server_url: { type: string, required: true }

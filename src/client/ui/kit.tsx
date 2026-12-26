@@ -60,9 +60,7 @@ export function Stepper({ label, value, shown, steps, onChange, disabled }: {
   const up = steps.find((s) => s > value);
   const id = useId();
   const go = (v: number | undefined) => {
-    if (v === undefined) return;
-    play('tap');
-    onChange(v);
+    if (v !== undefined) onChange(v);
   };
   return (
     <div className="row" role="group" aria-labelledby={id}>
@@ -87,7 +85,7 @@ export function Toggle({ label, hint, value, onChange }: {
     <label className="row">
       <span className="row-label">{label}{hint && <small>{hint}</small>}</span>
       <input type="checkbox" role="switch" className="switch" checked={value}
-        onChange={(e) => { play('tap'); onChange(e.target.checked); }} />
+        onChange={(e) => onChange(e.target.checked)} />
     </label>
   );
 }
@@ -99,7 +97,7 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
     <div className="segmented" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value}
-          onClick={() => { play('tap'); onChange(o.value); }}>
+          onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}
