@@ -16,6 +16,7 @@ import { toggleTheme, useTheme } from '../ui/theme';
 import { roughly } from './Game';
 import { NameForm } from './Home';
 import { COMPASS_ONLY, Modes, mustReach } from './objectives';
+import { TalkLine } from './Talk';
 import { ZoneEditor } from './ZoneEditor';
 
 const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
@@ -167,6 +168,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
           </p>
         )}
 
+        <TalkLine state={state} />
         <Players state={state} />
         {you.host ? <Rules settings={game.settings} zone={game.zone} playerCount={players.length} /> : <RulesSummary s={game.settings} zone={game.zone} playerCount={players.length} />}
 

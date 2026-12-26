@@ -12,6 +12,7 @@ import { Icon } from '../ui/icons';
 import { IconButton, Sheet, toast, useClearance } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { drawPoster } from './poster';
+import { TalkLine } from './Talk';
 
 /** However long the game was, its replay takes about this long. */
 const REPLAY_SECONDS = 30;
@@ -184,6 +185,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         )}
         <button type="button" className="button poster-button" disabled={!replay} onClick={makePoster}><Icon name="share" /> Share the result</button>
       </> : <p className="aside latecomer">You joined after this game, so its map stays private. You are in for the next one.</p>}
+      <TalkLine state={state} />
       {game.rounds > 1 && !game.practice && (
         <section>
           <h2>After {game.rounds} rounds</h2>

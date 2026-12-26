@@ -60,7 +60,9 @@
 }
 /* On a small phone the dial needs the room, and has the objectives on it anyway. */
 @media (max-height: 640px) and (max-width: 599px) {
-  .compass ~ .panel .goal-line:not(.held) { display: none; }
+  .compass ~ .panel .goal-line:not(.here), .bearings.quiet { display: none; }
+  .compass:has(.quiet) { grid-template-rows: 12px 1fr 56px; }
+  .compass:has(.quiet) .dial { --d: min(100cqw - 24px, 100cqh - 72px); }
 }
 /* On a small dial the needle says which way, so only a screen reader needs the words too. */
 @container (max-height: 380px) {

@@ -77,7 +77,7 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
 
   return (
     <section className={`compass side-${state.you.role}`} aria-label="Compass">
-      <p className="bearings">
+      <p className={`bearings ${sensor === 'on' && !poor ? 'quiet' : ''}`}>
         {sensor === 'ask' ? <button type="button" className="button primary" onClick={() => compass.allow()}>Turn on the compass</button>
           : sensor === 'on' ? (poor
             ? <b>Unsure of north. Swing your phone in a figure of eight.</b>

@@ -15,6 +15,7 @@ import { Lobby } from './Lobby';
 import { Mini } from './Mini';
 import { Play } from './Play';
 import { Results } from './Results';
+import { TalkNews } from './Talk';
 
 export function Game({ state }: { state: StateMsg }) {
   const { link } = useNet();
@@ -81,6 +82,7 @@ export function Game({ state }: { state: StateMsg }) {
           : <Lobby map={map} state={state} />
       )}
       {map && <Mini map={map} state={state} />}
+      {!game.practice && <TalkNews state={state} />}
       {link === 'lost' && <div className="offline" role="alert">Reconnecting</div>}
     </main>
   );
