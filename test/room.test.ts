@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GameData } from '../src/server/game';
-import { type LatLng, offset } from '../src/shared/geo';
+import { type LatLng, distance, offset } from '../src/shared/geo';
 import type { Replay } from '../src/shared/protocol';
 import type { Settings } from '../src/shared/settings';
 import { Room, type Socket } from './room';
@@ -384,9 +384,15 @@ it('gives lines back to whoever returns, and only theirs', async () => {
 
 it('tells runners how an objective is going without a flood', async () => {
   await begin(10, { headStart: 0, hunters: 1, objectives: 3 });
-  await walk(2);
+  await sleep(1);
   const [ada, bob] = phones;
-  const [spot] = bob.state.game.objectives!.open;
+  const { open } = bob.state.game.objectives!;
+  const [spot] = open;
+  // Objectives open anywhere, so the others keep clear of them, or they would take one too.
+  const clear = [...Array(36).keys()].map((i) => offset(CENTER, 200, i * 10)).find((c) => open.every((o) => distance(c, o) > 100))!;
+  spots = phones.map((_, i) => offset(clear, i * 2, i * 40));
+  await walk(2);
+  expect(bob.state.game.objectives!.open.map((o) => o.held)).toEqual([0, 0, 0]);
   const counts = () => [ada.count('state'), bob.count('state')];
   const [forAda, forBob] = counts();
   for (let s = 0; s < 14; s++) {
@@ -395,6 +401,10 @@ it('tells runners how an objective is going without a flood', async () => {
   }
   const [ada2, bob2] = counts();
   expect(ada2 - forAda).toBe(0);
-  expect(bob2 - forBob).toBeLessThanOrEqual(4);
+  expect(bob2 - forBob).toBe(4);
   expect(bob.state.game.objectives!.open[0].held).toBeGreaterThan(0.5);
+  // Taking it is news for everyone, once.
+  await sleep(2);
+  expect(counts()).toEqual([ada2 + 1, bob2 + 1]);
+  expect(ada.state.game.objectives!.taken).toBe(1);
 });
