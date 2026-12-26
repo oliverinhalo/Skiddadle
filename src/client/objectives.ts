@@ -38,11 +38,11 @@ export const controlPips = (open: Objective[], me: LatLng | null, held: (o: Obje
   }));
 
 /** Why this side won, when the objectives decided it. */
-export function objectiveVerdict(game: Pick<GameView, 'objectives' | 'winner' | 'startedAt' | 'endedAt' | 'endsAt'>, players: Pick<PublicPlayer, 'startRole' | 'caughtAt'>[]): string | null {
+export function objectiveVerdict(game: Pick<GameView, 'objectives' | 'winner' | 'startedAt' | 'endedAt'>, players: Pick<PublicPlayer, 'startRole' | 'caughtAt'>[]): string | null {
   const o = game.objectives;
   if (!o?.total) return null;
   const left = o.total - o.taken;
   if (game.winner === 'runners') return left ? null : `All ${o.total} objectives taken in ${clock(game.endedAt - game.startedAt)}`;
   if (!left || !players.some((p) => p.startRole === 'runner' && p.caughtAt === null)) return null;
-  return `${game.endedAt < game.endsAt - 1000 ? 'It ended' : 'Time ran out'} with ${left} of ${o.total} objectives left`;
+  return `Time ran out with ${left} of ${o.total} objectives left`;
 }
