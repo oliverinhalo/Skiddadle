@@ -174,12 +174,13 @@ function OnAir({ state, talkers }: { state: StateMsg; talkers: Talker[] }) {
   if (!talkers.length) return null;
   const all = talkers.some((t) => t.to === 'all');
   // Someone talking to everyone goes first, because that may be the other side.
-  const names = [...talkers].sort((a, b) => Number(b.to === 'all') - Number(a.to === 'all')).map((t) => nameOf(state, t.id));
+  const [first, ...rest] = [...talkers].sort((a, b) => Number(b.to === 'all') - Number(a.to === 'all')).map((t) => nameOf(state, t.id));
+  const who = !rest.length ? first : `${first} and ${rest.length === 1 ? rest[0] : `${rest.length} more`}`;
+  // A long name gives way before what it is they are doing.
   return (
     <small className={`on-air ${all ? 'all' : ''}`}>
       <Meter key={talkers[0].id} of={talkers[0].id} />
-      <span>{names[0]}{names.length > 1 && ` and ${names.length === 2 ? names[1] : `${names.length - 1} more`}`}{all && names.length === 1 ? ' to everyone' : names.length > 1 ? ' are talking' : ' is talking'}
-        {asleep && on && '. Tap to hear'}</span>
+      {asleep && on ? <span>Tap to hear {who}</span> : <><span>{who}</span> <em>{rest.length ? 'are talking' : all ? 'to everyone' : 'is talking'}</em></>}
     </small>
   );
 }
@@ -229,9 +230,10 @@ function TalkButton({ to, label, heard, className = '', children }: {
   };
   const left = useClock(500);
   const seconds = Math.ceil((until - left) / 1000);
+  const idle = label.replace('Hold to talk', 'Talk');
   return (
     <button type="button" className={`talk hold ${className} ${on ? 'on' : ''} ${on && mine === 'lost' ? 'lost' : ''}`} aria-pressed={on}
-      aria-label={on ? heard : tap ? label.replace('Hold to talk', 'Talk') : label}
+      aria-label={on ? heard : tap ? idle : label}
       onPointerDown={(e) => {
         blip.current = false;
         if (e.button || tap || stays || finger.current !== null) return;
@@ -271,7 +273,7 @@ function TalkButton({ to, label, heard, className = '', children }: {
       onContextMenu={(e) => e.preventDefault()}>
       <i className="talk-mic"><Icon name={to === 'all' ? 'everyone' : 'mic'} /></i>
       <span>
-        <b>{!on ? (tap ? label.replace('Hold to talk', 'Talk') : label) : mine === 'opening' ? 'Opening the microphone' : mine === 'lost' ? 'No signal. Nobody can hear you.' : heard}</b>
+        <b>{!on ? (tap ? idle : <><span>Hold to </span>{label.slice(8)}</>) : mine === 'opening' ? 'Opening the microphone' : mine === 'lost' ? 'No signal. Nobody can hear you.' : heard}</b>
         {on ? mine === 'on' && (
           <small>{seconds <= 10 ? `${Math.max(0, seconds)} seconds left` : stays || tap ? 'Press to stop' : <Meter of={null} bars={24} />}</small>
         ) : children}
@@ -435,9 +437,10 @@ export function TalkSheet({ state, start, onMark, onClose }: {
           {Object.values(SAYINGS[you.role]).map((text) => <button key={text} type="button" onClick={() => call(text)}>{text}</button>)}
         </div>
       )}
-      <Lines key={to} state={state} lines={shown} talkers={talkers}
+      {/* Keyed so that nothing on one side of the tabs is ever left behind on the other. */}
+      <Lines key={`lines-${to}`} state={state} lines={shown} talkers={talkers}
         empty={to === 'all' ? 'Nothing written to everyone yet.' : `Only ${side.who} can read what you write here.`} />
-      {(to === 'team' || mayAll(state)) && <Writer key={to} to={to} label={to === 'all' ? 'Write to everyone' : `Write to ${side.who}`} />}
+      {(to === 'team' || mayAll(state)) && <Writer key={`writer-${to}`} to={to} label={to === 'all' ? 'Write to everyone' : `Write to ${side.who}`} />}
     </Sheet>
   );
 }
@@ -517,7 +520,7 @@ function Floor({ state }: { state: StateMsg }) {
         <TalkButton to="all" className="all" label="Hold to talk to everyone" heard="Everyone can hear you"><OnAir state={state} talkers={talkers} /></TalkButton>
       ) : asking.includes(you.id) ? (
         <div className="floor-row">
-          <p><b>Asked</b> {host} can let you talk to everyone.</p>
+          <p><b>Asked.</b> {host} can let you talk to everyone.</p>
           <button type="button" className="button" onClick={() => ask(false)}>Never mind</button>
         </div>
       ) : (
@@ -558,7 +561,7 @@ export function RadioTools() {
         radio.setTap(!tap);
         toast(tap ? 'Hold the button down while you talk' : 'Tap once to talk, and again to stop');
       }}>
-        <Icon name="mic" /> {tap ? 'Tap to talk' : 'Hold to talk'}
+        <Icon name="mic" /> {tap ? 'Talk by tapping' : 'Talk by holding'}
       </button>
     </div>
   );
