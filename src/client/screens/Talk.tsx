@@ -5,7 +5,7 @@ import { notify, play } from '../fx';
 import { useMini } from '../live';
 import { locator } from '../location';
 import { net, useNet } from '../net';
-import { isIOS, native, store } from '../platform';
+import { LATEST_APK, isIOS, native, store } from '../platform';
 import { type Cut, type Talker, type Trouble, radio, useRadio } from '../radio';
 import { useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
@@ -140,6 +140,7 @@ const TROUBLE: Record<Exclude<Trouble, 'unasked'>, [title: string, help: string]
   missing: ['No microphone found', 'If yours plugs in, check that it is in all the way.'],
   busy: ['Your microphone is busy', 'End any call or recording, then try again.'],
   never: ['No talking in this browser', 'It cannot use the microphone here. Chrome and Safari can.'],
+  old: ['Update the app to talk', 'This is an older Skiddadle app, from before it could use the microphone. Get the new one, open it, and you will be back in this game.'],
 };
 
 function TroubleSheet({ why, onClose }: { why: Trouble; onClose: () => void }) {
@@ -150,6 +151,7 @@ function TroubleSheet({ why, onClose }: { why: Trouble; onClose: () => void }) {
       <p>{help}</p>
       <p className="aside">You can still hear people, and send messages.</p>
       {why === 'blocked' && native && <button type="button" className="slab go" onClick={() => locator.openSettings()}>Open settings</button>}
+      {why === 'old' && !isIOS && LATEST_APK && <a className="slab go" href={LATEST_APK} target="_blank" rel="noreferrer">Get the new app</a>}
     </Sheet>
   );
 }
