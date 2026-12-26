@@ -114,7 +114,7 @@ npm run build && npm run e2e   # whole games in real browsers
 - What you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button. Messages are kept with the game, so that somebody who reconnects can read them.
 - Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
-- **Same as last time** keeps the host's last zone and rules on their own phone.
+- **Same as last time** and **Your zones** keep the host's last game, and the last 8 zones they played in, on their own phone. A zone goes to your server only when the host picks it.
 - There are no accounts, adverts or tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.
 
 Someone who only has the code sees no positions, pings or routes. They need to have been in the game from the start, or be given a side by the host.

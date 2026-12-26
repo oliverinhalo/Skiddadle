@@ -297,6 +297,36 @@ async function rounds() {
   await ada.screenshot({ path: `${SHOTS}/last-time.png` });
   await ada.press(/^Same as last time/);
   await ada.getByText(/^Zone set/).waitFor();
+
+  // Its zone is also in the list for drawing one, where it can be given a name that both then use.
+  await ada.press('Leave game');
+  await ada.locator('.sheet').getByRole('button', { name: 'Leave game' }).click();
+  await ada.press('Start a game');
+  await ada.locator('.big-code').waitFor();
+  await ada.press('Draw the zone');
+  await ada.press('Your zones');
+  assert.equal(await ada.locator('.your-zones li').count(), 1, 'a zone played three times is listed once');
+  await ada.press(/^600 m circle/);
+  await ada.locator('.your-zones').waitFor({ state: 'detached' });
+  await ada.press('Your zones');
+  await ada.press('Rename or remove 600 m circle');
+  await ada.getByLabel('Name', { exact: true }).fill('By the lake');
+  await ada.screenshot({ path: `${SHOTS}/zone-name.png` });
+  await ada.press('Save the name');
+  await ada.getByRole('button', { name: /^By the lake 600 m wide, right here/ }).waitFor();
+  await ada.screenshot({ path: `${SHOTS}/zones.png` });
+  // Back closes the list, and only then the drawing.
+  await ada.goBack();
+  await ada.locator('.your-zones').waitFor({ state: 'detached' });
+  await ada.getByText('Use this zone').waitFor();
+  await ada.goBack();
+  await ada.getByRole('button', { name: /^Same as last time By the lake, / }).waitFor();
+  await ada.press('Draw the zone');
+  await ada.locator('.slider input').fill('900');
+  await ada.press('Your zones');
+  await ada.press(/^By the lake/);
+  await ada.press('Use this zone');
+  await ada.getByText('Zone set, 600 m wide').waitFor();
 }
 
 /** Two phones: a hunter with only a compass to go by, and a runner who has two objectives to reach. */
