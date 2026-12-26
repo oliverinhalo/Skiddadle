@@ -11,7 +11,7 @@ import {
   isCode,
 } from '../shared/protocol';
 import { findPlaces } from './places';
-import { Game, type GameData, Refused, type Step, randomId } from './game';
+import { Game, type GameData, type Player, Refused, type Step, randomId } from './game';
 
 interface Env {
   GAMES: DurableObjectNamespace<GameRoom>;
@@ -162,6 +162,8 @@ export class GameRoom extends DurableObject<Env> {
   private toldAt = 0;
   private telling: ReturnType<typeof setTimeout> | null = null;
   private alarmAt = 0;
+  /** All that each phone was last sent, apart from the time and the live positions. */
+  private views = new WeakMap<WebSocket, string>();
   /** The live positions each phone was last sent. */
   private shown = new WeakMap<WebSocket, string>();
   private rates = new WeakMap<WebSocket, { second: number; count: number }>();
@@ -262,7 +264,7 @@ export class GameRoom extends DurableObject<Env> {
     if (m.t === 'replay') {
       const { phase, plan } = this.game.d;
       const p = this.game.player(id);
-      if (phase === 'ended' && plan && p && this.game.tookPart(p)) this.send(ws, { t: 'replay', replay: { tracks: this.tracks(), plan } });
+      if (phase === 'ended' && plan && p && this.game.tookPart(p)) this.send(ws, { t: 'replay', replay: { tracks: this.tracks(), freed: this.game.freed(), plan } });
       return;
     }
     if (m.t === 'talk') return this.apply(() => (m.on === true ? this.startTalk(ws, id, m.to) : this.endTalk(id)), ws);
@@ -273,7 +275,7 @@ export class GameRoom extends DurableObject<Env> {
 
     // Everyone else can wait a moment, but the next tap goes on from what this one did.
     const p = this.game.player(id);
-    if (p && this.game.dirty && m.t !== 'loc' && m.t !== 'leave') this.send(ws, this.game.viewFor(p, now));
+    if (p && this.game.dirty && m.t !== 'loc' && m.t !== 'leave') this.show(ws, p, now);
   }
 
   /** Closes whatever is still open to someone who is no longer in the game. */
@@ -346,7 +348,7 @@ export class GameRoom extends DurableObject<Env> {
     let n = 0;
     while (taken.has(n)) n++;
     const timer = setTimeout(() => this.endTalk(id, true), VOICE.longest);
-    const talk: Talk = { ws, to, n, role: p.role, told: new Set(), timer };
+    const talk: Talk = { ws, to, n, role: this.game!.side(p), told: new Set(), timer };
     this.talks.set(id, talk);
     this.listeners(id, talk);
   }
@@ -369,7 +371,7 @@ export class GameRoom extends DurableObject<Env> {
     const game = this.game!;
     for (const [id, talk] of this.talks) {
       const p = game.player(id);
-      if (!p?.online || game.barred(p, talk.to) || (talk.to === 'team' && p.role !== talk.role)) this.endTalk(id, true);
+      if (!p?.online || game.barred(p, talk.to) || (talk.to === 'team' && game.side(p) !== talk.role)) this.endTalk(id, true);
     }
   }
 
@@ -485,11 +487,10 @@ export class GameRoom extends DurableObject<Env> {
     for (const [socket, id] of dirty || fresh.size ? sockets : []) {
       const p = game.player(id);
       if (!p || !(dirty || fresh.has(id))) continue;
-      this.send(socket, game.viewFor(p, now));
-      this.shown.delete(socket);
+      this.show(socket, p, now);
     }
     fresh.clear();
-    if (dirty) game.dirty = game.moved = false;
+    game.dirty = false;
     const events = game.outbox.splice(0);
     const post = game.post.splice(0);
     const byId = new Map(sockets.map(([socket, id]) => [id, socket]));
@@ -501,6 +502,20 @@ export class GameRoom extends DurableObject<Env> {
     for (const { to, event } of events) say(to, { t: 'event', e: event });
     // While a game is on it is saved every few seconds anyway, which is soon enough for a line.
     if (dirty || (post.length && !game.running)) this.saveSoon();
+  }
+
+  /**
+   * Nothing goes out when nothing has changed that this player may know. An update that says nothing new still
+   * says that something happened, and a hunter could tell from it that a runner used a power-up or left the zone.
+   * For the same reason somebody who has only moved waits for the next tick, which comes at its own pace.
+   */
+  private show(ws: WebSocket, p: Player, now: number) {
+    const view = this.game!.viewFor(p, now);
+    const text = JSON.stringify({ ...view, now: 0, live: 0 });
+    if (text === this.views.get(ws)) return;
+    this.views.set(ws, text);
+    this.shown.set(ws, JSON.stringify(view.live));
+    this.send(ws, view);
   }
 
   private run() {

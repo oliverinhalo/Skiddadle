@@ -6,7 +6,7 @@ import { clock } from './ui/format';
 /** Someone or something the compass can point at. */
 export interface Sight {
   id: string;
-  kind: 'hunter' | 'runner' | 'drop' | 'mark' | 'control' | 'zone' | 'lead';
+  kind: 'hunter' | 'runner' | 'waiting' | 'drop' | 'mark' | 'control' | 'zone' | 'lead';
   name: string;
   /** Degrees from north. */
   way: number;
@@ -42,13 +42,15 @@ export function sightsFrom({ game, you, players, marks }: StateMsg, seen: Spotte
   const team = people.filter((s) => (s.kind === 'hunter') !== runner);
   const controls = (game.objectives?.open ?? [])
     .map((o): Sight => ({ id: `control-${o.id}`, kind: 'control', name: `Objective ${o.id}`, number: o.id, ...to(o) })).sort(near);
+  const stuck = game.waiting.filter((w) => w.id !== you.id)
+    .map((w): Sight => ({ id: `waiting-${w.id}`, kind: 'waiting', name: players.find((p) => p.id === w.id)?.name ?? 'Someone', note: 'Caught', ...to(w) })).sort(near);
 
   const list: Sight[] = [];
   if (you.outsideSince !== null && game.live) {
     list.push({ id: 'zone', kind: 'zone', name: 'Back to the zone', way: to(circleAt(game.live, now).c).way, metres: Math.max(0, -edgeDistance(game.live, me, now)) });
   }
   const { lead } = you;
-  if (runner) list.push(...foes.filter((s) => s.metres < CLOSE), ...controls, ...foes.filter((s) => s.metres >= CLOSE));
+  if (runner) list.push(...foes.filter((s) => s.metres < CLOSE), ...[...controls, ...stuck].sort(near), ...foes.filter((s) => s.metres >= CLOSE));
   else {
     // Someone shown live is worth more than where somebody was.
     list.push(...foes.filter((s) => s.live));
@@ -59,7 +61,7 @@ export function sightsFrom({ game, you, players, marks }: StateMsg, seen: Spotte
   for (const [id, m] of Object.entries(marks)) {
     list.push({ id: `mark-${id}`, kind: 'mark', name: id === you.id ? 'Your mark' : `${players.find((p) => p.id === id)?.name ?? 'A friend'}’s mark`, ...to(m) });
   }
-  if (!runner) list.push(...controls);
+  if (!runner) list.push(...controls, ...stuck);
   return [...list, ...team];
 }
 

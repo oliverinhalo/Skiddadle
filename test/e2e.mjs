@@ -80,11 +80,17 @@ async function friends() {
   await ada.press('Make the game');
   await ada.locator('.big-code').waitFor();
   const code = new URL(ada.url()).pathname.slice(1);
+  // Drawing the code to scan takes a download of its own.
+  await ada.locator('.big-code').click();
+  await ada.locator('.qr path[d^="M"]').waitFor();
+  await ada.screenshot({ path: `${SHOTS}/qr.png` });
+  await ada.press('Close');
 
   await ada.press('Draw the zone');
   await ada.getByLabel('Find a place').fill('hyde park');
   await ada.press('Search', { exact: true });
   await ada.getByRole('button', { name: /^Hyde Park/ }).click();
+  assert.equal(await ada.evaluate(() => document.activeElement.textContent), 'Search', 'the keyboard lost its place after a search');
   await ada.press('Use this zone');
   await ada.getByText(/^Zone set/).waitFor();
 
@@ -253,12 +259,18 @@ async function rounds() {
   await bob.locator('.paused').waitFor({ state: 'detached' });
   await ada.locator('.pip-runner').first().waitFor({ state: 'detached' });
 
+  // A record from an older version, with a part of it broken. It is put in now because a best is told only once.
+  const remembered = (free) => bob.evaluate((free) => localStorage.setItem('skiddadle.record', JSON.stringify({ games: 3, far: 'broken', free })), free);
+  await remembered(1);
   for (let round = 1; round <= 2; round++) {
     await ada.press('Menu');
     await ada.press('End game');
     await ada.press('End it for everyone');
     await ada.getByRole('heading', { name: 'Runners win' }).waitFor();
     if (round === 2) break;
+    await bob.getByText('Your longest time free yet').waitFor();
+    assert.equal(await ada.locator('.best').count(), 0, 'a first game was called a best');
+    await remembered(3600_000);
     await ada.press('Play again');
     await bob.getByText(/3 points/).waitFor();
     await ada.press('Start the game');
@@ -269,14 +281,58 @@ async function rounds() {
   assert.deepEqual(await bob.locator('.table li').allTextContents(), ['1Bob6', '2Ada0']);
   await bob.waitForTimeout(600);
   await bob.screenshot({ path: `${SHOTS}/rounds.png` });
+  // The second round ran for less time than the best Bob's phone knew of, and the first for more.
+  assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
 
+  // Both rounds count, and seeing the results again does not count one twice.
+  await ada.reload();
+  await ada.getByRole('heading', { name: 'After 2 rounds' }).waitFor();
   await ada.press('Leave');
+  await ada.press('Your record: 2 games');
+  assert.deepEqual(await ada.locator('.record div').allTextContents(), ['Games2']);
+  await ada.screenshot({ path: `${SHOTS}/record.png` });
+  await ada.press('Clear your record');
+  await ada.press('Keep it');
+  await ada.press('Clear your record');
+  await ada.press('Yes, clear it');
+  await ada.locator('.record').waitFor({ state: 'detached' });
+  assert.equal(await ada.getByRole('button', { name: /^Your record/ }).count(), 0, 'the record was not cleared');
   await ada.press('Start a game');
   await ada.locator('.big-code').waitFor();
   await ada.getByRole('button', { name: /^Same as last time/ }).waitFor();
   await ada.screenshot({ path: `${SHOTS}/last-time.png` });
   await ada.press(/^Same as last time/);
   await ada.getByText(/^Zone set/).waitFor();
+
+  // Its zone is also in the list for drawing one, where it can be given a name that both then use.
+  await ada.press('Leave game');
+  await ada.locator('.sheet').getByRole('button', { name: 'Leave game' }).click();
+  await ada.press('Start a game');
+  await ada.locator('.big-code').waitFor();
+  await ada.press('Draw the zone');
+  await ada.press('Your zones');
+  assert.equal(await ada.locator('.your-zones li').count(), 1, 'a zone played three times is listed once');
+  await ada.press(/^600 m circle/);
+  await ada.locator('.your-zones').waitFor({ state: 'detached' });
+  await ada.press('Your zones');
+  await ada.press('Rename or remove 600 m circle');
+  await ada.getByLabel('Name', { exact: true }).fill('By the lake');
+  await ada.screenshot({ path: `${SHOTS}/zone-name.png` });
+  await ada.press('Save the name');
+  await ada.getByRole('button', { name: /^By the lake 600 m wide, right here/ }).waitFor();
+  await ada.screenshot({ path: `${SHOTS}/zones.png` });
+  // Back closes the list, and only then the drawing.
+  await ada.goBack();
+  await ada.locator('.your-zones').waitFor({ state: 'detached' });
+  await ada.getByText('Use this zone').waitFor();
+  await ada.goBack();
+  await ada.getByRole('button', { name: /^Same as last time By the lake, / }).waitFor();
+  await ada.press('Draw the zone');
+  await ada.locator('.slider input').fill('900');
+  await ada.press('Your zones');
+  await ada.press(/^By the lake/);
+  await ada.press('Use this zone');
+  await ada.getByText('Zone set, 600 m wide').waitFor();
 }
 
 /** Two phones: a hunter with only a compass to go by, and a runner who has two objectives to reach. */
@@ -340,10 +396,27 @@ async function compass() {
   await ada.locator('.dial.lined').waitFor();
   await ada.waitForTimeout(500);
   await ada.screenshot({ path: `${SHOTS}/compass-only.png` });
+  // The smallest phone, with the most buttons there can be: a host with objectives.
+  const clear = async (where) => {
+    const box = (what) => ada.locator(what).evaluate((e) => e.getBoundingClientRect().toJSON());
+    const [tools, score, panel] = [await box('.map-tools'), await box('.score'), await box('.panel')];
+    assert.ok(tools.top >= score.bottom && tools.bottom <= panel.top + 1 && tools.left >= 0, `the buttons do not fit on ${where}`);
+  };
+  await ada.setViewportSize({ width: 320, height: 568 });
+  await ada.waitForTimeout(500);
+  await clear('the compass');
+  const dial = await ada.locator('.dial').boundingBox();
+  assert.ok(dial.width > 180, `the dial is only ${dial.width}px wide`);
+  await ada.screenshot({ path: `${SHOTS}/compass-320.png` });
   // Back leaves the compass and not the game.
   await ada.goBack();
   await ada.locator('.compass').waitFor({ state: 'detached' });
   await ada.locator('.pip-control b').nth(1).waitFor();
+  await ada.waitForTimeout(500);
+  await clear('the map');
+  await ada.screenshot({ path: `${SHOTS}/map-320.png` });
+  await ada.getByText('A new direction is in').waitFor();
+  await ada.setViewportSize({ width: 390, height: 844 });
   assert.equal(await ada.locator('.pip-runner, .pip-ping').count(), 0, 'a compass-only hunter was shown a spot');
   assert.equal(await ada.locator('.pip', { hasText: 'talking' }).count(), 0, 'talking gave a runner away');
 
@@ -369,6 +442,136 @@ async function compass() {
   await bob.getByText('Got away').waitFor();
   await bob.waitForTimeout(800);
   await bob.screenshot({ path: `${SHOTS}/objectives-won.png` });
+}
+
+/** Three phones: a runner is caught, and a friend sets them free with the hunter standing right there. */
+async function rescue() {
+  const ada = await phone('rescue-ada');
+  const bob = await phone('rescue-bob', { at: metres(150, 0), colorScheme: 'dark' });
+  const cat = await phone('rescue-cat', { at: metres(-250, 0) });
+  // Everything the hunter's phone is told, whether or not it shows it.
+  const told = [];
+  ada.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => typeof payload === 'string' && payload !== 'pong' && told.push(JSON.parse(payload))));
+
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const code = new URL(ada.url()).pathname.slice(1);
+  for (const [page, name] of [[bob, 'Bob'], [cat, 'Cat']]) {
+    await page.goto(`${SITE}/${code}`);
+    await page.getByLabel('Your name').fill(name);
+    await page.press('Join game');
+    await page.locator('.waiting-line').waitFor();
+  }
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  await ada.getByRole('button', { name: /^Blitz/ }).click();
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
+  // It makes no sense where caught runners change sides, so each of the two turns the other off.
+  const free = ada.getByRole('button', { name: /^Rescue/ }), join = ada.getByRole('switch', { name: /^Caught runners become hunters/ });
+  const both = async () => [await free.getAttribute('aria-pressed') === 'true', await join.isChecked()];
+  assert.deepEqual(await both(), [false, true]);
+  await free.click();
+  assert.deepEqual(await both(), [true, false]);
+  await free.click();
+  assert.deepEqual(await both(), [false, true]);
+  await free.click();
+  await join.click();
+  assert.deepEqual(await both(), [false, true]);
+  await free.click();
+  await bob.getByText(/^Caught runners wait where they are/).waitFor();
+  await ada.press('Start the game');
+  await bob.locator('.reveal').waitFor();
+  await bob.locator('.reveal').waitFor({ state: 'detached' });
+  await bob.press('Menu');
+  await bob.press('Voice off');
+  await bob.press('Close');
+
+  const showTag = async () => {
+    await bob.press('Caught?');
+    return bob.locator('.tag-code').textContent();
+  };
+  const type = async (tag) => {
+    for (const digit of tag) await ada.locator('.keypad').getByRole('button', { name: digit, exact: true }).click();
+  };
+  await ada.stand(150, 5);
+  const tag = await showTag();
+  await ada.press('Catch a runner');
+  await type(tag);
+
+  // Bob is told to stay put, and nothing about where Cat is.
+  await bob.getByRole('heading', { name: 'Stay where you are' }).waitFor();
+  await bob.getByText('Nobody is with you yet').waitFor();
+  await bob.getByText('1 runner is still free.').waitFor();
+  assert.equal(await bob.locator('.pip-runner').count(), 0, 'a caught runner was shown a free one');
+  await bob.screenshot({ path: `${SHOTS}/caught.png` });
+  await bob.press('Messages');
+  await bob.press('Hunter near me');
+  await cat.getByText('Bob: Hunter near me').waitFor();
+  assert.equal(await ada.getByText('Bob: Hunter near me').count(), 0, 'the hunter heard a caught runner');
+
+  await cat.getByRole('button', { name: /^B Set Bob free/ }).waitFor();
+  await cat.locator('.pip-waiting b').waitFor();
+  await ada.locator('.pip-waiting b').waitFor();
+  await cat.press('Compass');
+  await cat.locator('.reading').getByText('Bob').waitFor();
+  await cat.press('Back to the map');
+
+  // Cat comes to help. Only the two of them can tell.
+  await bob.forget();
+  await bob.evaluate(() => void (window.said = []));
+  const from = told.length;
+  await cat.stand(150, -6);
+  await cat.getByText('Stay close').waitFor();
+  await bob.locator('.caught-how').getByText(/^\d seconds? to go$/).waitFor();
+  await cat.waitForTimeout(3000);
+  await cat.screenshot({ path: `${SHOTS}/rescuing.png` });
+  await bob.screenshot({ path: `${SHOTS}/being-freed.png` });
+  assert.equal(await ada.locator('.pip-waiting').evaluate((e) => Number(e.style.getPropertyValue('--held'))), 0, 'the hunter saw a rescue under way');
+  assert.deepEqual(await bob.evaluate(() => window.said), [], 'the phone beside the hunter spoke up');
+  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '60').length), 1, 'one short buzz and no more');
+
+  await bob.getByRole('heading', { name: 'You are free. Go!' }).waitFor();
+  await ada.getByText('Bob was set free').waitFor();
+  await cat.getByText('You set Bob free').waitFor();
+  const during = told.slice(from, told.findIndex((m, i) => i >= from && JSON.stringify(m).includes('"freed"')));
+  // Usually there is nothing at all, so make sure that this would have seen it.
+  assert.ok(told.slice(0, from).some((m) => m.game?.waiting.length), 'nothing was recorded, so this proves nothing');
+  for (const m of during) {
+    assert.ok(!JSON.stringify(m).includes('freeing'), 'the hunter was told of a rescue');
+    assert.ok((m.game?.waiting ?? []).every((w) => w.held === 0), 'the hunter was told how a rescue was going');
+  }
+
+  // A new code, and it does not work for a while.
+  const again = await bob.locator('.free-code').textContent();
+  assert.match(again, /^\d{4}$/);
+  assert.notEqual(again, tag, 'the old code still works');
+  await bob.screenshot({ path: `${SHOTS}/freed.png` });
+  assert.equal(await bob.locator('.reveal').count(), 0, 'told they are a runner all over again');
+  await ada.press('Catch a runner');
+  await type(again);
+  await ada.locator('.problem').getByText(/^Bob was only just set free\. Wait \d+ seconds?\.$/).waitFor();
+  assert.equal(await ada.locator('.toast', { hasText: 'only just set free' }).count(), 0, 'the same problem was told twice');
+  await ada.press('Close');
+  // The map comes back by itself, because by then the hunters matter more. The code is still there.
+  await bob.locator('.free-screen').waitFor({ state: 'detached', timeout: 6000 });
+  await bob.locator('.free-band').getByText(again).waitFor();
+  await bob.locator('.map-tools').getByRole('button', { name: 'Follow me' }).waitFor();
+  await bob.locator('.free-band').waitFor({ state: 'detached', timeout: 25_000 });
+  await ada.press('Catch a runner');
+  await type(again);
+  await bob.getByRole('heading', { name: 'Stay where you are' }).waitFor();
+  await ada.press('Menu');
+  await ada.press('End game');
+  await ada.press('End it for everyone');
+  await ada.getByText(/set free once/).waitFor();
+  await ada.getByRole('button', { name: /^First caught, .*Bob/ }).waitFor();
+  await bob.screenshot({ path: `${SHOTS}/rescue-results.png` });
 }
 
 /** A screen that breaks mid-game brings itself back once, then stops and offers a way in. */
@@ -629,7 +832,12 @@ async function layouts() {
       assert.deepEqual(spill, [], `${where} spills at ${viewport.width}px`);
     };
     await page.goto(SITE);
+    assert.equal(await page.getByRole('button', { name: /^Your record/ }).count(), 0, 'someone new was shown a record');
+    await page.evaluate(() => localStorage.setItem('skiddadle.record', JSON.stringify({ games: 104, catches: 212, total: 418_000 })));
+    await page.reload();
+    await page.getByRole('button', { name: 'Your record: 104 games, 212 catches, 418 km' }).waitFor();
     await fits('home');
+    assert.ok(await page.evaluate(() => document.querySelector('.home').scrollHeight <= innerHeight), `home has to scroll at ${viewport.width}px`);
     await page.screenshot({ path: `${SHOTS}/home-${viewport.width}.png` });
     await page.press('Play against bots');
     await page.getByText(/^Zone set/).waitFor();
@@ -655,8 +863,8 @@ async function layouts() {
 async function updates() {
   const page = await phone('updates');
   await page.clock.install();
-  let loads = 0;
-  page.on('load', () => loads++);
+  let opened = 0;
+  page.on('request', (r) => r.isNavigationRequest() && opened++);
   await page.goto(SITE);
   await page.route('**/version.json', (route) => route.fulfill({ json: { build: 'newer' } }));
 
@@ -664,17 +872,21 @@ async function updates() {
   await page.getByText(/^Zone set/).waitFor();
   await page.press('Start the game');
   await page.locator('.side-chip').waitFor();
+  const asked = page.waitForResponse('**/version.json');
   await page.clock.fastForward('06:00');
+  await asked;
+  await page.clock.fastForward('00:30');
   await page.waitForTimeout(1500);
-  assert.equal(loads, 1, 'the page reloaded during a game');
+  assert.equal(opened, 1, 'the page reloaded during a game');
 
   await page.press('Menu');
   await page.press('Leave game');
   await page.press('Yes, leave');
   await page.getByRole('button', { name: 'Start a game' }).waitFor();
+  // Our service worker gives a busy server 3 seconds before it shows the page it kept.
+  const moved = page.waitForEvent('load', { timeout: 10_000 });
   await page.clock.fastForward('00:30');
-  await page.waitForTimeout(1500);
-  assert.equal(loads, 2, 'the page did not move to the new version');
+  await moved.catch(() => assert.fail('the page did not move to the new version'));
 }
 
 let failed = false;
@@ -694,9 +906,13 @@ try {
   assert.match(html, /og:title" content="Join game BCDFG on Skiddadle"/);
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
-  const runs = { friends, rounds, compass, recovery, practice, talk, layouts, updates };
-  const only = process.argv[2];
-  await Promise.all(Object.entries(runs).filter(([name]) => !only || name === only).map(async ([name, run]) => {
+  const runs = { friends, rounds, compass, rescue, recovery, practice, talk, layouts, updates };
+  const only = process.argv.slice(2);
+  for (const name of only.filter((n) => !runs[n])) {
+    failed = true;
+    console.error(`FAIL ${name}: there is no such game. There are ${Object.keys(runs).join(', ')}.`);
+  }
+  await Promise.all(Object.entries(runs).filter(([name]) => !only.length || only.includes(name)).map(async ([name, run]) => {
     const from = Date.now();
     try {
       await run();

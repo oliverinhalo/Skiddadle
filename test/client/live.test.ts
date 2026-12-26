@@ -40,7 +40,7 @@ vi.mock('@capacitor/app', () => ({ App: { minimizeApp } }));
 vi.mock('react', () => ({ useSyncExternalStore: (_: unknown, get: () => unknown) => get() }));
 
 const player = (id: string, role: PublicPlayer['role'], more: Partial<PublicPlayer> = {}): PublicPlayer => ({
-  id, name: id, role, startRole: role, pin: 'auto', online: true, gps: 'ok', bot: false, lost: false, exposed: false,
+  id, name: id, role, startRole: role, pin: 'auto', online: true, gps: 'ok', bot: false, lost: false, exposed: false, waiting: false,
   catches: 0, distance: 0, caughtAt: null, caughtBy: null, caughtHow: null, points: 0, ...more,
 });
 
@@ -53,9 +53,9 @@ function game(role: 'hunter' | 'runner' | 'out', change: { game?: Partial<StateM
       code: 'BCDFG', phase: 'active', practice: false, settings: DEFAULTS, zone: { type: 'circle', center: home, radius: 500 },
       live: { base: { type: 'circle', center: home, radius: 500 }, from: circle, to: circle, start: 0, end: 0, stage: 0, stages: 0 },
       hostId: 'Ana', startedAt: T - 12 * MIN, hideUntil: T - 10 * MIN, endsAt: T + 20 * MIN, endedAt: 0, nextPing: T + MIN,
-      drop: null, objectives: null, floor: { speakers: [], asking: [] }, winner: null, pause: null, rounds: 0, ...change.game,
+      drop: null, objectives: null, waiting: [], floor: { speakers: [], asking: [] }, winner: null, pause: null, rounds: 0, ...change.game,
     },
-    you: { id: 'Me', role, host: false, tag: '', powerups: { ghost: 0, decoy: 0, scan: 0 }, armed: null, lastPing: null, outsideSince: null, lead: null, ...change.you },
+    you: { id: 'Me', role, host: false, tag: '', powerups: { ghost: 0, decoy: 0, scan: 0 }, armed: null, lastPing: null, outsideSince: null, lead: null, safeUntil: null, ...change.you },
     players: change.players ?? [player('Me', role), player('Ana', role === 'hunter' ? 'runner' : 'hunter'), player('Ben', 'runner')],
     pings: change.pings ?? {}, marks: {}, live: {},
   };
@@ -99,6 +99,25 @@ describe('what the lock screen says', () => {
   it('has something to say to a runner who cannot see the hunters', async () => {
     expect(await says(game('runner'))).toMatchObject({ title: '2 runners left', detail: 'Stay in the zone until the clock runs out' });
     expect(await says(game('runner', { players: [player('Me', 'runner'), player('Ana', 'hunter')] }))).toMatchObject({ title: 'You are the last runner' });
+  });
+
+  it('keeps a caught runner calm, and never says how a rescue is going', async () => {
+    const mine = player('Me', 'out', { startRole: 'runner', caughtAt: T - MIN, caughtBy: 'Ana', caughtHow: 'tag', waiting: true });
+    const wait = (held: number) => says(game('out', { players: [mine, player('Ana', 'hunter'), player('Ben', 'runner')], game: { waiting: [{ id: 'Me', held, ...home }] } }), { Ana: at(5, 0) });
+    expect(await wait(0)).toMatchObject({ title: 'Stay where you are', detail: 'You are caught. A friend can set you free. 1 runner left', urgent: false });
+    expect(await wait(0.8)).toEqual(await wait(0));
+    expect(await says(game('out', { players: [{ ...mine, waiting: false }, player('Ben', 'runner')] }))).toMatchObject({ detail: 'You are out of this one. Watch the hunt' });
+  });
+
+  it('tells a runner who was just set free to go, and the others who is waiting', async () => {
+    const free = game('runner', { you: { safeUntil: T + 5000 } });
+    expect(await says(free, { Ana: at(10, 0) })).toMatchObject({ title: 'You are free. Go!' });
+    expect(await says(free, { Ana: at(10, 0) }, T + 5001)).toMatchObject({ title: 'Hunter 10 m', urgent: true });
+    const caught = ['Ben', 'Cat'].map((id) => player(id, 'out', { startRole: 'runner', waiting: true }));
+    const watch = (n: number, role: 'runner' | 'hunter') => says(game(role, { players: [player('Me', role), player('Ana', role === 'runner' ? 'hunter' : 'runner'), ...caught.slice(0, n)] }), { Ana: at(152, 45) });
+    expect(await watch(1, 'runner')).toMatchObject({ detail: 'North east of you. Ben to set free' });
+    expect(await watch(2, 'runner')).toMatchObject({ detail: 'North east of you. 2 friends to set free' });
+    expect((await watch(2, 'hunter'))!.detail).toBe('North east of you');
   });
 
   it('gives a hunter the nearest runner, and says when that was only a ping', async () => {

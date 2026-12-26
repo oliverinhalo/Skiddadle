@@ -30,6 +30,9 @@ export interface PublicPlayer {
   exposed: boolean;
   catches: number;
   distance: number;
+  /** Caught, but a free runner can still set them free. Their role is `out` until then. */
+  waiting: boolean;
+  /** Empty again once they are set free. */
   caughtAt: number | null;
   caughtBy: string | null;
   caughtHow: CatchHow | null;
@@ -37,8 +40,8 @@ export interface PublicPlayer {
   points: number;
 }
 
-/** What a round is worth. An objective counts for every runner who was there to take it. */
-export const POINTS = { away: 3, catch: 1, objective: 1 };
+/** What a round is worth. An objective or a rescue counts for every runner who was there for it. */
+export const POINTS = { away: 3, catch: 1, objective: 1, rescue: 1 };
 
 export type CatchHow = 'tag' | 'zone' | 'left' | 'host';
 
@@ -54,6 +57,8 @@ export interface You {
   outsideSince: number | null;
   /** Hunters in a compass-only game: the way to the nearest runner, as of the last ping. */
   lead: Lead | null;
+  /** Just set free, so nobody can catch you until this time, and you cannot set anyone free. */
+  safeUntil: number | null;
 }
 
 /** Worked out by the server from where the hunter stood, so no phone is ever told the spot. */
@@ -78,6 +83,14 @@ export interface Objectives {
   taken: number;
   /** The ones to go for now. A few at once, so that hunters cannot simply wait at one. */
   open: Objective[];
+}
+
+/** Where a caught runner waits to be set free. */
+export interface Waiting extends LatLng {
+  /** The player who is waiting. */
+  id: string;
+  /** 0 to 1, for free runners, and for the one who is waiting. Everyone else always sees 0. */
+  held: number;
 }
 
 /** `team` is everyone on your own side just now. `all` is everyone in the game. */
@@ -145,6 +158,8 @@ export interface GameView {
   drop: Drop | null;
   /** Null unless the game has them. Hunters are told once they are released. */
   objectives: Objectives | null;
+  /** Empty for hunters in a compass-only game, who get no spots. `PublicPlayer.waiting` is always right. */
+  waiting: Waiting[];
   floor: Floor;
   winner: Side | null;
   pause: Pause | null;
@@ -187,15 +202,30 @@ export type GameEvent =
   | { kind: 'asks'; id: string }
   /** To the person who asked, or who had it taken back. */
   | { kind: 'floor'; ok: boolean }
-  | { kind: 'caught'; id: string; by: string | null; how: CatchHow }
+  /** `waiting` is whether they can still be set free. */
+  | { kind: 'caught'; id: string; by: string | null; how: CatchHow; waiting: boolean }
+  /** Someone has started to set this player free. For free runners, and for the player, who is not told who. */
+  | { kind: 'freeing'; id: string; by: string | null }
+  /** For everyone, but only free runners and the player are told who did it. */
+  | { kind: 'freed'; id: string; by: string | null }
   | { kind: 'ended'; winner: Side };
 
 /** [time, lat, lng] */
 export type Track = [number, number, number][];
 
+/** From being caught, by whom, until being set free. */
+export interface Freed {
+  id: string;
+  by: string | null;
+  at: number;
+  until: number;
+}
+
 /** Sent only once the game is over, when there is nothing left to hide. */
 export interface Replay {
   tracks: Record<string, Track>;
+  /** Every catch that was undone, because `caughtAt` only has the one that lasted. */
+  freed: Freed[];
   plan: ZonePlan;
 }
 
@@ -272,6 +302,12 @@ export const DROP_RANGE = 20;
 export const OBJECTIVE_RANGE = 25;
 export const OBJECTIVE_HOLD = 15_000;
 export const OBJECTIVES_OPEN = 3;
+
+/** How close a free runner must stay to a caught one, in metres, and for how long. */
+export const RESCUE_RANGE = 15;
+export const RESCUE_HOLD = 10_000;
+/** How long nobody can catch them again, so that a hunter cannot simply wait there. They cannot free anyone else either. */
+export const RESCUE_SAFE = 20_000;
 
 export const LINE_LENGTH = 140;
 /** How many lines the server keeps for people who come back. */

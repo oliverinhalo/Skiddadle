@@ -12,7 +12,7 @@ import { type LatLng, distance, lerpLatLng, offset } from '../../shared/geo';
 import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } from '../../shared/zone';
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
-import { metres } from '../ui/format';
+import { wide } from '../ui/format';
 import { type Theme, mapStyle } from './style';
 
 setWorkerUrl(workerUrl);
@@ -21,7 +21,7 @@ void fetch(workerUrl, { priority: 'low' }).catch(() => {});
 
 export interface Pip extends LatLng {
   id: string;
-  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop' | 'mark' | 'control';
+  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop' | 'mark' | 'control' | 'waiting';
   /** Colour of the player the pip belongs to. */
   side: 'hunter' | 'runner';
   label?: string;
@@ -31,9 +31,11 @@ export interface Pip extends LatLng {
   /** 1 is fresh, 0 is as old as it gets. */
   fresh?: number;
   exposed?: boolean;
+  /** What the flashing of someone exposed means, for those who cannot see it. */
+  why?: string;
   /** Changes whenever the pip should pulse again. */
   pulse?: number;
-  /** For an objective: its number, and how much of it has been done, from 0 to 1. */
+  /** For an objective: its number, and how much of it has been done, from 0 to 1. Someone waiting to be set free has the second too. */
   number?: number;
   held?: number;
 }
@@ -70,6 +72,14 @@ const ring = (points: LatLng[]) => {
   const r = points.map((p) => [p.lng, p.lat]);
   return r.length ? [...r, r[0]] : r;
 };
+/** What a screen reader says for something on the map: what its shape and its name show, and no more. */
+const spoken = ({ id, kind, side, label = 'Someone', note, why, number }: Pip) =>
+  kind === 'me' ? 'You'
+    : kind === 'control' ? `Objective ${number}`
+    : kind === 'drop' || kind === 'mark' ? label
+    // Not how long ago. That changes every second, and the list below the map says it.
+    : kind === 'ping' ? (id === 'last' ? 'Your last ping' : `${label}, last ping`)
+    : [label, side, why, note].filter(Boolean).join(', ');
 const polygon = (rings: number[][][]): GeoJSON.Feature => ({
   type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: rings },
 });
@@ -246,7 +256,7 @@ export class MapEngine {
     const el = document.createElement('div');
     el.className = 'ghost-tag';
     el.innerHTML = '<span></span>';
-    el.firstElementChild!.textContent = `Ends about ${metres(ghost!.r * 2)} wide`;
+    el.firstElementChild!.textContent = `Ends about ${wide(ghost!.r * 2)} wide`;
     const foot = edge.reduce((a, b) => (b[1] < a[1] ? b : a));
     this.ghostTag = new Marker({ element: el, anchor: 'top' }).setLngLat([ghost!.c.lng, foot[1]]).addTo(this.map);
   }
@@ -367,13 +377,14 @@ export class MapEngine {
     return true;
   }
 
-  private aim: { p: LatLng; way: number } | null = null;
+  private aim: { p: LatLng; way: number; there?: boolean } | null = null;
   private steering = 0;
   /**
    * Keeps this spot in the middle and this way at the top, for walking with the map held in front of you.
    * It eases after a turn and then rests, and draws only as often as there is something to see.
    */
   steer(p: LatLng, way: number) {
+    if (this.aim?.there && this.aim.way === way && this.aim.p === p) return;
     for (const s of this.pips.values()) {
       if (s.pip.kind !== 'me') continue;
       s.pip = { ...s.pip, heading: way };
@@ -406,7 +417,7 @@ export class MapEngine {
         const at = lerpLatLng({ lat: from.lat, lng: from.lng }, aim.p, k);
         map.easeTo({ center: [at.lng, at.lat], offset: shift, bearing: wrap(turned + turn * k), duration: 0 });
       }
-      if (k === 1) return;
+      if (k === 1) return void (aim.there = true);
       // As long as it takes to move by one dot of the screen, and never more than 30 times a second.
       this.steering = window.setTimeout(next, Math.max(33, -STEER * Math.log(1 - 1 / (dots * (1 - k) + 1))));
     };
@@ -454,6 +465,7 @@ export class MapEngine {
       if (!s) {
         const el = document.createElement('div');
         el.className = `pip pip-${pip.kind} side-${pip.side}`;
+        el.setAttribute('role', 'img');
         el.innerHTML = '<i class="acc"></i><i class="cone"></i><i class="wave"></i><b></b><span></span>';
         const marker = new Marker({ element: el }).setLngLat([pip.lng, pip.lat]).addTo(this.map);
         s = { marker, el, pip, from: pip, at: pip, since: 0, far: 0 };
@@ -465,7 +477,7 @@ export class MapEngine {
       const before = s.pip;
       if (before.lat !== pip.lat || before.lng !== pip.lng) {
         // Live players glide. A ping, or a leap no one could run, lands where it is.
-        const jump = pip.kind === 'ping' || pip.kind === 'drop' || pip.kind === 'mark' || pip.kind === 'control' || distance(s.at, pip) > 150;
+        const jump = pip.kind === 'ping' || pip.kind === 'drop' || pip.kind === 'mark' || pip.kind === 'control' || pip.kind === 'waiting' || distance(s.at, pip) > 150;
         s.from = jump ? pip : s.at;
         s.far = distance(s.from, pip);
         s.since = t;
@@ -485,9 +497,11 @@ export class MapEngine {
     if (dot.textContent !== initial) dot.textContent = initial;
     const text = [pip.label, pip.note].filter(Boolean).join(' · ');
     if (tag.textContent !== text) tag.textContent = text;
+    const name = spoken(pip);
+    if (el.getAttribute('aria-label') !== name) el.setAttribute('aria-label', name);
     el.classList.toggle('exposed', !!pip.exposed);
     el.style.setProperty('--fresh', String(pip.fresh ?? 1));
-    if (pip.kind === 'control') el.style.setProperty('--held', String(pip.held ?? 0));
+    if (pip.held !== undefined) el.style.setProperty('--held', String(pip.held));
     if (pip.kind === 'me' && (!before || before.heading !== pip.heading)) this.turnHeading(el, pip);
     if (before && pip.pulse !== before.pulse) {
       const wave = el.children[2] as HTMLElement;
@@ -534,10 +548,12 @@ export class MapEngine {
   setCorners(points: LatLng[], onMove: (index: number, p: LatLng) => void, kind: 'corner' | 'centre' = 'corner') {
     if (this.corners.length !== points.length || this.corners.some((m) => m.getElement().dataset.kind !== kind)) {
       this.corners.forEach((m) => m.remove());
-      this.corners = points.map((p) => {
+      this.corners = points.map((p, i) => {
         const el = document.createElement('div');
         el.className = `handle handle-${kind}`;
         el.dataset.kind = kind;
+        el.setAttribute('role', 'img');
+        el.setAttribute('aria-label', kind === 'corner' ? `Corner ${i + 1} of the zone` : 'Middle of the zone');
         return new Marker({ element: el, draggable: true }).setLngLat([p.lng, p.lat]).addTo(this.map);
       });
       this.corners.forEach((m, i) => {

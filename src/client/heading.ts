@@ -60,3 +60,35 @@ export class Steady {
     return (this.shown = this.way);
   }
 }
+
+/** Degrees that a phone in a walker's hand swings from one side to the other. */
+const SWAY = 10;
+/** With no more than that for this long, a turn is over. */
+const REST = 1000;
+
+/**
+ * Which way to have at the top of the map. A map that swayed with every step would have to be drawn again
+ * all the way there. So it waits for a real turn, goes along with it, and rests as soon as that is over.
+ */
+export class MapTop {
+  way: number | null = null;
+  private turning = true;
+  private from = 0;
+  private low = 0;
+  private high = 0;
+  private since = -Infinity;
+
+  step(way: number, now: number): number {
+    if (this.way !== null && !this.turning && Math.abs(turnBetween(this.way, way)) <= SWAY) return this.way;
+    this.turning = true;
+    const off = turnBetween(this.from, way);
+    this.low = Math.min(this.low, off);
+    this.high = Math.max(this.high, off);
+    if (this.way === null || this.high - this.low > SWAY) {
+      this.from = way;
+      this.low = this.high = 0;
+      this.since = now;
+    } else if (now - this.since >= REST) this.turning = false;
+    return (this.way = way);
+  }
+}

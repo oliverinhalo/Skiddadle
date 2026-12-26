@@ -5,7 +5,7 @@ import { locator } from './location';
 import { net, useNet } from './net';
 import { native } from './platform';
 import { Home } from './screens/Home';
-import { Toasts, toast } from './ui/kit';
+import { Toasts, tellProblem } from './ui/kit';
 
 // The map is most of the download, so the first screen does not wait for it.
 const loadGame = () => import('./screens/Game');
@@ -30,7 +30,7 @@ export function App() {
     };
     window.addEventListener('popstate', popped);
     const idle = setTimeout(loadGame, 1500);
-    const offError = net.onError((msg) => toast(msg, 'warn'));
+    const offError = net.onError(tellProblem);
     let offBack = () => {};
     if (native) {
       void import('@capacitor/app').then(async ({ App: Shell }) => {

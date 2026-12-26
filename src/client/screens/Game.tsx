@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { type GameEvent, type PowerUp, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { insideBase, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
-import { notify, play } from '../fx';
+import { notify, nudge, play } from '../fx';
 import { followGame } from '../live';
 import { locator, useMe } from '../location';
 import { MapEngine } from '../map/engine';
 import { net, useNet } from '../net';
 import { SERVER, keepAwake, native } from '../platform';
+import { amWaiting, mySide } from '../rescue';
 import { toast } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { speak } from '../voice';
@@ -26,6 +27,8 @@ export function Game({ state }: { state: StateMsg }) {
   const { game, you } = state;
   const running = game.phase === 'hiding' || game.phase === 'active';
   const helping = !!game.pause?.help.includes(you.id);
+  // Someone set free is seen again at once, so their phone never stops saying where it is.
+  const playing = you.role !== 'out' || amWaiting(state);
 
   useEffect(() => {
     const engine = new MapEngine(box.current!, theme);
@@ -54,9 +57,9 @@ export function Game({ state }: { state: StateMsg }) {
       const spot = offset(mid, 60, Math.random() * 360);
       locator.beginWalk(insideBase(game.zone, spot) ? spot : mid);
     }
-    locator.share(running && (you.role !== 'out' || helping));
+    locator.share(running && (playing || helping));
     void keepAwake(running);
-  }, [running, you.role, helping]);
+  }, [running, playing, helping]);
   // A browser stops sharing location when the phone locks. Say so, or nobody would know why they were caught.
   useEffect(() => {
     if (!running || native || game.practice || you.role === 'out') return;
@@ -74,7 +77,7 @@ export function Game({ state }: { state: StateMsg }) {
   }, []);
 
   return (
-    <main className={`game phase-${game.phase} role-${you.role}`}>
+    <main className={`game phase-${game.phase} role-${mySide(state)}`}>
       <div ref={box} className="map" />
       {map && (
         running ? <Play map={map} state={state} />
@@ -140,9 +143,9 @@ function announce(e: GameEvent, s: StateMsg) {
       return say(mine(e.id) ? 'Glad you are OK' : `${name(e.id)} is OK`);
     case 'pinged':
       play('ping');
-      return s.you.role === 'runner'
-        ? say('Pinged! Hunters just got your position.')
-        : say(s.game.settings.compassOnly ? 'A new direction is in' : 'New positions are in');
+      // With only a compass to go by, the needle is the news.
+      if (s.you.role === 'hunter' && s.game.settings.compassOnly) return;
+      return say(s.you.role === 'runner' ? 'Pinged! Hunters just got your position.' : 'New positions are in');
     case 'ghosted':
       play('slip');
       return say(mine(e.id) ? 'You slipped that ping' : `${name(e.id)} slipped that ping`, 'runner');
@@ -186,16 +189,35 @@ function announce(e: GameEvent, s: StateMsg) {
       return toast('Back in the zone');
     case 'exposed':
       play('alert');
-      return say(
-        mine(e.id) ? 'Hunters can see you live until you get back in' : `${name(e.id)} is outside the zone. You can see them live.`,
-        'warn',
-      );
+      if (mine(e.id)) {
+        const text = 'Hunters can see you live until you get back in';
+        // The alarm at the top says the same, unless there is something open on top of it.
+        if (document.querySelector('dialog[open]')) return say(text, 'warn');
+        notify(text);
+        return speak(text);
+      }
+      return say(`${name(e.id)} is outside the zone. You can see them live.`, 'warn');
+    case 'freeing':
+      // A hunter may be standing right beside them, so nothing is said out loud on their phone.
+      if (mine(e.id)) return nudge();
+      return mine(e.by) ? undefined : toast(`${name(e.by)} is setting ${name(e.id)} free`, 'runner');
+    case 'freed':
+      if (mine(e.id)) {
+        const text = `${name(e.by)} set you free. Nobody can catch you for 20 seconds.`;
+        play('go');
+        // The screen says it too, unless there is something open on top of it.
+        if (document.querySelector('dialog[open]')) return say(text, 'runner');
+        notify(text);
+        return speak(text);
+      }
+      play(s.you.role === 'runner' ? 'power' : 'drop');
+      return say(e.by ? `${mine(e.by) ? 'You' : name(e.by)} set ${name(e.id)} free` : `${name(e.id)} was set free`, s.you.role === 'hunter' ? 'warn' : 'runner');
     case 'caught': {
       play(mine(e.by) ? 'gotcha' : 'caught');
       const who = mine(e.id) ? 'You were' : `${name(e.id)} was`;
       if (e.how === 'left') return;
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
-      return say(e.by ? `${who} caught by ${mine(e.by) ? 'you' : name(e.by)}` : `${who} caught`, 'hunter');
+      return say(`${who} caught${e.by ? ` by ${mine(e.by) ? 'you' : name(e.by)}` : ''}${e.waiting && s.you.role === 'runner' ? '. You can set them free.' : ''}`, 'hunter');
     }
     case 'ended': {
       const me = s.players.find((p) => p.id === s.you.id);

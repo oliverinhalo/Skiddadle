@@ -20,9 +20,8 @@
 .goal-line.here { background: color-mix(in srgb, var(--course) 16%, var(--paper)); }
 
 /* In the lobby, straight under the ready-made games and built like them. */
-.modes { display: grid; grid-template-columns: 1fr 1fr; margin: calc(var(--s4) * -1) calc(var(--gap) * -1) var(--s4); border-bottom: 1px solid var(--line); }
-.modes button { padding: var(--s4) var(--s2) var(--s4) var(--gap); text-align: left; transition: background-color 0.2s, color 0.2s; }
-.modes button + button { border-left: 1px solid var(--line); }
+.modes { display: flex; flex-wrap: wrap; gap: 1px; background: var(--line); margin: calc(var(--s4) * -1) calc(var(--gap) * -1) var(--s4); border-bottom: 1px solid var(--line); }
+.modes button { flex: 1 1 6.3rem; padding: var(--s4) var(--s2) var(--s4) var(--gap); background: var(--paper); text-align: left; transition: background-color 0.2s, color 0.2s; }
 .modes b { display: block; font-weight: 720; }
 .modes small { display: block; }
 .modes [aria-pressed='true'] { background: var(--ink); color: var(--paper); }

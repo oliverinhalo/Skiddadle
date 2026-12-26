@@ -7,6 +7,7 @@ import { locator } from '../location';
 import { net, useNet } from '../net';
 import { LATEST_APK, isIOS, native, store } from '../platform';
 import { type Cut, type Talker, type Trouble, radio, useRadio } from '../radio';
+import { mySide, sideOf } from '../rescue';
 import { useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Segmented, Sheet, toast } from '../ui/kit';
@@ -28,9 +29,11 @@ const playing = ({ game }: StateMsg) => game.phase === 'hiding' || game.phase ==
 export const mayAll = ({ you, game }: StateMsg) => you.host || game.floor.speakers.includes(you.id);
 
 /** Everyone my team button reaches. The server has the last word: see `reaches` there. */
-function mates({ you, players }: StateMsg) {
+function mates(state: StateMsg) {
+  const { you, players } = state;
+  const mine = mySide(state);
   const watching = (id: string) => players.find((p) => p.id === id)?.startRole === 'out';
-  return players.filter((p) => !p.bot && p.id !== you.id && p.role === you.role && watching(p.id) === watching(you.id));
+  return players.filter((p) => !p.bot && p.id !== you.id && sideOf(p) === mine && watching(p.id) === watching(you.id));
 }
 
 // ---- what has been read ----------------------------------------------------------
@@ -81,6 +84,7 @@ export function TalkNews({ state }: { state: StateMsg }) {
 
   useEffect(() => {
     const { you } = state;
+    const side = mySide(state);
     for (const l of lines) {
       if (l.id <= last.current) continue;
       last.current = l.id;
@@ -88,7 +92,7 @@ export function TalkNews({ state }: { state: StateMsg }) {
       if (net.now() - l.at > 10_000) continue;
       const mine = l.from === you.id;
       const text = `${mine ? 'You' : l.name}${l.to === 'all' ? ' to everyone' : ''}: ${l.text}`;
-      if (reading !== l.to) toast(text, l.to === 'all' ? 'all' : you.role === 'out' ? 'plain' : you.role);
+      if (reading !== l.to) toast(text, l.to === 'all' ? 'all' : side === 'out' ? 'plain' : side);
       if (mine) continue;
       play('said');
       notify(text);
@@ -238,6 +242,20 @@ function TalkButton({ to, label, heard, className = '', children }: {
   const left = useClock(500);
   const seconds = Math.ceil((until - left) / 1000);
   const idle = label.replace('Hold to talk', 'Talk');
+  // Two lines at most. If who to does not fit, the colour of the button still says it.
+  const words = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = words.current!;
+    const fit = () => {
+      delete el.dataset.brief;
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      if (new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size > 2) el.dataset.brief = '';
+    };
+    const watch = new ResizeObserver(fit);
+    watch.observe(el.parentElement!);
+    return () => watch.disconnect();
+  }, [on, tap, label]);
   return (
     <button type="button" className={`talk hold ${className} ${on ? 'on' : ''} ${on && mine === 'lost' ? 'lost' : ''}`} aria-pressed={on}
       aria-label={on ? heard : tap ? idle : label}
@@ -280,7 +298,7 @@ function TalkButton({ to, label, heard, className = '', children }: {
       onContextMenu={(e) => e.preventDefault()}>
       <i className="talk-mic"><Icon name={to === 'all' ? 'everyone' : 'mic'} /></i>
       <span>
-        <b>{!on ? (tap ? idle : <><span>Hold to </span>{label.slice(8)}</>) : mine === 'opening' ? 'Opening the microphone' : mine === 'lost' ? 'No signal. Nobody can hear you.' : heard}</b>
+        <b ref={words}>{!on ? <>{!tap && <span className="how">Hold to </span>}talk<span className="to">{label.slice('Hold to talk'.length)}</span></> : mine === 'opening' ? 'Opening the microphone' : mine === 'lost' ? 'No signal. Nobody can hear you.' : heard}</b>
         {on ? mine === 'on' && (
           <small>{seconds <= 10 ? `${Math.max(0, seconds)} seconds left` : stays || tap ? 'Press to stop' : <Meter of={null} bars={24} />}</small>
         ) : children}
@@ -306,20 +324,21 @@ const Count = ({ n }: { n: number }) => (n ? <i className="talk-count" aria-hidd
 
 /** The way to your own side, just above the big buttons. */
 export function TalkRow({ state, onOpen }: { state: StateMsg; onOpen: (to: Channel) => void }) {
-  const { you, game } = state;
+  const { game } = state;
+  const role = mySide(state);
   const { talkers } = useRadio();
   const unread = useUnread(state);
   const team = mates(state).length > 0;
   const n = unread.all + (team ? unread.team : 0);
   // What was meant for one side must not go on to the other.
-  useEffect(() => () => radio.stop(), [you.role]);
+  useEffect(() => () => radio.stop(), [role]);
   if (game.practice) return null;
-  const side = SIDES[you.role];
+  const side = SIDES[role];
   const messages = `Messages${n ? `, ${n} new` : ''}`;
   return (
     <>
       <Asks state={state} />
-      <div className={`talk-row side-${you.role}`}>
+      <div className={`talk-row side-${role}`}>
         {team ? (
           <TalkButton to="team" label={`Hold to talk to ${side.who}`} heard={side.heard}><OnAir state={state} talkers={talkers} /></TalkButton>
         ) : (
@@ -390,7 +409,8 @@ function useKeyboardRoom() {
     const view = window.visualViewport;
     if (!view) return;
     const root = document.documentElement.style;
-    const fit = () => root.setProperty('--keys', `${Math.max(0, Math.round(window.innerHeight - view.height - view.offsetTop))}px`);
+    // Zooming in on the page makes the view smaller too, and is not a keyboard.
+    const fit = () => root.setProperty('--keys', `${Math.max(0, Math.round(document.documentElement.clientHeight - view.height * view.scale - (view.scale > 1.01 ? 0 : view.offsetTop)))}px`);
     for (const type of ['resize', 'scroll']) view.addEventListener(type, fit);
     fit();
     return () => {
@@ -414,10 +434,11 @@ export function TalkSheet({ state, start, onMark, onClose }: {
   useKeyboardRoom();
 
   // Whatever was being typed was meant for the old side.
-  const role = useRef(you.role);
+  const role = mySide(state);
+  const was = useRef(role);
   useEffect(() => {
-    if (role.current !== you.role) onClose();
-  }, [you.role]);
+    if (was.current !== role) onClose();
+  }, [role]);
   const latest = shown.at(-1)?.id ?? 0;
   useEffect(() => markRead(game.code, to, latest), [to, latest]);
   useEffect(() => {
@@ -429,19 +450,19 @@ export function TalkSheet({ state, start, onMark, onClose }: {
     if (!net.send({ t: 'text', to: 'team', text })) toast(NO_SIGNAL);
     onClose();
   };
-  const side = SIDES[you.role];
+  const side = SIDES[role];
   const tab = (name: string, n: number) => (n ? `${name}, ${n} new` : name);
   return (
-    <Sheet title="Messages" onClose={onClose} className={`talk-sheet ${to === 'all' ? 'to-all' : `side-${you.role}`}`}>
+    <Sheet title="Messages" onClose={onClose} className={`talk-sheet ${to === 'all' ? 'to-all' : `side-${role}`}`}>
       {sides && (
         <Segmented label="Who to" value={to} onChange={setTo}
           options={[{ value: 'team', label: tab(side.tab, to === 'team' ? 0 : unread.team) }, { value: 'all', label: tab('Everyone', to === 'all' ? 0 : unread.all) }]} />
       )}
-      {to === 'all' ? <Floor state={state} /> : you.role !== 'out' && !game.pause && (
+      {to === 'all' ? <Floor state={state} /> : role !== 'out' && !game.pause && (
         <div className="quick">
           <button type="button" onClick={onMark}><Icon name="flag" size={20} /> Mark a spot</button>
           {marks[you.id] && <button type="button" onClick={() => { net.send({ t: 'mark', at: null }); onClose(); }}><Icon name="close" size={20} /> Take my mark away</button>}
-          {Object.values(SAYINGS[you.role]).map((text) => <button key={text} type="button" onClick={() => call(text)}>{text}</button>)}
+          {Object.values(SAYINGS[role]).map((text) => <button key={text} type="button" onClick={() => call(text)}>{text}</button>)}
         </div>
       )}
       {/* Keyed so that nothing on one side of the tabs is ever left behind on the other. */}
@@ -471,7 +492,8 @@ function Lines({ state, lines, talkers, empty }: { state: StateMsg; lines: Line[
       {!lines.length && <p className="aside">{empty}</p>}
       <ol>
         {lines.map((l, i) => {
-          const role = players.find((p) => p.id === l.from)?.role ?? 'out';
+          const from = players.find((p) => p.id === l.from);
+          const role = from ? sideOf(from) : 'out';
           // What the runners wrote stays with whoever they wrote it to, even once they hunt.
           const before = l.to === 'team' && l.at < turned;
           return (

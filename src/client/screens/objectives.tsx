@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { OBJECTIVE_HOLD, type Objective, type StateMsg } from '../../shared/protocol';
-import { RANGES, type Settings, objectivesFor } from '../../shared/settings';
+import { DEFAULTS, RANGES, type Settings, objectivesFor, rescueOn } from '../../shared/settings';
 import type { Me } from '../location';
 import { Holding, nearestOf, onIt } from '../objectives';
 import { clock, metres } from '../ui/format';
@@ -51,10 +51,13 @@ export const mustReach = (n: number) =>
   `Runners must reach ${n === 1 ? 'the objective' : `all ${n} objectives`} before time is up, or the hunters win.`;
 export const COMPASS_ONLY = 'Hunters get a direction and a distance at each ping, not a spot on the map.';
 
-/** In the lobby: the two ways to make it a different game, in sight of anyone setting one up. */
+/** In the lobby: the three ways to make it a different game, in sight of anyone setting one up. */
 export function Modes({ s, set }: { s: Settings; set: (patch: Partial<Settings>) => void }) {
   const goals = objectivesFor(s);
   const most = Math.min(RANGES.objectives[1], s.duration);
+  const rescue = rescueOn(s);
+  // Nobody can be set free where caught runners change sides, so one turns the other off, and back on after.
+  const joined = useRef(DEFAULTS.infection);
   return <>
     <div className="modes">
       <button type="button" aria-pressed={goals > 0} onClick={() => set({ objectives: goals ? 0 : Math.min(5, most) })}>
@@ -62,6 +65,13 @@ export function Modes({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
       </button>
       <button type="button" aria-pressed={s.compassOnly} onClick={() => set({ compassOnly: !s.compassOnly })}>
         <b>Compass only</b><small>Hunters only get directions</small>
+      </button>
+      <button type="button" aria-pressed={rescue} onClick={() => {
+        if (rescue) return set({ rescue: false, infection: joined.current });
+        joined.current = s.infection;
+        set({ rescue: true, infection: false });
+      }}>
+        <b>Rescue</b><small>Friends can free caught runners</small>
       </button>
     </div>
     {goals > 0 && (
