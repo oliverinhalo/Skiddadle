@@ -57,7 +57,7 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
     clock: hiding ? 'Head start' : endsAt - at < 60_000 ? 'Last minute' : 'Time left',
     startedAt: (hiding ? game.startedAt : game.hideUntil) - ahead,
     endsAt: endsAt - ahead,
-    pingAt: game.nextPing > at && game.nextPing < game.endsAt ? game.nextPing - ahead : 0,
+    pingAt: game.nextPing < game.endsAt ? game.nextPing - ahead : 0,
     urgent: false,
     pausedAt: pause ? pause.at - ahead : 0,
   };
