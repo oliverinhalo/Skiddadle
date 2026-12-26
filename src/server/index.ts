@@ -314,11 +314,15 @@ export class GameRoom extends DurableObject<Env> {
 
   private startTalk(ws: WebSocket, id: string, to: Channel) {
     const p = this.game!.player(id);
-    if (!p || (to !== 'team' && to !== 'all')) return;
+    if (!p) return;
     this.endTalk(id);
-    const barred = this.game!.barred(p, to);
-    if (barred) throw new Refused(barred);
-    if (!this.spendSound(ws, START_COST)) return;
+    let barred = to === 'team' || to === 'all' ? this.game!.barred(p, to) : 'You cannot talk there.';
+    if (!barred && !this.spendSound(ws, START_COST)) barred = 'Wait a moment before you talk again.';
+    if (barred) {
+      // Their phone takes it that they are talking unless it hears otherwise.
+      this.sayTalk(ws, id, { n: 0, to }, false);
+      throw new Refused(barred);
+    }
     const taken = new Set([...this.talks.values()].map((t) => t.n));
     let n = 0;
     while (taken.has(n)) n++;
@@ -337,7 +341,7 @@ export class GameRoom extends DurableObject<Env> {
     for (const ws of cut ? [...talk.told, talk.ws] : talk.told) this.sayTalk(ws, id, talk, false);
   }
 
-  private sayTalk(ws: WebSocket, id: string, { n, to }: Talk, on: boolean) {
+  private sayTalk(ws: WebSocket, id: string, { n, to }: Pick<Talk, 'n' | 'to'>, on: boolean) {
     this.send(ws, { t: 'talk', id, n, to, on });
   }
 
