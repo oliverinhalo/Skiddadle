@@ -276,6 +276,40 @@ it('ends a talk after a minute, at the end of a round, and when the talker is go
   expect(last()).toMatchObject({ who: 1, on: false });
 });
 
+it('never leaves anyone thinking they are talking when nobody can hear', async () => {
+  await begin(3, { headStart: 0 });
+  await walk(3);
+  const [ada, bob, cat] = phones;
+  /** Presses the button, and says what came of it. */
+  const press = async (p: Socket, to: 'team' | 'all', listener: Socket) => {
+    p.got = p.got.filter((m) => m.t === 'state');
+    listener.heard = [];
+    await p.say({ t: 'talk', to, on: true });
+    const told = talks(p).some((t) => t.who === phones.indexOf(p) && !t.on);
+    const why = p.got.find((m) => m.t === 'error')?.msg;
+    await p.sound(1, 2, 3, 4, 5);
+    return { heard: heard(listener).length === 1, told, why };
+  };
+  const works = { heard: true, told: false, why: undefined };
+  expect(await press(bob, 'team', cat)).toEqual(works);
+  expect(await press(ada, 'all', cat)).toEqual(works);
+  expect(await press(bob, 'all', cat)).toEqual({ heard: false, told: true, why: expect.stringMatching(/Ask the host/) });
+  expect(await press(bob, 'nobody' as 'all', cat)).toEqual({ heard: false, told: true, why: expect.any(String) });
+
+  // Clicking away at it uses up the allowance, and then every press is still answered.
+  await sleep(10);
+  const all = [];
+  for (let i = 0; i < 25; i++) all.push(await press(bob, 'team', cat));
+  expect(all.every((r) => r.heard !== r.told)).toBe(true);
+  expect(all[0]).toEqual(works);
+  expect(all.at(-1)).toEqual({ heard: false, told: true, why: expect.stringMatching(/Wait a moment/) });
+  await sleep(2);
+  expect(await press(bob, 'team', cat)).toEqual(works);
+
+  await ada.say({ t: 'end' });
+  expect(await press(bob, 'team', cat)).toEqual({ heard: false, told: true, why: expect.stringMatching(/once the game starts/) });
+});
+
 it('drops sound that is too big, too small, too fast, or meant for a phone that cannot keep up', async () => {
   await begin(3, { headStart: 0 });
   await walk(3);
