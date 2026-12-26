@@ -19,7 +19,7 @@ const SOUNDS = {
   go: { type: 'triangle', notes: [[440, 0, 0.12, 0.25], [440, 0.18, 0.12, 0.25], [880, 0.36, 0.5, 0.3]], buzz: [60, 60, 60, 60, 250] },
   beat: { type: 'triangle', notes: [[620, 0, 0.13, 0.34, 90], [520, 0.18, 0.15, 0.27, 75]], buzz: [35, 90, 25] },
   // Someone is coming: one buzz when they are near, two when they are close, three when they are right here.
-  near1: { type: 'triangle', notes: [[494, 0, 0.18, 0.5, 523], [494, 0.16, 0.28, 0.5, 523]], buzz: [240] },
+  near1: { type: 'triangle', notes: [[523, 0, 0.55, 0.62, 554]], buzz: [240] },
   near2: { type: 'triangle', notes: [[622, 0, 0.18, 0.44, 659], [622, 0.24, 0.24, 0.44, 659]], buzz: [150, 100, 150] },
   near3: { type: 'triangle', notes: [[784, 0, 0.12, 0.48, 831], [784, 0.16, 0.12, 0.48, 831], [784, 0.32, 0.24, 0.5, 988]], buzz: [100, 60, 100, 60, 180] },
   clear: { type: 'sine', notes: [[784, 0, 0.18, 0.13], [587, 0.16, 0.36, 0.13]], buzz: [25] },
