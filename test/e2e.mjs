@@ -104,6 +104,17 @@ async function friends() {
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
   await ada.getByRole('button', { name: /^Blitz/ }).click();
   await ada.getByRole('button', { name: /More rules/ }).click();
+  // Taps that come faster than any server can answer all count.
+  const tapped = (label) => ada.evaluate(async (label) => {
+    const button = document.querySelector(`[aria-label="${label}"]`);
+    for (let i = 0; i < 3; i++) {
+      button.click();
+      await null;
+    }
+    return button.parentElement.querySelector('output').textContent;
+  }, label);
+  assert.equal(await tapped('More: Game length'), '30 min', 'quick taps were lost');
+  assert.equal(await tapped('Less: Game length'), '10 min', 'quick taps were lost');
   for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
   for (let i = 0; i < 3; i++) await ada.press('Less: Ping runners every');
   await ada.getByRole('switch', { name: /Caught runners become hunters/ }).click();

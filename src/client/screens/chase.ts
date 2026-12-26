@@ -25,7 +25,11 @@ const ROUND = 26;
 export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () => void {
   const g = canvas.getContext('2d')!;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let w = 0, h = 0, frame = 0, last = performance.now(), clock = 0, nextPing = 2.5;
+  // The streets never move, so they are drawn once and kept.
+  const city = document.createElement('canvas');
+  const streets = city.getContext('2d')!;
+  let cityTheme: Theme | null = null;
+  let w = 0, h = 0, dpr = 1, frame = 0, last = performance.now(), clock = 0, nextPing = 2.5;
   let nodes: Node[] = [];
   let cols = 0, rows = 0;
   let blocks: { p: [number, number][]; kind: 'block' | 'park' | 'wood' | 'water'; built: [number, number][] | null }[] = [];
@@ -36,12 +40,16 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
   function build() {
-    const dpr = Math.min(2, devicePixelRatio || 1);
+    dpr = Math.min(2, devicePixelRatio || 1);
     w = canvas.clientWidth;
     h = canvas.clientHeight;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (const [c, on] of [[canvas, g], [city, streets]] as const) {
+      c.width = w * dpr;
+      c.height = h * dpr;
+      on.setTransform(dpr, 0, 0, dpr, 0, 0);
+      on.lineCap = on.lineJoin = 'round';
+    }
+    cityTheme = null;
     seed = 11;
     const cell = Math.max(64, Math.min(104, w / 7));
     cols = Math.ceil(w / cell) + 3;
@@ -167,33 +175,26 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
     if (clock > ROUND || !agents.some((a) => !a.hunter)) if (clock > 8) reset();
   }
 
-  const trace = (p: [number, number][]) => {
-    g.beginPath();
-    p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-    g.closePath();
-  };
   const disc = (x: number, y: number, r: number) => {
     g.beginPath();
     g.arc(x, y, r, 0, Math.PI * 2);
   };
 
-  function draw() {
-    const c = COLOURS[theme()];
-    const r = radius();
-    g.globalAlpha = 1;
+  function drawCity(c: (typeof COLOURS)[Theme]) {
+    const g = streets;
+    const area = (p: [number, number][], fill: string) => {
+      g.beginPath();
+      p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.closePath();
+      g.fillStyle = fill;
+      g.fill();
+    };
     g.fillStyle = c.paper;
     g.fillRect(0, 0, w, h);
-
     for (const b of blocks) {
-      trace(b.p);
-      g.fillStyle = c[b.kind];
-      g.fill();
-      if (!b.built) continue;
-      trace(b.built);
-      g.fillStyle = c.built;
-      g.fill();
+      area(b.p, c[b.kind]);
+      if (b.built) area(b.built, c.built);
     }
-    g.lineCap = g.lineJoin = 'round';
     g.beginPath();
     nodes.forEach((n, i) => {
       for (const j of n.to) {
@@ -208,6 +209,20 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
     g.strokeStyle = c.road;
     g.lineWidth = 9;
     g.stroke();
+  }
+
+  function draw() {
+    if (!canvas.width || !canvas.height) return;
+    const c = COLOURS[theme()];
+    const r = radius();
+    if (cityTheme !== theme()) drawCity(c);
+    cityTheme = theme();
+    g.globalAlpha = 1;
+    g.lineCap = 'round';
+    // Dot for dot, so that it stays sharp.
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(city, 0, 0);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Out of bounds, the map fades back to paper, as it does in a game.
     g.beginPath();
@@ -261,12 +276,18 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
   }
 
   function loop(t: number) {
-    frame = requestAnimationFrame(loop);
+    // Nothing moves behind an open sheet, or for anyone who asked for less motion.
+    frame = home.querySelector('dialog') || still ? 0 : requestAnimationFrame(loop);
+    // Some screens ask for twice as many frames as anyone could see here.
+    if (t - last < 10) return;
     const dt = Math.min(0.05, (t - last) / 1000);
     last = t;
     if (!still) step(dt);
     draw();
   }
+  const wake = () => {
+    frame ||= requestAnimationFrame(loop);
+  };
 
   const resize = new ResizeObserver(() => {
     build();
@@ -275,9 +296,15 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
     draw();
   });
   resize.observe(canvas);
-  frame = requestAnimationFrame(loop);
+  // A sheet has gone, or the colours have changed.
+  const home = canvas.closest('main')!;
+  const changes = new MutationObserver(wake);
+  changes.observe(home, { childList: true, subtree: true });
+  changes.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  wake();
   return () => {
     cancelAnimationFrame(frame);
     resize.disconnect();
+    changes.disconnect();
   };
 }

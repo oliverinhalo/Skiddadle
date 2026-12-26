@@ -42,6 +42,7 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 class Phone {
   log: ServerMsg[] = [];
   raw = '';
+  heard: number[][] = [];
   token = '';
   id = '';
   closed = false;
@@ -50,7 +51,9 @@ class Phone {
     this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/api/games/${code}/ws`);
     this.ws.onopen = () => this.send(hello);
     this.ws.onclose = () => (this.closed = true);
+    this.ws.binaryType = 'arraybuffer';
     this.ws.onmessage = (e) => {
+      if (typeof e.data !== 'string') return void this.heard.push([...new Uint8Array(e.data)]);
       this.raw += e.data;
       const m = JSON.parse(e.data as string) as ServerMsg;
       this.log.push(m);
@@ -65,6 +68,9 @@ class Phone {
   }
   send(m: ClientMsg) {
     this.ws.send(JSON.stringify(m));
+  }
+  sound(bytes: number[]) {
+    this.ws.send(new Uint8Array(bytes));
   }
   get state() {
     return this.log.findLast((m): m is StateMsg => m.t === 'state');
@@ -175,6 +181,31 @@ it('plays a game without leaking a runner, and survives a crash', async () => {
   await bob3.until(() => bob3.state, 'Bob awake');
   expect(bob3.id).toBe(bob.id);
 }, 60_000);
+
+it('carries sound to the right phones, byte for byte', async () => {
+  const { code, hostKey } = await create();
+  const ada = new Phone(code, { t: 'join', name: 'Ada', hostKey });
+  await ada.until(() => ada.state, 'Ada in');
+  const [bob, cat] = ['Bob', 'Cat'].map((name) => new Phone(code, { t: 'join', name }));
+  await ada.until(() => ada.state!.players.length === 3, 'everyone in');
+  ada.send({ t: 'zone', zone: { type: 'circle', center: { lat: 51.5, lng: -0.1 }, radius: 500 } });
+  ada.send({ t: 'pin', id: ada.id, pin: 'hunter' });
+  ada.send({ t: 'start' });
+  await bob.until(() => bob.state?.you.role === 'runner' && bob.state.game.phase !== 'lobby', 'start');
+
+  const frame = (seed: number) => Array.from({ length: 1284 }, (_, i) => (i * seed) % 256);
+  bob.send({ t: 'talk', to: 'team', on: true });
+  for (let i = 1; i <= 20; i++) bob.sound(frame(i));
+  bob.send({ t: 'talk', to: 'team', on: false });
+  await cat.until(() => cat.log.some((m) => m.t === 'talk' && !m.on), 'the end of the talk');
+  expect(cat.heard).toEqual(Array.from({ length: 20 }, (_, i) => [0, ...frame(i + 1)]));
+  ada.send({ t: 'talk', to: 'all', on: true });
+  ada.sound(frame(7));
+  await bob.until(() => bob.heard.length, 'the host');
+  expect(bob.heard).toEqual([[0, ...frame(7)]]);
+  expect(ada.heard).toEqual([]);
+  expect(ada.log.some((m) => m.t === 'talk')).toBe(false);
+});
 
 it('keeps one connection per player, and closes the door on kicked ones', async () => {
   const { code, hostKey } = await create();
