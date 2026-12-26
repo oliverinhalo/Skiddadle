@@ -14,13 +14,21 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
 - **Buzzes and sounds** let you play without looking: one buzz when somebody is near (150 m), two when they are close (70 m), three when they are right there (30 m), and others for pings, the zone edge and catches. iPhones cannot buzz from a web page.
 - **Voice** reads the hunt out loud, such as "Hunter, 70 metres, behind you". Turn it on in the menu, and use earphones if you are hiding. It works on iPhones too.
-- **Team calls** send a quick message to your own side. Hold a finger on the map to mark a spot for them.
+- **Hold to talk.** Hunters talk to hunters and runners to runners, live, like a walkie-talkie. A separate button reaches everyone: the host has it, and anyone else can ask the host for it.
+- **Messages** go to the same people as the two talk buttons, for when you have to keep quiet. **Team calls** send a ready-made one, and holding a finger on the map marks a spot for your side.
+- **Compass** turns the map with you and points to the nearest player, the zone or an objective.
+- **Outside the app**, the Android app shrinks to a small floating map when you leave it, and the game counts down on the lock screen. The iPhone app does the same on the lock screen and in the Dynamic Island.
 - **Pocket screen** turns the phone black with just the clock and the nearest player, so nothing is pressed by accident.
 - **Pause and help**: the host can pause everything. Anyone playing can hold **Hold if you need help** in the menu, which stops the game and shows everyone where they are.
 - **Rounds**: play again with the same code and points add up: 3 for getting away, 1 for each catch. Random hunters are picked from whoever has hunted least.
 - **Afterwards**, watch the whole game replay on the map, jump to the first catch or the closest shave, and share a poster of the chase with no streets or place names on it.
 
 The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
+
+Two options change the game:
+
+- **Objectives.** Spots appear in the zone. A runner takes one by standing on it for 15 seconds. The runners win as soon as they have them all, and lose if the clock runs out first.
+- **Compass only.** Hunters never see a runner on the map. Each ping gives them just the direction and rough distance to the nearest one.
 
 To try it alone, choose **Play against bots** and tap the map to walk.
 
@@ -67,7 +75,7 @@ If a test fails, nothing is published and the old version stays up. A game in pr
 
 ## Phone apps
 
-The website works everywhere. The apps add one thing: they keep sharing your location with the screen off. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
+The website works everywhere. The apps add two things: they keep sharing your location with the screen off, and they show the game outside the app. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
 
 **Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out the updater in `ShellPlugin.java` and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there.
 
@@ -101,6 +109,8 @@ npm run build && npm run e2e   # whole games in real browsers
 
 - Locations are sent only while a game is running.
 - The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed, or has asked for help. It is not hidden in the app: it is not there.
+- What you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button. Messages are kept with the game, so that somebody who reconnects can read them.
+- Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
 - **Same as last time** keeps the host's last zone and rules on their own phone.
 - There are no accounts, adverts or tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.
