@@ -107,11 +107,66 @@ it('leaves a hunter\'s phone alone while there is nobody to see', async () => {
   await begin(5, { headStart: 0, pingEvery: 60 });
   await walk(120);
   expect(phones[1].count('pos')).toBeGreaterThan(100);
-  expect(phones[0].count('pos')).toBeLessThan(10);
+  expect(phones[0].count('pos')).toBe(0);
   // Nobody has moved, so there is nothing to say.
   const before = phones[1].count('pos');
   await sleep(30);
   expect(phones[1].count('pos') - before).toBeLessThanOrEqual(1);
+});
+
+it('gives hunters no sign that a runner has done something only runners may know', async () => {
+  await begin(5, { headStart: 0, hunters: 2, pingEvery: 300, drops: false, powerups: 2 });
+  await sleep(1);
+  const [ada, eve, ...runners] = [...phones].sort((a, b) => Number(b.state.you.role === 'hunter') - Number(a.state.you.role === 'hunter'));
+  const [bob, cat, dan] = runners;
+  const at = (p: Socket, spot: LatLng) => p.say({ t: 'loc', ...spot, acc: 5 });
+  await walk(5);
+  await sleep(1);
+  const [forAda, forEve] = [ada.got.length, eve.got.length];
+
+  await bob.say({ t: 'ghost' });
+  await cat.say({ t: 'mark', at: offset(CENTER, 50, 90) });
+  await dan.say({ t: 'decoy', at: offset(CENTER, 80, 10) });
+  // Out of the zone for a moment, though not for long enough to be shown.
+  await at(cat, offset(CENTER, 600, 0));
+  await sleep(2);
+  expect(cat.state.you.outsideSince).not.toBeNull();
+  await at(cat, offset(CENTER, 100, 0));
+  await sleep(2);
+  expect(cat.state.you.outsideSince).toBeNull();
+  expect([bob.state.you.armed, dan.state.you.armed]).toEqual(['ghost', 'decoy']);
+  expect(Object.keys(dan.state.marks)).toEqual([cat.id]);
+  expect([ada.got.length - forAda, eve.got.length - forEve]).toEqual([0, 0]);
+
+  // Another hunter who moves shows up at the next tick, and not sooner because a runner did something.
+  await vi.advanceTimersByTimeAsync(300);
+  await at(eve, offset(CENTER, 30, 0));
+  await cat.say({ t: 'mark', at: null });
+  await vi.advanceTimersByTimeAsync(300);
+  expect(dan.state.marks).toEqual({});
+  expect(ada.got.length - forAda).toBe(0);
+  await sleep(1);
+  expect(ada.got.slice(forAda)).toMatchObject([{ t: 'pos', live: { [eve.id]: [expect.any(Number), expect.any(Number), 5] } }]);
+  expect(eve.got.length - forEve).toBe(0);
+});
+
+it('gives whoever is back everything at once, and then only what is new', async () => {
+  await begin(4, { headStart: 0, hunters: 1, pingEvery: 300, drops: false });
+  await walk(5);
+  await sleep(1);
+  const [ada, bob, cat] = phones;
+  const { token } = bob.got.find((m) => m.t === 'welcome')!;
+  const kinds = (p: Socket) => p.got.map((m) => m.t);
+  // The old line never closed, as happens when a signal just goes.
+  const back = await room.phone({ t: 'resume', token });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(kinds(back)).toEqual(['welcome', 'lines', 'state']);
+  expect(Object.keys(back.state.live).sort()).toEqual([ada.id, cat.id, phones[3].id].sort());
+  await sleep(10);
+  expect(kinds(back)).toEqual(['welcome', 'lines', 'state']);
+  await cat.say({ t: 'loc', ...offset(CENTER, 60, 200), acc: 5 });
+  await sleep(1);
+  expect(kinds(back)).toEqual(['welcome', 'lines', 'state', 'pos']);
 });
 
 it('sleeps through a game everybody has walked away from, and is right when somebody is back', async () => {
@@ -427,9 +482,6 @@ it('sends hunters nothing at all while a runner is being set free', async () => 
   await cat.sound(1, 2, 3, 4, 5);
   expect([heard(bob).length, heard(ada).length]).toEqual([1, 0]);
 
-  // Anyone moving brings one update after each full state, here with nobody in it. Let that go by first.
-  await at(cat, far);
-  await sleep(1);
   const got = () => phones.map((p) => p.got.length);
   const before = got();
   for (let s = 0; s < 9; s++) {

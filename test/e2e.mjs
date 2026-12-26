@@ -496,7 +496,8 @@ async function rescue() {
   await ada.getByText('Bob was set free').waitFor();
   await cat.getByText('You set Bob free').waitFor();
   const during = told.slice(from, told.findIndex((m, i) => i >= from && JSON.stringify(m).includes('"freed"')));
-  assert.ok(during.length, 'nothing at all reached the hunter, so this proves nothing');
+  // Usually there is nothing at all, so make sure that this would have seen it.
+  assert.ok(told.slice(0, from).some((m) => m.game?.waiting.length), 'nothing was recorded, so this proves nothing');
   for (const m of during) {
     assert.ok(!JSON.stringify(m).includes('freeing'), 'the hunter was told of a rescue');
     assert.ok((m.game?.waiting ?? []).every((w) => w.held === 0), 'the hunter was told how a rescue was going');
