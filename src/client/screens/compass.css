@@ -24,7 +24,7 @@
 .reading { position: absolute; inset: 0; margin: auto; width: calc(var(--unit) * 84); height: calc(var(--unit) * 84); border-radius: 50%; background: var(--paper); display: grid; align-content: center; justify-items: center; text-align: center; line-height: 1.15; pointer-events: none; }
 .reading span { max-width: calc(var(--unit) * 72); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: max(var(--t-body), var(--unit) * 9.5); font-weight: 720; font-stretch: 86%; }
 .reading b { font-size: calc(var(--unit) * 27); font-weight: 860; font-stretch: 72%; line-height: 1; letter-spacing: -0.015em; white-space: nowrap; }
-.reading small { max-width: calc(var(--unit) * 76); font-size: max(var(--t-small), var(--unit) * 8); font-weight: 560; }
+.reading small { max-width: calc(var(--unit) * 76); font-size: max(var(--t-small), var(--unit) * 8); font-weight: 560; text-wrap: balance; }
 .scale { position: absolute; left: 50%; top: 50%; padding: 0 4px; background: var(--paper); line-height: 1.1; transform: translate(-50%, -50%) rotate(135deg) translateY(calc(var(--unit) * var(--out) * -1)) rotate(-135deg); }
 .sight { --c: var(--ink); --on: var(--paper); position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; display: grid; place-items: center; transform: rotate(var(--to)) translateY(calc(var(--unit) * var(--out) * -1)) rotate(calc(var(--way) - var(--to))); }
 .sight b { width: 26px; height: 26px; display: grid; place-items: center; background: var(--c); color: var(--on); box-shadow: 0 0 0 2px var(--paper); font-size: 14px; font-weight: 820; line-height: 1; }
@@ -43,9 +43,11 @@
 /* The same buttons as over the map, in a row under the dial. */
 .compass ~ .map-tools { grid-auto-flow: column; }
 @media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {
-  /* Here the buttons are along the top, so the words go underneath. */
+  /* Here the buttons stay in their column and news comes in at the top, so the words go underneath. */
   .compass { inset: var(--top) var(--right, 0px) var(--bottom) var(--side, 400px); grid-template-rows: 56px 1fr 52px; }
+  .dial { --d: min(100cqw - 128px, 100cqh - 112px, 560px); }
   .bearings { grid-row: 3; }
+  .compass ~ .map-tools { grid-auto-flow: row; }
 }
 @media (max-height: 640px) {
   .compass { grid-template-rows: 36px 1fr 56px; }
@@ -54,4 +56,15 @@
 }
 @media (orientation: landscape) and (min-width: 600px) and (max-height: 640px) {
   .compass { grid-template-rows: 56px 1fr 36px; }
+  .dial { --d: min(100cqw - 128px, 100cqh - 100px); }
+}
+/* On a small phone the dial needs the room, and has the objectives on it anyway. */
+@media (max-height: 640px) and (max-width: 599px) {
+  .compass ~ .panel .goal-line:not(.held) { display: none; }
+}
+/* On a small dial the needle says which way, so only a screen reader needs the words too. */
+@container (max-height: 380px) {
+  .reading span { max-width: calc(var(--unit) * 80); white-space: normal; text-wrap: balance; font-size: var(--t-small); }
+  .reading .which { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .scale { display: none; }
 }

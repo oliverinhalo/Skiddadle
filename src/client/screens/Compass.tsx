@@ -107,7 +107,7 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
           {main ? <>
             <span>{main.name}</span>
             <b>{main.metres < 12 && !main.old ? 'Here' : metres(main.metres)}</b>
-            <small>{main.metres < 12 && !main.old ? 'Look around' : wayWords(main.way, facing)}</small>
+            <small className="which">{main.metres < 12 && !main.old ? 'Look around' : wayWords(main.way, facing)}</small>
             {main.note && <small>{main.note}</small>}
           </> : <>
             <span>{me ? 'Nobody in sight' : 'Finding you'}</span>

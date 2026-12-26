@@ -2,8 +2,9 @@
 .pip.pip-control { --c: #c4007a; --on: #fff; --held: 0; }
 [data-theme='night'] .pip.pip-control { --c: #ff5cbc; --on: #111; }
 .pip-control { z-index: 1; }
-.pip-control b { width: 50px; height: 50px; background: conic-gradient(var(--c) calc(var(--held) * 360deg), var(--on) 0); color: var(--c); font-size: 20px; font-weight: 860; font-stretch: 80%; box-shadow: none; isolation: isolate; }
-.pip-control b::before { content: ''; position: absolute; inset: 6px; z-index: -1; border: 4px solid var(--c); border-radius: 50%; background: var(--on); }
+/* Bigger while somebody holds it, so that the ring shows round whoever is standing there. */
+.pip-control b { --d: calc(42px + clamp(0, var(--held) * 100, 1) * 10px); width: var(--d); height: var(--d); background: conic-gradient(var(--c) calc(var(--held) * 360deg), var(--on) 0); color: var(--c); font-size: 18px; font-weight: 860; font-stretch: 80%; box-shadow: none; isolation: isolate; }
+.pip-control b::before { content: ''; position: absolute; inset: 5px; z-index: -1; border: 4px solid var(--c); border-radius: 50%; background: var(--on); }
 .pip-control .acc { background: color-mix(in srgb, var(--c) 14%, transparent); border: 2px dashed var(--c); opacity: 1; }
 .pip-control .wave { display: none; }
 
