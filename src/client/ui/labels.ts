@@ -25,6 +25,12 @@ export function placeNames(map: HTMLElement, foe: 'hunter' | 'runner') {
     return { el, x, y, w: name.offsetWidth, h: name.offsetHeight, rank: rank(el) };
   });
   const names: Box[] = [];
+  const { left, right } = map.getBoundingClientRect();
+  // Nor should a name go under the panels and buttons that lie on the map.
+  const covers = [...document.querySelectorAll('.hud, .panel, .map-tools')].map((el): Box => {
+    const r = el.getBoundingClientRect();
+    return [r.left, r.top, r.right, r.bottom];
+  });
   for (const p of pips.filter((p) => p.w).sort((a, b) => a.rank - b.rank)) {
     // Stay put if possible, so that names do not hop about.
     const now = p.el.dataset.name ?? '';
@@ -32,7 +38,7 @@ export function placeNames(map: HTMLElement, foe: 'hunter' | 'runner') {
       if (!PLACES[place]) return false;
       const [dx, dy] = PLACES[place](p.w, p.h);
       const box: Box = [p.x + dx - p.w / 2, p.y + dy - p.h / 2, p.x + dx + p.w / 2, p.y + dy + p.h / 2];
-      if (names.some((n) => meet(n, box))) return false;
+      if (box[0] < left || box[2] > right || [...names, ...covers].some((n) => meet(n, box))) return false;
       if (pips.some((q) => q !== p && meet([q.x - DOT, q.y - DOT, q.x + DOT, q.y + DOT], box))) return false;
       names.push(box);
       return true;

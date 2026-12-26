@@ -305,7 +305,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             <Icon name="target" size={22} />
             <span><b>{gps === 'denied' ? 'Location is blocked' : gps === 'asking' ? 'Finding you' : 'Your location is off'}</b>
               <small>{gps === 'asking' ? 'Step into the open if this takes a while'
-                : gps === 'denied' ? (native ? 'Tap to allow it in your phone settings' : 'Allow it for this page in your browser settings')
+                : gps === 'denied' ? (native ? 'Tap to allow it in your phone settings' : 'Allow it in your browser settings')
                 : 'Tap to turn it on. The game needs it.'}</small></span>
           </button>
         )}
@@ -642,9 +642,12 @@ function RoleReveal({ role, startedAt, now }: { role: Role; startedAt: number; n
     <p className="unseen" role="status">{shown && `${lead} ${what}. ${how}`}</p>
     {shown && (
       <button type="button" className={`reveal side-${shown.role}`} onClick={() => setShown(null)}>
-        <small>{lead}</small>
-        <b>{what}</b>
-        <span>{how}</span>
+        {/* Only the inside wipes on and off. Chrome sends taps on a moving clip-path straight through to the map. */}
+        <span className="wipe">
+          <small>{lead}</small>
+          <b>{what}</b>
+          <span>{how}</span>
+        </span>
       </button>
     )}
   </>;
@@ -682,7 +685,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
           {sure === 'leave' ? 'Yes, leave' : 'Leave game'}
         </button>
       </div>
-      <div className="menu-tools">
+      <div className="menu-tools stacked">
         <button type="button" className="button" onClick={() => { setSound(!sound); setSoundState(!sound); }}>
           <Icon name={sound ? 'sound' : 'mute'} /> {sound ? 'Sound on' : 'Sound off'}
         </button>
@@ -723,7 +726,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
                   <div className="host-tools">
                     <Segmented label={`Side for ${p.name}`} value={p.role} onChange={(role) => net.send({ t: 'role', id: p.id, role })}
                       options={[{ value: 'runner', label: 'Runner' }, { value: 'hunter', label: 'Hunter' }, { value: 'out', label: 'Out' }]} />
-                    {p.id !== you.id && !p.bot && <button type="button" className="button quiet" onClick={() => net.send({ t: 'kick', id: p.id })}>Remove</button>}
+                    {p.id !== you.id && !p.bot && <button type="button" className="button" onClick={() => net.send({ t: 'kick', id: p.id })}>Remove</button>}
                   </div>
                 )}
               </li>

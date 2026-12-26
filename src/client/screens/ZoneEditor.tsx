@@ -39,6 +39,9 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
     if (mode === 'circle' || points.length >= 3) map.setZone(draft);
   }, []);
   useClearance(map, panel, 66, () => map.fitZone());
+  // The button that opened this has gone, so the keyboard and screen reader start again at the top.
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus(), []);
 
   useEffect(() => {
     const drawn = mode === 'circle' || points.length >= 3;
@@ -75,7 +78,7 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
 
   return (
     <>
-      <h1 className="unseen">Draw the zone</h1>
+      <h1 className="unseen" ref={title} tabIndex={-1}>Draw the zone</h1>
       <PlaceSearch map={map} onPick={(p) => {
         // A town is not a zone. Go there, but start from a size people can run around.
         const radius = p.radius && p.radius < 2500 ? Math.max(100, Math.round(p.radius / 25) * 25) : 300;
