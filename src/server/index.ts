@@ -95,7 +95,7 @@ export default {
       return json({ error: 'Could not make a game. Try again.' }, 503);
     }
 
-    const match = path.match(/^\/api\/games\/([A-Z]+)(?:\/(ws|loc))?$/);
+    const match = path.match(/^\/api\/games\/([A-Z]+)(?:\/(ws|loc|leave))?$/);
     if (match && isCode(match[1])) {
       if (match[2] !== 'loc' && (await tooMany(request, env.DOOR, 'door'))) return json({ error: 'Too many tries. Wait a minute.' }, 429);
       const room = env.GAMES.getByName(match[1]);
@@ -103,8 +103,11 @@ export default {
         if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'Expected a WebSocket.' }, 426);
         return room.fetch(request);
       }
+      const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+      if (match[2] === 'leave' && request.method === 'POST') {
+        return (await room.leave(token)) ? json({ ok: true }) : json({ error: 'Unknown player.' }, 401);
+      }
       if (match[2] === 'loc' && request.method === 'POST') {
-        const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
         const loc = await request.json().catch(() => null);
         return (await room.locate(token, loc)) ? json({ ok: true }) : json({ error: 'Unknown player.' }, 401);
       }
@@ -220,6 +223,15 @@ export class GameRoom extends DurableObject<Env> {
     return true;
   }
 
+  /** For someone who left with no signal, and whose phone can only say so later. */
+  async leave(token: string): Promise<boolean> {
+    const p = token && this.game?.d.players.find((q) => q.token === token);
+    if (!p) return false;
+    this.apply(() => this.game!.handle(p.id, { t: 'leave' }, Date.now()));
+    this.seeOut(p.id, 'gone');
+    return true;
+  }
+
   async fetch(): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
@@ -257,18 +269,21 @@ export class GameRoom extends DurableObject<Env> {
     this.apply(() => this.game!.handle(id, m, now), ws);
 
     const target = m.t === 'leave' ? id : m.t === 'kick' ? m.id : null;
-    if (target && !this.game.player(target)?.online) {
-      for (const [socket, owner] of this.sockets()) {
-        if (owner !== target) continue;
-        this.send(socket, { t: 'bye', why: m.t === 'kick' ? 'kicked' : 'gone' });
-        socket.serializeAttachment(null);
-        socket.close(4001, 'left');
-      }
-    }
+    if (target && !this.game.player(target)?.online) this.seeOut(target, m.t === 'kick' ? 'kicked' : 'gone');
 
     // Everyone else can wait a moment, but the next tap goes on from what this one did.
     const p = this.game.player(id);
     if (p && this.game.dirty && m.t !== 'loc' && m.t !== 'leave') this.send(ws, this.game.viewFor(p, now));
+  }
+
+  /** Closes whatever is still open to someone who is no longer in the game. */
+  private seeOut(id: string, why: 'kicked' | 'gone') {
+    for (const [socket, owner] of this.sockets()) {
+      if (owner !== id) continue;
+      this.send(socket, { t: 'bye', why });
+      socket.serializeAttachment(null);
+      socket.close(4001, 'left');
+    }
   }
 
   private flooding(ws: WebSocket): boolean {

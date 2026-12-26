@@ -5,12 +5,12 @@ import { play, speaker } from './fx';
 import { Jitter, type Slot } from './jitter';
 import micUrl from './mic.worklet.js?url&no-inline';
 import { net } from './net';
-import { store } from './platform';
+import { store, tooOldToTalk } from './platform';
 import { Resampler } from './resample';
 import { speakUnder } from './voice';
 
 /** Why this phone cannot talk. */
-export type Trouble = 'blocked' | 'unasked' | 'missing' | 'busy' | 'never';
+export type Trouble = 'blocked' | 'unasked' | 'missing' | 'busy' | 'never' | 'old';
 /** Why someone stopped talking without letting go. */
 export type Cut = 'tapped' | 'long' | 'taken' | 'ready';
 
@@ -221,6 +221,7 @@ class Radio {
     // Pressed again before the last word was out: carry on.
     if (this.snap.to === to) return clearTimeout(this.timer);
     if (this.snap.to) this.stop();
+    if (tooOldToTalk) return this.onTrouble('old');
     if (!this.able) return this.onTrouble('never');
     const go = ++this.go;
     this.pressedAt = Date.now();

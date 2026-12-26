@@ -8,6 +8,7 @@
 :root[data-mini] :is(.game > :not(.map, .mini), .toasts, dialog, .maplibregl-control-container) { display: none !important; }
 /* The letter in the marker is enough at this size. */
 :root[data-mini] .pip > span { display: none; }
+:root[data-mini] .pip > :not(.acc) { zoom: 0.75; }
 
 .mini { flex: none; display: grid; gap: 1px; padding: 5px 8px 6px; background: var(--paper); color: var(--ink); overflow: hidden; }
 .mini.side-hunter { background: var(--hunter); color: var(--on-hunter); }
