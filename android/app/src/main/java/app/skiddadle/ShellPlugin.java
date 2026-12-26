@@ -14,6 +14,7 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSArray;
@@ -35,6 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * What the website cannot do for itself: put a newer version of this app in place, buzz in a pattern, and talk.
@@ -52,6 +54,9 @@ public class ShellPlugin extends Plugin {
     private TextToSpeech voice;
     private boolean voiceReady;
     private String waiting;
+    /** The newest line asked for, and the newest one that has begun. */
+    private int asked;
+    private final AtomicInteger begun = new AtomicInteger();
 
     private final BroadcastReceiver results = new BroadcastReceiver() {
         @Override
@@ -225,6 +230,22 @@ public class ShellPlugin extends Plugin {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             );
+            voice.setOnUtteranceProgressListener(
+                new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String line) {
+                        begun.set(Integer.parseInt(line));
+                    }
+
+                    @Override
+                    public void onDone(String line) {}
+
+                    @Override
+                    public void onError(String line) {
+                        begun.set(Integer.parseInt(line));
+                    }
+                }
+            );
             voiceReady = true;
             if (waiting != null) say(waiting, true);
             waiting = null;
@@ -232,8 +253,15 @@ public class ShellPlugin extends Plugin {
     }
 
     private void say(String text, boolean now) {
-        if (text.isEmpty()) voice.stop();
-        else voice.speak(text, now ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, "line");
+        if (text.isEmpty()) {
+            voice.stop();
+            begun.set(asked);
+            return;
+        }
+        // With a line already waiting, this one would be old news by the time it was read.
+        if (!now && asked > begun.get()) return;
+        asked++;
+        voice.speak(text, now ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, String.valueOf(asked));
     }
 
     private boolean allowed() {

@@ -91,6 +91,46 @@ describe('lobby', () => {
     game.advance(now);
     expect(game.d.hostId).toBe(bob.id);
   });
+
+  it('is never left without a host', () => {
+    for (const p of [bob, cat]) game.setOnline(p.id, false, now);
+    send(ada, { t: 'leave' });
+    game.setOnline(cat.id, true, now);
+    expect(view(cat).you.host).toBe(true);
+    expect(kinds(cat)).toContain('host');
+
+    send(cat, { t: 'leave' });
+    send(bob, { t: 'leave' });
+    expect(view(game.join('Dan', undefined, now)).you.host).toBe(true);
+  });
+
+  it('gives the game back to whoever made it, if their first try at joining was cut off', () => {
+    const again = game.join('Ada', 'key', now);
+    expect(view(again).you.host).toBe(true);
+    expect(view(ada).you.host).toBe(false);
+  });
+
+  it('picks a hunter who is there', () => {
+    for (let i = 0; i < 20; i++) {
+      game = new Game(Game.create('BCDFG', 'key', false, now), seeded(i * 214_748_365));
+      ada = game.join('Ada', 'key', now);
+      // Joined in one browser, then opened the link in another.
+      for (const name of ['Bob', 'Cat', 'Dan']) game.setOnline(game.join(name, undefined, now).id, false, now);
+      send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+      send(ada, { t: 'start' });
+      expect(ada.role).toBe('hunter');
+    }
+  });
+
+  it('copes with odd names', () => {
+    const smile = '\u{1F600}'.repeat(16);
+    expect(game.join(smile, undefined, now).name).toBe(smile);
+    const second = game.join(smile, undefined, now).name;
+    expect(second).toMatch(/ 2$/);
+    expect(second).not.toMatch(/\p{Cs}/u);
+    // Letters that draw nothing, sold online as invisible names.
+    expect(game.join('\u3164\u2800\uFFA0', undefined, now).name).toBe('Player');
+  });
 });
 
 describe('who can see whom', () => {
@@ -156,6 +196,25 @@ describe('who can see whom', () => {
     send(ada, { t: 'role', id: dan.id, role: 'runner' });
     expect(view(dan).live[ada.id]).toBeDefined();
     expect(view(dan).you.tag).toMatch(/^\d{4}$/);
+  });
+
+  it('says when a signal goes and when it is back', () => {
+    begin();
+    wait(31);
+    game.dirty = false;
+    const lost = () => view(ada).players.find((p) => p.id === bob.id)!.lost;
+    wait(20);
+    for (const p of [ada, cat]) go(p, at(0));
+    expect(lost()).toBe(false);
+    expect(game.dirty).toBe(false);
+    wait(20);
+    expect(lost()).toBe(true);
+    expect(game.dirty).toBe(true);
+    game.dirty = false;
+    go(bob, at(100));
+    wait(1);
+    expect(lost()).toBe(false);
+    expect(game.dirty).toBe(true);
   });
 });
 
@@ -250,6 +309,36 @@ describe('catching', () => {
     expect(bob.caughtAt).toBeNull();
     expect(ada.catches).toBe(0);
   });
+
+  it('puts a runner on the side the host picked, whatever happens to caught ones', () => {
+    begin({ infection: false });
+    wait(31);
+    send(ada, { t: 'role', id: bob.id, role: 'hunter' });
+    expect(bob.role).toBe('hunter');
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    [ada, bob, cat] = game.d.players;
+    begin({ infection: true });
+    send(ada, { t: 'role', id: bob.id, role: 'out' });
+    expect(bob.role).toBe('out');
+  });
+
+  it('makes each run of wrong tags cost more than the last', () => {
+    begin();
+    wait(31);
+    let tries = 0;
+    for (let s = 0; s < 550; s++) {
+      for (let i = 0; i < 5; i++) {
+        try {
+          send(ada, { t: 'catch', tag: 'nope' });
+        } catch (e) {
+          if (/No runner/.test((e as Error).message)) tries++;
+        }
+      }
+      wait(1);
+    }
+    expect(tries).toBeLessThanOrEqual(25);
+  });
 });
 
 describe('power-ups', () => {
@@ -271,6 +360,18 @@ describe('power-ups', () => {
     const { pings } = view(ada);
     expect(pings[bob.id][0].lng).toBeCloseTo(at(400, 270).lng, 6);
     expect(Object.keys(pings[bob.id][0]).sort()).toEqual(Object.keys(pings[cat.id][0]).sort());
+  });
+
+  it('decoy is as old and as exact as the real position would have been', () => {
+    begin();
+    send(bob, { t: 'decoy', at: { lat: 51.507312345678, lng: -0.165712345678 } });
+    wait(80);
+    go(cat, { lat: 51.507398765432, lng: -0.165798765432 });
+    go(bob, at(100));
+    wait(10);
+    const { pings } = view(ada);
+    expect(pings[bob.id][0]).toMatchObject({ lat: 51.507312, lng: -0.165712, age: 10 });
+    expect(pings[cat.id][0]).toMatchObject({ lat: 51.507399, lng: -0.165799, age: 10 });
   });
 
   it('scan pings everyone at once without moving the timer', () => {
@@ -295,6 +396,31 @@ describe('ending', () => {
     now += 91_000;
     game.advance(now);
     expect(game.d.hostId).toBe(bob.id);
+  });
+
+  it('never hands a game in play to somebody who only has the code', () => {
+    begin();
+    wait(1);
+    const eve = game.join('Eve', undefined, now);
+    for (const p of [ada, bob, cat]) game.setOnline(p.id, false, now);
+    now += 91_000;
+    game.advance(now);
+    expect(view(eve).you.host).toBe(false);
+    game.setOnline(cat.id, true, now);
+    game.advance(now);
+    expect(view(cat).you.host).toBe(true);
+  });
+
+  it('does not let someone who was removed back in with their old key, or onto a side', () => {
+    begin();
+    wait(1);
+    const key = bob.token;
+    send(ada, { t: 'kick', id: bob.id });
+    expect(game.d.players.some((p) => p.token === key)).toBe(false);
+    expect(() => send(ada, { t: 'role', id: bob.id, role: 'runner' })).toThrow(/left/);
+    game.outbox = [];
+    send(ada, { t: 'kick', id: bob.id });
+    expect(kinds(cat)).toEqual([]);
   });
 
   it('does not count someone who joins afterwards, until the next game', () => {
@@ -427,6 +553,7 @@ describe('team calls', () => {
     now += 2000;
     send(bob, { t: 'say', what: 'seen' });
     send(bob, { t: 'say', what: 'toString' as never });
+    send(bob, { t: 'say', what: { toString: 1 } as never });
     expect(events(cat)).toEqual([{ kind: 'said', id: bob.id, what: 'near' }]);
     expect(events(ada)).toEqual([]);
     expect(events(bob)).toEqual([]);
@@ -521,8 +648,21 @@ describe('pausing', () => {
     expect(game.d.endsAt - now).toBe(left);
     expect(game.d.nextPing - now).toBe(ping);
     expect(view(bob).game.live!.start - now).toBe(closes);
-    expect(game.shiftTracks).toBe(300_000);
     expect(kinds(bob)).toEqual(expect.arrayContaining(['paused', 'resumed']));
+  });
+
+  it('leaves no gap in the routes', () => {
+    begin();
+    wait(40);
+    game.tracks = [];
+    go(bob, at(100));
+    pause();
+    wait(300);
+    go(bob, at(110));
+    carryOn();
+    wait(5);
+    go(bob, at(120));
+    expect(game.tracks.map(([id, when]) => [id, when])).toEqual([[bob.id, 40_000], [bob.id, 45_000]]);
   });
 
   it('allows no catches or power-ups, and does not count time outside', () => {
