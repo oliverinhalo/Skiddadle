@@ -56,8 +56,8 @@ export function Home() {
         {(bye || problem) && <p className="notice" role="alert">{problem || bye}</p>}
         {returning ? (
           <div className="rejoin">
-            <p>Getting you back into <b className="code">{code}</b></p>
-            <button type="button" className="button" onClick={() => net.visit(null)}>Cancel</button>
+            <p role="status">Getting you back into <b className="code">{code}</b></p>
+            <button type="button" className="text-button" onClick={() => net.visit(null)}>Cancel</button>
           </div>
         ) : code ? <JoinForm key={code} code={code} /> : <>
           {update && <UpdateLine update={update} />}
@@ -96,7 +96,7 @@ export function Home() {
       )}
       {open === 'join' && <JoinSheet onClose={() => setOpen(null)} />}
       {open === 'start' && (
-        <Sheet title="Who is hosting?" onClose={() => setOpen(null)}>
+        <Sheet title="Start a game" onClose={() => setOpen(null)}>
           <NameForm action="Make the game" onDone={(name) => { setOpen(null); void make(name, false); }} />
         </Sheet>
       )}
@@ -116,10 +116,11 @@ function UpdateLine({ update }: { update: AppUpdate }) {
   }
   if (update.step === 'getting' || update.step === 'installing') {
     return (
-      <div className="update-line" role="status">
-        <span><b>{update.step === 'getting' ? `Getting the update, ${update.percent}%` : 'Putting it in'}</b>
+      <div className="update-line">
+        <span><b>{update.step === 'getting' ? `Getting the update, ${update.percent}%` : 'Installing the update'}</b>
           <small>The app will close. Open it again to play.</small></span>
-        <i style={{ transform: `scaleX(${update.step === 'getting' ? update.percent / 100 : 1})` }} />
+        <i role="progressbar" aria-label="Update" aria-valuenow={update.step === 'getting' ? update.percent : 100}
+          style={{ transform: `scaleX(${update.step === 'getting' ? update.percent / 100 : 1})` }} />
       </div>
     );
   }
@@ -134,7 +135,7 @@ function UpdateLine({ update }: { update: AppUpdate }) {
           <li><span><b>Switch on Allow from this source</b> on the page that opens next.</span></li>
           <li><span><b>Come back here.</b> The update starts by itself.</span></li>
         </ol>
-        <p className="aside">You only do this once. Android will only accept updates made by the same people as this app.</p>
+        <p className="aside">You only do this once.</p>
         <button type="button" className="slab go" onClick={() => updateApp(true)}>Open that page <Icon name="arrow" size={22} turn={90} /></button>
       </Sheet>
     )}
@@ -238,7 +239,7 @@ function JoinSheet({ onClose }: { onClose: () => void }) {
             // Room for a whole pasted link; cleanCode finds the code in it.
             maxLength={200} />
           {Array.from({ length: CODE_LENGTH }, (_, i) => (
-            <i key={i} className={i === code.length ? 'next' : code[i] ? 'full' : ''}>{code[i]}</i>
+            <i key={i} className={i === Math.min(code.length, CODE_LENGTH - 1) ? 'next' : code[i] ? 'full' : ''}>{code[i]}</i>
           ))}
         </label>
         <NameField value={name} onChange={setName} />
@@ -253,19 +254,19 @@ function Help({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="How to play" onClose={onClose}>
       <ol className="steps">
-        <li><span><b>Gather.</b> One person starts a game and shares the code. Everyone else joins on any phone.</span></li>
+        <li><span><b>Gather.</b> One person starts a game and shares the code. Everyone else joins on their phone.</span></li>
         <li><span><b>Draw the zone.</b> The host marks where you can play: a circle, or any shape they tap out.</span></li>
         <li><span><b>Scatter.</b> Runners get a head start. Hunters wait.</span></li>
-        <li><span><b>Hunt.</b> Every few minutes hunters are sent a snapshot of where each runner is. Runners watch the hunters live.</span></li>
+        <li><span><b>Hunt.</b> Every few minutes a ping shows hunters where each runner is at that moment. Runners see the hunters live.</span></li>
         <li><span><b>Close in.</b> The zone keeps shrinking. Stay outside too long and hunters see you live.</span></li>
-        <li><span><b>Grab the drops.</b> Supply drops land in the zone. The first player there gets a power-up, but the other side is told it has gone.</span></li>
-        <li><span><b>Catch.</b> Tag a runner, then type the code on their screen. Last until time is up and the runners win.</span></li>
+        <li><span><b>Grab supply drops.</b> They land in the zone, and the first player there gets a power-up.</span></li>
+        <li><span><b>Catch.</b> Touch a runner, then type the 4 digits on their screen. If anyone is still free when time is up, the runners win.</span></li>
       </ol>
       {!native && (
         <p className="aside">
           {isIOS
-            ? 'Keep the screen on during a game: Safari stops sharing your location when it locks.'
-            : 'Keep Skiddadle open with the screen on during a game. Browsers stop sharing your location when the phone locks. The Android app keeps going in your pocket.'}
+            ? 'Keep the screen on during a game. iPhones stop a web page sharing your location when they lock.'
+            : 'Keep this page open with the screen on during a game. Browsers stop sharing your location when the phone locks. The Android app keeps going in your pocket.'}
         </p>
       )}
       <p className="aside">Look up when you cross roads, and stay off private land.</p>

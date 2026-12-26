@@ -8,17 +8,20 @@ import { native } from '../platform';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet, toast, useClearance } from '../ui/kit';
+import { placeNames } from '../ui/labels';
 import { drawPoster } from './poster';
 
 /** However long the game was, its replay takes about this long. */
 const REPLAY_SECONDS = 30;
+const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
   const { replay } = useNet();
   const panel = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState(0);
-  const [playing, setPlaying] = useState(true);
+  // It plays by itself, unless this phone has been asked to keep still. Then it starts at the finish.
+  const [at, setAt] = useState(still.matches ? 1 : 0);
+  const [playing, setPlaying] = useState(!still.matches);
   const head = useRef(game.startedAt);
   const span = Math.max(1000, game.endedAt - game.startedAt);
   const infection = game.settings.infection;
@@ -77,6 +80,10 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     map.setPips(pips);
     map.setTrails(trails);
   }, [map, replay, at]);
+  useEffect(() => {
+    const id = setInterval(() => placeNames(map.map.getContainer(), 'hunter'), 250);
+    return () => clearInterval(id);
+  }, [map]);
 
   // The server sends the routes only to people who played.
   const tookPart = players.find((p) => p.id === state.you.id)?.startRole !== 'out';
@@ -91,7 +98,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const moments = useMemo(() => (replay ? momentsOf(game, players, replay) : []), [replay]);
   /** Plays the run-up to a moment, close enough to see it happen. */
   const watch = (m: Moment) => {
-    panel.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    panel.current?.scrollTo({ top: 0 });
     setAt(Math.max(0, (m.at - game.startedAt) / span - 0.06));
     setPlaying(true);
     if (m.place) map.goTo(m.place, 17);
@@ -157,7 +164,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           <input type="range" min={0} max={1000} value={Math.round(at * 1000)} aria-label="Replay position"
             aria-valuetext={clock(at * span)} onChange={(e) => { setPlaying(false); setAt(Number(e.target.value) / 1000); }} />
           </div>
-          <output>{clock(at * span)}</output>
+          <b aria-hidden="true">{clock(at * span)}</b>
         </div>
         {moments.length > 0 && (
           <div className="moments">

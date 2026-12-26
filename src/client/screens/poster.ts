@@ -128,7 +128,7 @@ export async function drawPoster({ game, players }: StateMsg, replay: Replay): P
   const facts: [string, string][] = [
     [clock(game.endedAt - game.startedAt), 'played'],
     [String(players.filter((p) => p.startRole !== 'out').length), 'players'],
-    [metres(Math.max(right - left, high - low)), 'across'],
+    [metres(Math.max(right - left, high - low)), 'wide'],
   ];
   if (best?.distance > 0) facts.push([metres(best.distance), `run by ${best.name}`]);
   const cell = (W - EDGE * 2) / facts.length;

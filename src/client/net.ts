@@ -243,9 +243,19 @@ class Net {
 
   /** Phones drop sockets silently, so listen for our own echo. */
   private beat() {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    if (Date.now() - this.heardAt > 14_000) return this.reopen();
-    this.ws.send('ping');
+    const { ws } = this;
+    if (!ws) return;
+    const quiet = Date.now() - this.heardAt;
+    if (ws.readyState !== WebSocket.OPEN) {
+      // One opened with no signal can hang for minutes, long after the signal is back.
+      if (quiet > 10_000) {
+        this.lost();
+        ws.close();
+      }
+      return;
+    }
+    if (quiet > 14_000) return this.reopen();
+    ws.send('ping');
   }
 
   private check() {
@@ -253,7 +263,7 @@ class Net {
     if (!this.ws) {
       this.retry = 0;
       this.open(this.hello);
-    } else if (Date.now() - this.heardAt > 8000) {
+    } else if (Date.now() - this.heardAt > (this.ws.readyState === WebSocket.OPEN ? 8000 : 2000)) {
       this.reopen();
     }
   }
