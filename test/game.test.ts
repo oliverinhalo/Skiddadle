@@ -110,6 +110,16 @@ describe('lobby', () => {
     expect(view(ada).you.host).toBe(false);
   });
 
+  it('keeps the same host when everybody drops out and comes back, in whatever order', () => {
+    for (const p of [ada, bob, cat]) game.setOnline(p.id, false, now);
+    for (const p of [cat, ada, bob]) game.setOnline(p.id, true, now + 2000);
+    expect(view(ada).you.host).toBe(true);
+    game.setOnline(ada.id, false, now);
+    game.setOnline(bob.id, false, now);
+    game.setOnline(bob.id, true, now + 2000);
+    expect(view(ada).you.host).toBe(true);
+  });
+
   it('picks a hunter who is there', () => {
     for (let i = 0; i < 20; i++) {
       game = new Game(Game.create('BCDFG', 'key', false, now), seeded(i * 214_748_365));
