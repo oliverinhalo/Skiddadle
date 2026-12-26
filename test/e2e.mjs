@@ -26,7 +26,8 @@ const server = spawn(
 const proxy = process.env.HTTPS_PROXY && { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' };
 const browser = await chromium.launch({
   ...(proxy ? { proxy } : {}),
-  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
+  // The microphone is a stand-in that beeps.
+  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
 });
 const pages = [];
 const broken = [];
@@ -123,7 +124,7 @@ async function friends() {
   await ada.locator('.side-chip.side-hunter').waitFor();
   await bob.locator('.side-chip.side-runner').waitFor();
   await bob.locator('.reveal').waitFor({ state: 'detached' });
-  await bob.press('Call to your team');
+  await bob.press('Messages');
   await bob.press('Hunter near me');
   await cat.getByText('Bob: Hunter near me').waitFor();
   assert.equal(await ada.getByText('Bob: Hunter near me').count(), 0, 'the hunter heard a runner call');
@@ -135,7 +136,7 @@ async function friends() {
   await bob.locator('.pip-hunter b').first().waitFor();
 
   // Bob marks a spot from the menu and Cat by holding the map. Only runners see either.
-  await bob.press('Call to your team');
+  await bob.press('Messages');
   await bob.press('Mark a spot');
   await bob.locator('.map').click({ position: { x: 150, y: 420 } });
   await cat.getByRole('button', { name: /^Bob\u2019s mark/ }).waitFor();
@@ -278,6 +279,98 @@ async function rounds() {
   await ada.getByText(/^Zone set/).waitFor();
 }
 
+/** Two phones: a hunter with only a compass to go by, and a runner who has two objectives to reach. */
+async function compass() {
+  const sensors = ['geolocation', 'accelerometer', 'gyroscope', 'magnetometer'];
+  const ada = await phone('compass-ada', { permissions: sensors });
+  const bob = await phone('compass-bob', { at: metres(0, 200), colorScheme: 'dark', permissions: sensors });
+  // There is no compass here to turn, so say what one would.
+  for (const page of [ada, bob]) {
+    page.face = (way) => page.evaluate((alpha) => {
+      clearInterval(window.turning);
+      window.turning = setInterval(() => window.dispatchEvent(
+        new DeviceOrientationEvent('deviceorientationabsolute', { alpha, beta: 40, gamma: 0, absolute: true })), 20);
+    }, 360 - way);
+  }
+  // Where the objectives are, as the runner's phone is told.
+  let open = [];
+  bob.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => {
+    const m = payload !== 'pong' && JSON.parse(payload);
+    if (m.t === 'state') open = m.game.objectives?.open ?? [];
+  }));
+
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const code = new URL(ada.url()).pathname.slice(1);
+  await bob.goto(`${SITE}/${code}`);
+  await bob.getByLabel('Your name').fill('Bob');
+  await bob.press('Join game');
+  await bob.locator('.waiting-line').waitFor();
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  await ada.getByRole('button', { name: /^Blitz/ }).click();
+  await ada.press(/^Objectives/);
+  for (let i = 0; i < 3; i++) await ada.press('Less: How many objectives');
+  await ada.press(/^Compass only/);
+  await ada.getByRole('button', { name: /More rules/ }).click();
+  for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
+  for (let i = 0; i < 3; i++) await ada.press('Less: Ping runners every');
+  await bob.getByText('Runners must reach all 2 objectives').waitFor();
+  await ada.locator('.modes').scrollIntoViewIfNeeded();
+  await ada.screenshot({ path: `${SHOTS}/modes.png` });
+  await bob.getByText(/^Compass only\./).waitFor();
+  await ada.press('Start the game');
+  await bob.locator('.reveal').getByText('Reach all 2 objectives').waitFor();
+  await bob.locator('.reveal').waitFor({ state: 'detached' });
+
+  // The hunter gets a direction at the ping, on a compass that comes up by itself, and no spot on the map.
+  await ada.face(90);
+  await ada.locator('.needle-lead').waitFor({ timeout: 30_000 });
+  await ada.locator('.reading').getByText('200 m').waitFor();
+  await ada.getByText('You are facing east').waitFor();
+  assert.ok(await ada.locator('.talk-row').isVisible(), 'talking has to work with the compass open');
+  await ada.locator('.reading').getByText('to your left').waitFor();
+  await ada.face(0);
+  await ada.locator('.reading').getByText('ahead', { exact: true }).waitFor();
+  await ada.locator('.dial.lined').waitFor();
+  await ada.waitForTimeout(500);
+  await ada.screenshot({ path: `${SHOTS}/compass-only.png` });
+  // Back leaves the compass and not the game.
+  await ada.goBack();
+  await ada.locator('.compass').waitFor({ state: 'detached' });
+  await ada.locator('.pip-control b').nth(1).waitFor();
+  assert.equal(await ada.locator('.pip-runner, .pip-ping').count(), 0, 'a compass-only hunter was shown a spot');
+  assert.equal(await ada.locator('.pip', { hasText: 'talking' }).count(), 0, 'talking gave a runner away');
+
+  // The map turns with the runner, so the way they face stays at the top.
+  await bob.press('Follow me');
+  await bob.press('Turn the map with me');
+  await bob.face(120);
+  await bob.waitForFunction(() => Math.abs(parseFloat(document.querySelector('.pip-me.moving')?.style.getPropertyValue('--heading') ?? '99')) < 2);
+
+  for (const left of [1, 0]) {
+    const spot = open[0];
+    await bob.context().setGeolocation({ latitude: spot.lat, longitude: spot.lng, accuracy: 6 });
+    await bob.getByText('Stay here').waitFor();
+    if (!left) break;
+    await bob.waitForTimeout(6000);
+    await bob.screenshot({ path: `${SHOTS}/objective.png` });
+    await bob.getByText('You took an objective. 1 to go.').waitFor({ timeout: 25_000 });
+    await ada.getByText('The runners took an objective. 1 to go.').waitFor();
+    await bob.getByText('1 of 2 taken').waitFor();
+  }
+  await bob.getByRole('heading', { name: 'Runners win' }).waitFor({ timeout: 30_000 });
+  await ada.getByText(/^All 2 objectives taken in \d+:\d\d$/).waitFor();
+  await bob.getByText('Got away').waitFor();
+  await bob.waitForTimeout(800);
+  await bob.screenshot({ path: `${SHOTS}/objectives-won.png` });
+}
+
 /** A screen that breaks mid-game brings itself back once, then stops and offers a way in. */
 async function recovery() {
   const page = await phone('recovery');
@@ -309,6 +402,16 @@ async function practice() {
   await solo.goto(SITE);
   await solo.press('Play against bots');
   await solo.getByText(/^Zone set/).waitFor();
+  // Going back closes whatever is on top, then goes up a page. It never drops anyone out by surprise.
+  const sheet = (name) => solo.getByRole('heading', { name, exact: true });
+  await solo.goBack();
+  await sheet('Leave this game?').waitFor();
+  await solo.goBack();
+  await sheet('Leave this game?').waitFor({ state: 'detached' });
+  await solo.locator('.zone-card').click();
+  await solo.getByText('Use this zone').waitFor();
+  await solo.goBack();
+  await solo.getByText(/^Zone set/).waitFor();
   // The last circle is drawn to size, and grows with the rule.
   const wide = async () => Number((await solo.locator('.ghost-tag').textContent()).match(/\d+/)[0]);
   const before = await wide();
@@ -319,14 +422,199 @@ async function practice() {
   await solo.press('Start the game');
   await solo.locator('.side-chip.side-hunter').waitFor();
   assert.equal(await solo.locator('.ghost-tag').count(), 0, 'the preview stays out of the game');
+  await solo.goBack();
+  await sheet('Menu').waitFor();
+  await solo.goBack();
+  await sheet('Menu').waitFor({ state: 'detached' });
   await solo.locator('.targets li').first().waitFor({ timeout: 50_000 });
   await solo.press('Menu');
   await solo.press('End game');
   await solo.press('End it for everyone');
   await solo.getByRole('heading', { name: 'Runners win' }).waitFor();
+  await solo.goBack();
+  await sheet('Leave this game?').waitFor();
+  await solo.press('Leave game');
+  await solo.getByRole('button', { name: 'Play against bots' }).waitFor();
 }
 
 /** The smallest phone we support, and a laptop: nothing may spill sideways. */
+/** Remembers what a phone does with sound: which frames reach it, how loud it plays them, and whether its microphone is on. */
+async function ears(page) {
+  const got = [];
+  page.on('websocket', (ws) => ws.on('framereceived', ({ payload }) => void got.push(payload)));
+  await page.addInitScript(() => {
+    window.tracks = [];
+    const media = navigator.mediaDevices;
+    const open = media.getUserMedia.bind(media);
+    media.getUserMedia = async (wanted) => {
+      const stream = await open(wanted);
+      window.tracks.push(...stream.getTracks());
+      return stream;
+    };
+    window.loudest = 0;
+    const { start } = AudioBufferSourceNode.prototype;
+    AudioBufferSourceNode.prototype.start = function (...when) {
+      // Frames of speech, and not the clicks around them.
+      if (this.context.state === 'running' && this.buffer.duration > 0.15) {
+        const samples = this.buffer.getChannelData(0);
+        window.loudest = Math.max(window.loudest, Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length));
+      }
+      return start.apply(this, when);
+    };
+  });
+  return Object.assign(page, {
+    /** Frames of somebody's voice since the last time this was asked. */
+    voices: () => got.splice(0).filter((m) => typeof m !== 'string').length,
+    /** Not just that a voice came, but that it was played, and was more than silence. */
+    hears: async () => {
+      await page.evaluate(() => void (window.loudest = 0));
+      await page.waitForFunction(() => window.loudest > 0.01);
+    },
+    quiet: () => page.waitForFunction(() => !document.querySelector('.on-air')),
+    micOn: () => page.evaluate(() => window.tracks.some((t) => t.readyState === 'live')),
+    /** Puts a finger on a talk button and leaves it there. */
+    talk: async (label, heard) => {
+      await page.getByRole('button', { name: label }).hover();
+      await page.mouse.down();
+      await page.getByRole('button', { name: heard, pressed: true }).waitFor();
+    },
+  });
+}
+
+/** A hunter who is the host, two runners, and someone who only has the code: who hears, who reads, and who may talk to everyone. */
+async function talk() {
+  const ada = await ears(await phone('talk-ada'));
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const code = new URL(ada.url()).pathname.slice(1);
+  await ada.press('Draw the zone');
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+  const [bob, cat] = await Promise.all([['Bob', metres(60, 60)], ['Cat', metres(-60, 40)]].map(async ([name, at]) => {
+    const page = await ears(await phone(`talk-${name.toLowerCase()}`, { at }));
+    // From the first screen, so that there is somewhere to go back to.
+    await page.goto(SITE);
+    await page.press('Join a game');
+    await page.getByLabel('Game code').fill(code);
+    await page.getByLabel('Your name').fill(name);
+    await page.press('Join', { exact: true });
+    await page.locator('.waiting-line').waitFor();
+    return page;
+  }));
+  // They try to join in without joining.
+  const overheard = [];
+  const stranger = new WebSocket(`ws://localhost:${PORT}/api/games/${code}/ws`);
+  stranger.binaryType = 'arraybuffer';
+  stranger.onmessage = ({ data }) => void overheard.push(data);
+  await new Promise((done, fail) => Object.assign(stranger, { onopen: done, onerror: fail }));
+  for (const to of ['team', 'all']) stranger.send(JSON.stringify({ t: 'talk', to, on: true }));
+  stranger.send(new Uint8Array(1284));
+  stranger.send(JSON.stringify({ t: 'text', to: 'all', text: 'Let me in' }));
+
+  // Before a game there are no sides, so there is only everyone.
+  await ada.press('Talk to everyone');
+  await ada.getByLabel('Write to everyone').fill('Meet at the bandstand after');
+  await ada.press('Send');
+  await ada.press('Close');
+  for (const page of [bob, cat]) await page.getByText('Ada to everyone: Meet at the bandstand after').first().waitFor();
+
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  await ada.press('Start the game');
+  await ada.locator('.side-chip.side-hunter').waitFor();
+  for (const page of [bob, cat]) {
+    await page.locator('.side-chip.side-runner').waitFor();
+    await page.locator('.reveal').waitFor({ state: 'detached' });
+  }
+
+  // Bob talks to Cat. Not one frame of it goes to the hunter.
+  assert.deepEqual(await bob.evaluate(() => window.tracks), [], 'the microphone was opened before anyone pressed to talk');
+  for (const page of [ada, bob, cat]) page.voices();
+  await bob.talk('Hold to talk to runners', 'Runners can hear you');
+  await cat.hears();
+  await cat.locator('.on-air').getByText('Bob').waitFor();
+  await cat.screenshot({ path: `${SHOTS}/hearing.png` });
+  await bob.screenshot({ path: `${SHOTS}/talking.png` });
+  // His finger slips off the button, and he is still talking.
+  await bob.mouse.move(200, 300);
+  await cat.hears();
+  await bob.mouse.up();
+  await cat.quiet();
+  assert.ok(cat.voices() > 5, 'most of what Bob said did not get to Cat');
+  assert.equal(ada.voices(), 0, 'the hunter was sent a runner\u2019s voice');
+  assert.equal(bob.voices(), 0, 'Bob was sent his own voice');
+  assert.equal(await ada.getByRole('button', { name: /^Hold to talk/ }).count(), 0, 'a hunter with no other hunters has a button to talk to them');
+  await bob.waitForFunction(() => window.tracks.every((t) => t.readyState === 'ended'), null, { timeout: 6000 });
+
+  // Going back, with a finger still on the button, ends the talk and nothing else.
+  await bob.talk('Hold to talk to runners', 'Runners can hear you');
+  await cat.hears();
+  await bob.evaluate(() => history.back());
+  await bob.getByRole('button', { name: 'Hold to talk to runners', pressed: false }).waitFor();
+  assert.equal(await bob.micOn(), false, 'going back left the microphone on');
+  assert.equal(await bob.getByRole('dialog').count(), 0, 'going back opened the menu as well');
+  await cat.quiet();
+  await bob.mouse.up();
+
+  // A message each way.
+  await bob.press(/^Messages/);
+  await bob.getByLabel('Write to runners').fill('Behind the boat house');
+  await bob.press('Send');
+  await cat.getByText('Bob: Behind the boat house').first().waitFor();
+  await cat.press(/^Messages/);
+  await cat.getByLabel('Write to runners').fill('On my way');
+  await cat.press('Send');
+  await bob.getByRole('log').getByText('On my way').waitFor();
+  await bob.screenshot({ path: `${SHOTS}/messages.png` });
+  // What the runners wrote never shows under everyone.
+  await cat.press(/^Everyone/);
+  await cat.getByRole('log').getByText('Meet at the bandstand after').waitFor();
+  assert.equal(await cat.getByRole('log').count(), 1, 'messages were left behind from the other tab');
+  assert.equal(await cat.getByText('Behind the boat house').count() - await cat.locator('.toast').getByText('Behind the boat house').count(), 0, 'a team message shows under everyone');
+  assert.equal(await cat.getByLabel(/^Write to/).count(), 0, 'Cat can write to everyone without asking');
+  await cat.press('Close');
+  await ada.press(/^Messages/);
+  await ada.getByRole('log').getByText('Meet at the bandstand after').waitFor();
+  assert.equal(await ada.getByText(/boat house|On my way/).count(), 0, 'the hunter can read what the runners wrote');
+  await ada.press('Close');
+
+  // Bob asks for everyone. Ada lets him, and both sides hear him, until she takes it back in the middle of a word.
+  await bob.press(/^Everyone/);
+  await bob.press('Ask to talk to everyone');
+  await bob.getByText('Asked.').waitFor();
+  await ada.getByRole('group', { name: 'Bob wants to talk to everyone' }).waitFor();
+  await ada.screenshot({ path: `${SHOTS}/asked.png` });
+  await ada.press('Allow', { exact: true });
+  for (const page of [ada, bob, cat]) page.voices();
+  await bob.talk('Hold to talk to everyone', 'Everyone can hear you');
+  await Promise.all([ada.hears(), cat.hears()]);
+  await ada.locator('.on-air.all').getByText('to everyone').waitFor();
+  await ada.press('Talk to everyone');
+  await ada.press('Take it back');
+  await bob.press('Ask to talk to everyone', { trial: true });
+  assert.equal(await bob.micOn(), false, 'the microphone stayed on after the host took it back');
+  await bob.mouse.up();
+  await Promise.all([ada, cat].map((page) => page.quiet()));
+  await ada.press('Close');
+
+  // With the radio off nothing comes out loud, and Cat can still see who is talking.
+  await cat.press('Radio on');
+  await bob.press('Close');
+  await cat.evaluate(() => void (window.loudest = 0));
+  await bob.talk('Hold to talk to runners', 'Runners can hear you');
+  await cat.locator('.on-air').getByText('Bob').waitFor();
+  await cat.waitForTimeout(700);
+  assert.equal(await cat.evaluate(() => window.loudest), 0, 'a voice came out with the radio off');
+  await bob.mouse.up();
+
+  assert.equal(overheard.filter((m) => typeof m !== 'string').length, 0, 'someone who only has the code was sent a voice');
+  assert.doesNotMatch(overheard.join('\n'), /bandstand|boat house|On my way|"t":"(talk|lines)"/, 'someone who only has the code was sent messages');
+  assert.equal(await ada.getByText('Let me in').count(), 0, 'someone who has not joined wrote to everyone');
+  stranger.close();
+}
+
 async function layouts() {
   for (const viewport of [{ width: 320, height: 568 }, { width: 1280, height: 800 }]) {
     const page = await phone(`layout-${viewport.width}`, { viewport, isMobile: false });
@@ -406,7 +694,7 @@ try {
   assert.match(html, /og:title" content="Join game BCDFG on Skiddadle"/);
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
-  const runs = { friends, rounds, recovery, practice, layouts, updates };
+  const runs = { friends, rounds, compass, recovery, practice, talk, layouts, updates };
   const only = process.argv[2];
   await Promise.all(Object.entries(runs).filter(([name]) => !only || name === only).map(async ([name, run]) => {
     const from = Date.now();

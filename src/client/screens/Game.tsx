@@ -15,6 +15,7 @@ import { Lobby } from './Lobby';
 import { Mini } from './Mini';
 import { Play } from './Play';
 import { Results } from './Results';
+import { TalkNews } from './Talk';
 
 export function Game({ state }: { state: StateMsg }) {
   const { link } = useNet();
@@ -81,6 +82,7 @@ export function Game({ state }: { state: StateMsg }) {
           : <Lobby map={map} state={state} />
       )}
       {map && <Mini map={map} state={state} />}
+      {!game.practice && <TalkNews state={state} />}
       {link === 'lost' && <div className="offline" role="alert">Reconnecting</div>}
     </main>
   );
@@ -140,7 +142,7 @@ function announce(e: GameEvent, s: StateMsg) {
       play('ping');
       return s.you.role === 'runner'
         ? say('Pinged! Hunters just got your position.')
-        : say('New positions are in');
+        : say(s.game.settings.compassOnly ? 'A new direction is in' : 'New positions are in');
     case 'ghosted':
       play('slip');
       return say(mine(e.id) ? 'You slipped that ping' : `${name(e.id)} slipped that ping`, 'runner');
@@ -156,6 +158,15 @@ function announce(e: GameEvent, s: StateMsg) {
         return toast(`${mine(e.id) ? 'You' : name(e.id)} picked up ${PRIZE[e.what]}`, mine(e.id) ? 'warn' : 'plain');
       }
       return say(e.side === 'runners' ? 'A runner took the supply drop' : 'A hunter took the supply drop', e.side === 'runners' ? 'runner' : 'hunter');
+    case 'taken': {
+      const go = e.left ? `${e.left} to go.` : 'That was the last one.';
+      if (s.you.role === 'runner') {
+        play('power');
+        return say(`${mine(e.id) ? 'You' : e.id ? name(e.id) : 'Your side'} took an objective. ${go}`, 'runner');
+      }
+      play('drop');
+      return say(`The runners took an objective. ${go}`, 'warn');
+    }
     case 'said':
       play('said');
       return say(`${name(e.id)}: ${CALLS[e.what]}`, s.you.role === 'hunter' ? 'hunter' : 'runner');
@@ -190,6 +201,7 @@ function announce(e: GameEvent, s: StateMsg) {
       const me = s.players.find((p) => p.id === s.you.id);
       const side = me?.startRole === 'hunter' ? 'hunters' : 'runners';
       play(side === e.winner ? 'win' : 'lose');
+      if (s.game.settings.objectives) return notify(e.winner === 'runners' ? 'Runners win!' : 'Hunters win!');
       return notify(e.winner === 'runners' ? 'Time is up. Runners win!' : 'Everyone is caught. Hunters win!');
     }
   }

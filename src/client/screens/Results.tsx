@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { POINTS, type PublicPlayer, type StateMsg } from '../../shared/protocol';
 import { zoneStateAt } from '../../shared/zone';
+import { useBack } from '../back';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { type Moment, momentsOf, placeAt } from '../moments';
 import { net, useNet } from '../net';
+import { objectiveVerdict } from '../objectives';
 import { native } from '../platform';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet, toast, useClearance } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { drawPoster } from './poster';
+import { TalkLine } from './Talk';
 
 /** However long the game was, its replay takes about this long. */
 const REPLAY_SECONDS = 30;
@@ -19,6 +22,9 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
   const { replay } = useNet();
   const panel = useRef<HTMLDivElement>(null);
+  // Asked first, because sliding through the replay is easily taken for the gesture that goes back.
+  const [leaving, setLeaving] = useState(false);
+  useBack(() => setLeaving(true));
   // It plays by itself, unless this phone has been asked to keep still. Then it starts at the finish.
   const [at, setAt] = useState(still.matches ? 1 : 0);
   const [playing, setPlaying] = useState(!still.matches);
@@ -129,7 +135,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     const by = players.find((q) => q.id === p.caughtBy)?.name;
     const fate =
       p.startRole === 'hunter' ? `${p.catches} caught`
-        : p.caughtAt === null ? 'Got away'
+        : p.caughtAt === null ? (game.winner === 'runners' ? 'Got away' : 'Not caught')
         : p.caughtHow === 'left' ? `Left after ${clock(survived(p))}`
         : p.caughtHow === 'zone' ? `Zone got them at ${clock(survived(p))}`
         : `Caught at ${clock(survived(p))}${by ? ` by ${by}` : ''}`;
@@ -150,7 +156,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     <div ref={panel} className="panel results">
       <header className={`verdict side-${game.winner === 'hunters' ? 'hunter' : 'runner'}`}>
         <h1>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
-        <p>{game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`}</p>
+        <p>{objectiveVerdict(game, players) ?? (game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`)}</p>
       </header>
       {tookPart ? <>
         <div className="replay">
@@ -179,6 +185,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         )}
         <button type="button" className="button poster-button" disabled={!replay} onClick={makePoster}><Icon name="share" /> Share the result</button>
       </> : <p className="aside latecomer">You joined after this game, so its map stays private. You are in for the next one.</p>}
+      <TalkLine state={state} />
       {game.rounds > 1 && !game.practice && (
         <section>
           <h2>After {game.rounds} rounds</h2>
@@ -190,7 +197,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
               </li>
             ))}
           </ol>
-          <p className="aside">{POINTS.away} points for getting away, {POINTS.catch} for each catch.</p>
+          <p className="aside">{POINTS.away} points for getting away{game.settings.objectives > 0 && ' with every objective taken'}, {POINTS.catch} for each catch{game.settings.objectives > 0 && `, ${POINTS.objective} for each objective`}.</p>
         </section>
       )}
       <section>
@@ -206,6 +213,12 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         <button type="button" className="button" onClick={() => net.leave()}>Leave</button>
       </footer>
       {poster && <PosterSheet {...poster} onClose={() => setPoster(null)} />}
+      {leaving && (
+        <Sheet title="Leave this game?" onClose={() => setLeaving(false)}>
+          <p className="aside">You cannot watch it again after you leave.</p>
+          <button type="button" className="slab course" onClick={() => net.leave()}>Leave game</button>
+        </Sheet>
+      )}
     </div>
   );
 }

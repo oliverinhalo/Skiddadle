@@ -3,6 +3,7 @@ import {
   type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   useSyncExternalStore,
 } from 'react';
+import { useBack } from '../back';
 import { play } from '../fx';
 import type { MapEngine } from '../map/engine';
 import { Icon, type IconName } from './icons';
@@ -12,7 +13,7 @@ import { Icon, type IconName } from './icons';
 export interface Toast {
   id: number;
   text: string;
-  tone: 'plain' | 'hunter' | 'runner' | 'warn';
+  tone: 'plain' | 'hunter' | 'runner' | 'warn' | 'all';
 }
 let toasts: Toast[] = [];
 let toastId = 0;
@@ -168,6 +169,7 @@ export function Sheet({ title, onClose, children, className = '' }: {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   useDialog(ref);
+  useBack(onClose);
   return (
     <dialog ref={ref} className={`sheet ${className}`} aria-labelledby={id}
       onCancel={(e) => { e.preventDefault(); if (e.target === ref.current) onClose(); }}

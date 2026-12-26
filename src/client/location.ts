@@ -22,6 +22,8 @@ interface Snapshot {
 }
 
 const SEND_EVERY = 2000;
+/** Each of these is a request of its own, and there are only so many of those in a day. */
+const DETOUR_EVERY = 5000;
 /** Standing still, there is nothing new to say, only that we are still here. */
 const STILL_EVERY = 5000;
 /** Standing still can silence the GPS, so repeat the last fix to show we are still here. */
@@ -38,6 +40,7 @@ class Locator {
   private stopWatch: (() => void) | null = null;
   private sharing = false;
   private sentAt = 0;
+  private detourAt = 0;
   private later = 0;
   private walkTo: LatLng | null = null;
   private walker = 0;
@@ -168,10 +171,13 @@ class Locator {
       return;
     }
     const loc = { lat: me.lat, lng: me.lng, acc: me.acc };
+    const hidden = native && document.hidden;
+    if (hidden) net.beat();
     const sent = net.send({ t: 'loc', ...loc });
     if (sent || native) this.sentAt = now;
-    // Backgrounded Android can freeze the page's own networking, so go through the system's.
-    if (native && (!sent || document.hidden)) {
+    // Backgrounded Android can freeze the page's own networking. Then go through the system's.
+    if (native && (!sent || (hidden && !net.lively)) && now - this.detourAt >= DETOUR_EVERY) {
+      this.detourAt = now;
       const { code } = net.get();
       const token = code && net.token(code);
       if (token) {
