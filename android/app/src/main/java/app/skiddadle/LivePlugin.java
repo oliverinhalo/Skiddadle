@@ -189,7 +189,8 @@ public class LivePlugin extends Plugin {
         n.setSubText(paused ? "Paused with " + clock(endsAt - pausedAt) + " left" : view.optString("clock"));
         if (paused) n.setShortCriticalText("Paused");
 
-        String more = !paused && pingAt > now ? detail + "\nNext ping at " + DateFormat.getTimeFormat(getContext()).format(new Date(pingAt)) : detail;
+        // Folded up, the two lines run on, so the first needs its full stop.
+        String more = !paused && pingAt > now ? detail + ".\nNext ping at " + DateFormat.getTimeFormat(getContext()).format(new Date(pingAt)) : detail;
         int length = (int) (endsAt - startedAt);
         if (Build.VERSION.SDK_INT >= 36 && startedAt > 0 && length > 0) {
             // A bar for the whole game, with a mark where the next ping falls.
