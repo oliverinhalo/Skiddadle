@@ -13,6 +13,26 @@ import { Game, type GameData, Refused, randomId } from './game';
 interface Env {
   GAMES: DurableObjectNamespace<GameRoom>;
   ASSETS: Fetcher;
+  LIMITER: RateLimit;
+  /** Looser: a whole school can share one address. Tight enough to make guessing codes hopeless. */
+  DOOR: RateLimit;
+}
+
+/** Chat apps need whole addresses, and a game link should say which game it is. */
+async function page(request: Request, env: Env, url: URL): Promise<Response> {
+  const res = await env.ASSETS.fetch(request);
+  if (request.method !== 'GET' || !res.headers.get('content-type')?.startsWith('text/html')) return res;
+  const code = url.pathname.slice(1).toUpperCase();
+  const title = isCode(code) ? `Join game ${code} on Skiddadle` : 'Skiddadle';
+  return new HTMLRewriter()
+    .on('meta[property="og:title"]', { element: (e) => void e.setAttribute('content', title) })
+    .on('meta[property="og:image"]', { element: (e) => void e.setAttribute('content', `${url.origin}/preview.png`) })
+    .transform(res);
+}
+
+async function tooMany(request: Request, limiter: RateLimit, what: string): Promise<boolean> {
+  const from = request.headers.get('cf-connecting-ip');
+  return !!from && !(await limiter.limit({ key: `${what}:${from}` })).success;
 }
 
 const json = (body: unknown, status = 200) =>
@@ -32,7 +52,7 @@ export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
-    if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (!path.startsWith('/api/')) return page(request, env, url);
 
     // A rough starting view for the map, before anyone is asked for GPS.
     if (path === '/api/where') {
@@ -45,6 +65,7 @@ export default {
     if (path === '/api/places') {
       const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
       if (!q) return json({ places: [] });
+      if (await tooMany(request, env.LIMITER, 'places')) return json({ error: 'Too many searches. Wait a minute.' }, 429);
       const lat = Number(url.searchParams.get('lat') ?? NaN);
       const lng = Number(url.searchParams.get('lng') ?? NaN);
       const near = Math.abs(lat) <= 85 && Math.abs(lng) <= 180 ? { lat, lng } : null;
@@ -53,6 +74,7 @@ export default {
     }
 
     if (path === '/api/games' && request.method === 'POST') {
+      if (await tooMany(request, env.LIMITER, 'games')) return json({ error: 'Too many games. Wait a minute.' }, 429);
       const body = (await request.json().catch(() => ({}))) as { practice?: unknown };
       for (let i = 0; i < 5; i++) {
         const code = newCode();
@@ -64,6 +86,7 @@ export default {
 
     const match = path.match(/^\/api\/games\/([A-Z]+)(?:\/(ws|loc))?$/);
     if (match && isCode(match[1])) {
+      if (match[2] !== 'loc' && (await tooMany(request, env.DOOR, 'door'))) return json({ error: 'Too many tries. Wait a minute.' }, 429);
       const room = env.GAMES.getByName(match[1]);
       if (match[2] === 'ws') {
         if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'Expected a WebSocket.' }, 426);
@@ -124,7 +147,7 @@ export class GameRoom extends DurableObject<Env> {
 
   info() {
     const d = this.game?.d;
-    return d ? { code: d.code, phase: d.phase, players: d.players.length } : null;
+    return d ? { code: d.code, phase: d.phase, players: d.players.length, practice: d.practice } : null;
   }
 
   /** Used by the native apps while backgrounded, when their WebSocket may be asleep. */
@@ -164,7 +187,8 @@ export class GameRoom extends DurableObject<Env> {
 
     if (m.t === 'replay') {
       const { phase, plan } = this.game.d;
-      if (phase === 'ended' && plan) this.send(ws, { t: 'replay', replay: { tracks: this.tracks(), plan } });
+      const p = this.game.player(id);
+      if (phase === 'ended' && plan && p && this.game.tookPart(p)) this.send(ws, { t: 'replay', replay: { tracks: this.tracks(), plan } });
       return;
     }
     this.apply(() => this.game!.handle(id, m, now), ws);

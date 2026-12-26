@@ -81,6 +81,26 @@ class Net {
     return this.tokens()[code]?.token;
   }
 
+  /** A game this phone was in and that is still on, if the page was closed on the way. */
+  async unfinished(): Promise<string | null> {
+    const recent = Object.entries(this.tokens())
+      .filter(([, v]) => Date.now() - v.at < 6 * 3600_000)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, 3);
+    for (const [code] of recent) {
+      try {
+        const res = await fetch(`${SERVER}/api/games/${code}`);
+        if (res.status === 404) this.remember(code, null);
+        if (!res.ok) continue;
+        const { phase, practice } = (await res.json()) as { phase: string; practice: boolean };
+        if (phase !== 'ended' && !practice) return code;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
   private remember(code: string, token: string | null) {
     const all = this.tokens();
     if (token) all[code] = { token, at: Date.now() };
@@ -106,6 +126,7 @@ class Net {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ practice }),
     });
+    if (res.status === 429) throw new Error('Too many new games at once. Wait a minute.');
     if (!res.ok) throw new Error('Could not make a game. Try again.');
     const { code, hostKey } = (await res.json()) as { code: string; hostKey: string };
     this.update({ bye: null });

@@ -20,6 +20,15 @@ export function Home() {
 
   useEffect(() => startChase(canvas.current!, () => themeRef.current), []);
 
+  const [unfinished, setUnfinished] = useState<string | null>(null);
+  useEffect(() => {
+    let here = true;
+    if (!code) void net.unfinished().then((found) => here && setUnfinished(found));
+    return () => {
+      here = false;
+    };
+  }, [code]);
+
   const returning = !!code && link !== 'idle' && !!net.token(code);
 
   const make = async (name: string, practice: boolean) => {
@@ -52,6 +61,11 @@ export function Home() {
           </div>
         ) : code ? <JoinForm key={code} code={code} /> : <>
           <div className="slabs">
+            {unfinished && (
+              <button type="button" className="slab back" onClick={() => net.visit(unfinished)}>
+                Back to game {unfinished} <Icon name="arrow" size={28} turn={90} />
+              </button>
+            )}
             <button type="button" className="slab go" disabled={busy}
               onClick={() => (savedName() ? void make(savedName(), false) : setOpen('start'))}>
               {busy ? 'Making your game' : 'Start a game'} <Icon name="arrow" size={28} turn={90} />

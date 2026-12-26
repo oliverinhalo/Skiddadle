@@ -11,7 +11,7 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
 - **Team calls** send a quick message to your own side.
-- **Afterwards**, watch the whole game replay on the map.
+- **Afterwards**, watch the whole game replay on the map, and share a poster of the chase with no streets or place names on it.
 
 The host can change the game length, number of hunters, ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
 
@@ -93,3 +93,5 @@ npm run build && npm run e2e   # whole games in real browsers
 - The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed. It is not hidden in the app: it is not there.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
 - There are no accounts, adverts or tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.
+
+Someone who only has the code sees no positions, pings or routes. They need to have been in the game from the start, or be given a side by the host.

@@ -147,8 +147,14 @@ describe('who can see whom', () => {
     wait(31);
     const dan = game.join('Dan', undefined, now);
     expect(view(dan).you.role).toBe('out');
-    expect(view(dan).live[bob.id]).toBeUndefined();
+    wait(60);
+    expect(view(cat).live[ada.id]).toBeDefined();
+    expect(view(ada).pings[bob.id]).toBeDefined();
+    // Having the code is not enough to find anyone.
+    expect(view(dan).live).toEqual({});
+    expect(view(dan).pings).toEqual({});
     send(ada, { t: 'role', id: dan.id, role: 'runner' });
+    expect(view(dan).live[ada.id]).toBeDefined();
     expect(view(dan).you.tag).toMatch(/^\d{4}$/);
   });
 });
@@ -279,6 +285,30 @@ describe('power-ups', () => {
 });
 
 describe('ending', () => {
+  it('does not hand the game to a latecomer while a player is there', () => {
+    begin();
+    wait(1);
+    const dan = game.join('Dan', undefined, now);
+    // As if Dan had come before the others in the list.
+    game.d.players.unshift(...game.d.players.splice(game.d.players.indexOf(dan), 1));
+    game.setOnline(ada.id, false, now);
+    now += 91_000;
+    game.advance(now);
+    expect(game.d.hostId).toBe(bob.id);
+  });
+
+  it('does not count someone who joins afterwards, until the next game', () => {
+    begin();
+    wait(31);
+    send(ada, { t: 'end' });
+    const dan = game.join('Dan', undefined, now);
+    expect(dan.startRole).toBe('out');
+    expect(game.tookPart(dan)).toBe(false);
+    expect(game.tookPart(bob)).toBe(true);
+    send(ada, { t: 'again' });
+    expect(view(dan).players.find((p) => p.id === dan.id)!.role).toBe('runner');
+  });
+
   it('goes to the runners when time is up', () => {
     begin();
     wait(30 + 600);

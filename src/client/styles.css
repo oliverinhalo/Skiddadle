@@ -151,6 +151,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .slab.go { background: var(--hunter); color: var(--on-hunter); }
 .slab.ink { background: var(--ink); color: var(--paper); }
 .home-links { display: flex; justify-content: space-between; flex-wrap: wrap; column-gap: 18px; padding: 6px 20px calc(var(--bottom) + 8px); }
+.slab.back { background: var(--sun); color: #111; }
 .notice { padding: 14px 20px; background: var(--sun); color: #111; font-weight: 620; }
 .home-join { padding: 0 20px 22px; display: grid; gap: 18px; }
 .home-join .joining { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 18px; }
@@ -337,6 +338,10 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .calls .button { justify-content: flex-start; min-height: 68px; background: none; border-top: 1px solid var(--line); font-size: 25px; font-weight: 780; font-stretch: 80%; }
 .calls .button:active { background: var(--act); color: var(--on-act); }
 
+.last-seconds { position: absolute; inset: var(--hud) 0 190px; z-index: 4; display: grid; place-items: center; pointer-events: none; }
+.last-seconds b { font-size: min(74vw, 46dvh); font-weight: 900; font-stretch: 100%; line-height: 0.8; color: var(--course); animation: tick 1s var(--out) both; }
+@keyframes tick { from { font-stretch: 62%; opacity: 0; } 25% { opacity: 1; } 70% { opacity: 0.9; } to { opacity: 0; } }
+
 .reveal { position: absolute; inset: 0; z-index: 20; width: 100%; padding: 0 16px; display: grid; align-content: center; justify-items: start; gap: 14px; text-align: left; background: var(--runner); color: var(--on-runner); animation: wipe 4.2s both; }
 .reveal.side-hunter { background: var(--hunter); color: var(--on-hunter); }
 .reveal small { font-size: 27px; font-weight: 700; font-stretch: 84%; color: inherit; }
@@ -384,6 +389,10 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .replay { display: flex; align-items: center; gap: 12px; }
 .replay .icon-button { margin-left: -13px; }
 .replay output { min-width: 54px; text-align: right; font-size: 23px; font-weight: 800; font-stretch: 76%; }
+.latecomer { padding: 16px 0; }
+.poster-button { min-height: 60px; margin: 0 calc(var(--gap) * -1); }
+.poster-sheet img { display: block; width: min(100%, 56dvh); justify-self: center; outline: 1px solid rgb(0 0 0 / 0.1); outline-offset: -1px; }
+a.slab { text-decoration: none; }
 .scores { margin: 10px 0 30px; }
 .far { font-size: 21px; font-weight: 780; font-stretch: 78%; white-space: nowrap; }
 .badges { display: flex; flex-wrap: wrap; column-gap: 12px; }

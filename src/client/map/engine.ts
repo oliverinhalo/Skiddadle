@@ -199,14 +199,14 @@ export class MapEngine {
     this.map.fitBounds(b, { padding: this.room(28), pitch, bearing: 0, maxZoom: 17.5, duration: instant ? 0 : 900 });
   }
 
-  goTo(p: LatLng, zoom?: number, instant = false) {
+  goTo(p: LatLng, zoom?: number, { instant = false, bearing }: { instant?: boolean; bearing?: number } = {}) {
     const m = this.room(0);
     const at = {
       center: [p.lng, p.lat] as [number, number],
       zoom: zoom ?? this.map.getZoom(),
       offset: [(m.left - m.right) / 2, (m.top - m.bottom) / 2] as [number, number],
     };
-    this.map.easeTo({ ...at, duration: instant ? 0 : 700 });
+    this.map.easeTo({ ...at, ...(bearing === undefined ? {} : { bearing }), duration: instant ? 0 : 700 });
   }
 
   /** Metres from the middle of the view to its nearest edge, for sizing new zones. */

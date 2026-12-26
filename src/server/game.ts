@@ -191,8 +191,8 @@ export class Game {
     const { d } = this;
     if (d.players.length >= MAX_PLAYERS) throw new Refused('This game is full.');
     const p = this.newPlayer(this.freeName(cleanName(name)), false);
-    if (this.running) {
-      // Late arrivals wait for the host to give them a side.
+    if (d.phase !== 'lobby') {
+      // Late arrivals wait for the host to give them a side, or for the next game.
       p.role = p.startRole = 'out';
     }
     d.players.push(p);
@@ -276,7 +276,9 @@ export class Game {
   }
 
   private passHost(from: string) {
-    const next = this.d.players.find((p) => p.id !== from && p.online && !p.bot);
+    const here = this.d.players.filter((p) => p.id !== from && p.online && !p.bot);
+    // Never a latecomer while someone who is playing is still here.
+    const next = here.find((p) => this.tookPart(p)) ?? here[0];
     if (!next) return;
     this.d.hostId = next.id;
     this.tell({ kind: 'host', id: next.id });
@@ -850,19 +852,24 @@ export class Game {
 
   // ---- what each player may see ------------------------------------------------
 
+  /** Someone who only has the code learns nothing about where people are, or were. */
+  tookPart(p: Player): boolean {
+    return p.startRole !== 'out';
+  }
+
   /**
    * The one place that decides who sees whom live. Hunters never get a runner here
    * unless that runner stayed outside the zone past the grace period.
    */
   private canSeeLive(viewer: Player, target: Player): boolean {
-    if (!this.running || viewer.id === target.id || target.role === 'out') return false;
+    if (!this.running || !this.tookPart(viewer) || viewer.id === target.id || target.role === 'out') return false;
     if (target.role === 'hunter') return viewer.role !== 'runner' || this.d.settings.huntersLive;
     if (viewer.role === 'runner') return this.d.settings.runnersTogether;
     return target.exposed;
   }
 
   private canSeePings(viewer: Player, target: Player): boolean {
-    if (!this.running || viewer.id === target.id || !target.pings.length) return false;
+    if (!this.running || !this.tookPart(viewer) || viewer.id === target.id || !target.pings.length) return false;
     if (target.role === 'runner') return viewer.role !== 'runner';
     return target.role === 'hunter' && viewer.role === 'runner' && !this.d.settings.huntersLive;
   }
