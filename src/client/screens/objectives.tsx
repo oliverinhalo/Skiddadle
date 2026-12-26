@@ -1,10 +1,12 @@
 import { useRef } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { OBJECTIVE_HOLD, type Objective, type StateMsg } from '../../shared/protocol';
+import { RANGES, type Settings, objectivesFor } from '../../shared/settings';
 import type { Me } from '../location';
 import { Holding, nearestOf, onIt } from '../objectives';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
+import { Stepper } from '../ui/kit';
 import './objectives.css';
 
 /** How much of an objective has been done, for whoever may know. */
@@ -43,4 +45,27 @@ export function ObjectiveLine({ state, me, now, up, held, onPick }: {
       {!here && <em><Icon name="arrow" size={20} turn={bearing(me, next) - up} /> {metres(away)}</em>}
     </button>
   );
+}
+
+export const mustReach = (n: number) =>
+  `Runners must reach ${n === 1 ? 'the objective' : `all ${n} objectives`} before time is up, or the hunters win.`;
+export const COMPASS_ONLY = 'Hunters get a direction and a distance at each ping, not a spot on the map.';
+
+/** In the lobby: the two ways to make it a different game, in sight of anyone setting one up. */
+export function Modes({ s, set }: { s: Settings; set: (patch: Partial<Settings>) => void }) {
+  const goals = objectivesFor(s);
+  const most = Math.min(RANGES.objectives[1], s.duration);
+  return <>
+    <div className="modes">
+      <button type="button" aria-pressed={goals > 0} onClick={() => set({ objectives: goals ? 0 : Math.min(5, most) })}>
+        <b>Objectives</b><small>Spots for runners to reach</small>
+      </button>
+      <button type="button" aria-pressed={s.compassOnly} onClick={() => set({ compassOnly: !s.compassOnly })}>
+        <b>Compass only</b><small>No spots for hunters</small>
+      </button>
+    </div>
+    {goals > 0 && (
+      <Stepper label="How many objectives" value={goals} shown={String(goals)} steps={Array.from({ length: most }, (_, i) => i + 1)} onChange={(objectives) => set({ objectives })} />
+    )}
+  </>;
 }

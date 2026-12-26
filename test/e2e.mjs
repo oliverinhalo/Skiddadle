@@ -313,12 +313,15 @@ async function compass() {
   await ada.getByText(/^Zone set/).waitFor();
   await ada.getByRole('button', { name: /^Ada plays/ }).click();
   await ada.getByRole('button', { name: /^Blitz/ }).click();
-  for (let i = 0; i < 2; i++) await ada.press('More: Objectives');
+  await ada.press(/^Objectives/);
+  for (let i = 0; i < 3; i++) await ada.press('Less: How many objectives');
+  await ada.press(/^Compass only/);
   await ada.getByRole('button', { name: /More rules/ }).click();
   for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
   for (let i = 0; i < 3; i++) await ada.press('Less: Ping runners every');
-  await ada.getByRole('switch', { name: /^Compass only/ }).click();
   await bob.getByText('Runners must reach all 2 objectives').waitFor();
+  await ada.locator('.modes').scrollIntoViewIfNeeded();
+  await ada.screenshot({ path: `${SHOTS}/modes.png` });
   await bob.getByText(/^Compass only\./).waitFor();
   await ada.press('Start the game');
   await bob.locator('.reveal').getByText('Reach all 2 objectives').waitFor();
@@ -335,7 +338,8 @@ async function compass() {
   await ada.locator('.dial.lined').waitFor();
   await ada.waitForTimeout(500);
   await ada.screenshot({ path: `${SHOTS}/compass-only.png` });
-  await ada.press('Back to the map');
+  // Back leaves the compass and not the game.
+  await ada.goBack();
   await ada.locator('.compass').waitFor({ state: 'detached' });
   await ada.locator('.pip-control b').nth(1).waitFor();
   assert.equal(await ada.locator('.pip-runner, .pip-ping').count(), 0, 'a compass-only hunter was shown a spot');
@@ -360,6 +364,8 @@ async function compass() {
   await bob.getByRole('heading', { name: 'Runners win' }).waitFor({ timeout: 30_000 });
   await ada.getByText(/^All 2 objectives taken in \d+:\d\d$/).waitFor();
   await bob.getByText('Got away').waitFor();
+  await bob.waitForTimeout(800);
+  await bob.screenshot({ path: `${SHOTS}/objectives-won.png` });
 }
 
 /** A screen that breaks mid-game brings itself back once, then stops and offers a way in. */
@@ -393,6 +399,16 @@ async function practice() {
   await solo.goto(SITE);
   await solo.press('Play against bots');
   await solo.getByText(/^Zone set/).waitFor();
+  // Going back closes whatever is on top, then goes up a page. It never drops anyone out by surprise.
+  const sheet = (name) => solo.getByRole('heading', { name, exact: true });
+  await solo.goBack();
+  await sheet('Leave this game?').waitFor();
+  await solo.goBack();
+  await sheet('Leave this game?').waitFor({ state: 'detached' });
+  await solo.locator('.zone-card').click();
+  await solo.getByText('Use this zone').waitFor();
+  await solo.goBack();
+  await solo.getByText(/^Zone set/).waitFor();
   // The last circle is drawn to size, and grows with the rule.
   const wide = async () => Number((await solo.locator('.ghost-tag').textContent()).match(/\d+/)[0]);
   const before = await wide();
@@ -403,11 +419,19 @@ async function practice() {
   await solo.press('Start the game');
   await solo.locator('.side-chip.side-hunter').waitFor();
   assert.equal(await solo.locator('.ghost-tag').count(), 0, 'the preview stays out of the game');
+  await solo.goBack();
+  await sheet('Menu').waitFor();
+  await solo.goBack();
+  await sheet('Menu').waitFor({ state: 'detached' });
   await solo.locator('.targets li').first().waitFor({ timeout: 50_000 });
   await solo.press('Menu');
   await solo.press('End game');
   await solo.press('End it for everyone');
   await solo.getByRole('heading', { name: 'Runners win' }).waitFor();
+  await solo.goBack();
+  await sheet('Leave this game?').waitFor();
+  await solo.press('Leave game');
+  await solo.getByRole('button', { name: 'Play against bots' }).waitFor();
 }
 
 /** The smallest phone we support, and a laptop: nothing may spill sideways. */

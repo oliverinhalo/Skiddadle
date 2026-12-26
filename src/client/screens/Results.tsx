@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { POINTS, type PublicPlayer, type StateMsg } from '../../shared/protocol';
 import { zoneStateAt } from '../../shared/zone';
+import { useBack } from '../back';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { type Moment, momentsOf, placeAt } from '../moments';
 import { net, useNet } from '../net';
@@ -20,6 +21,9 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
   const { replay } = useNet();
   const panel = useRef<HTMLDivElement>(null);
+  // Asked first, because sliding through the replay is easily taken for the gesture that goes back.
+  const [leaving, setLeaving] = useState(false);
+  useBack(() => setLeaving(true));
   // It plays by itself, unless this phone has been asked to keep still. Then it starts at the finish.
   const [at, setAt] = useState(still.matches ? 1 : 0);
   const [playing, setPlaying] = useState(!still.matches);
@@ -191,7 +195,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
               </li>
             ))}
           </ol>
-          <p className="aside">{POINTS.away} points for getting away, {POINTS.catch} for each catch{game.settings.objectives > 0 && `, ${POINTS.objective} for each objective`}.</p>
+          <p className="aside">{POINTS.away} points for getting away{game.settings.objectives > 0 && ' with every objective taken'}, {POINTS.catch} for each catch{game.settings.objectives > 0 && `, ${POINTS.objective} for each objective`}.</p>
         </section>
       )}
       <section>
@@ -207,6 +211,12 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         <button type="button" className="button" onClick={() => net.leave()}>Leave</button>
       </footer>
       {poster && <PosterSheet {...poster} onClose={() => setPoster(null)} />}
+      {leaving && (
+        <Sheet title="Leave this game?" onClose={() => setLeaving(false)}>
+          <p className="aside">You cannot watch it again after you leave.</p>
+          <button type="button" className="slab course" onClick={() => net.leave()}>Leave game</button>
+        </Sheet>
+      )}
     </div>
   );
 }

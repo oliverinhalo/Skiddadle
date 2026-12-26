@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 're
 import type { LatLng } from '../../shared/geo';
 import type { Place } from '../../shared/protocol';
 import { type Zone, ZONE_LIMITS, checkZone, finalRadius, zoneArea, zoneCenter } from '../../shared/zone';
+import { useBack } from '../back';
 import { play } from '../fx';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
@@ -18,6 +19,7 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
   map: MapEngine; zone: Zone | null; near: LatLng | null; finalPct: number | null; onSave: (z: Zone) => void; onCancel: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  useBack(onCancel);
   const { me, gps } = useMe();
   const [mode, setMode] = useState<Zone['type']>(zone?.type ?? 'circle');
   const [circle, setCircle] = useState(() =>
@@ -92,10 +94,11 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
         <Segmented label="Zone shape" value={mode} onChange={setMode}
           options={[{ value: 'circle', label: 'Circle' }, { value: 'polygon', label: 'Tap out a shape' }]} />
         <div className="editor-tip">
-          {mode === 'circle' ? 'Tap the map to move the circle' : points.length < 3 ? 'Tap the map to add corners' : 'Drag corners to adjust, or tap to add more'}
+          <span>{mode === 'circle' ? 'Tap the map to move the circle' : points.length < 3 ? 'Tap the map to add corners' : 'Drag corners to adjust, or tap to add more'}</span>
+          {mode === 'circle' ? <b aria-hidden="true">{metres(size)}</b>
+            : <output>{points.length < 3 ? `${points.length} of 3 corners` : !problem && `${metres(size)} wide`}</output>}
         </div>
-        <div className="editor-tools">
-          {mode === 'circle' ? (
+        {mode === 'circle' ? (
             <label className="slider">
               <span className="unseen">Size</span>
               <input type="range" min={0} max={1000} aria-valuetext={`${metres(size)} wide`}
@@ -105,20 +108,17 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
                   setCircle((c) => ({ ...c, radius: r < 200 ? Math.round(r / 5) * 5 : Math.round(r / 25) * 25 }));
                 }}
                 onPointerUp={() => map.fitZone()} onKeyUp={() => map.fitZone()} />
-              <b aria-hidden="true">{metres(size)}</b>
             </label>
           ) : (
             <div className="shape-tools">
               <button type="button" className="button" disabled={!points.length} onClick={() => setPoints(points.slice(0, -1))}><Icon name="undo" /> Undo</button>
               <button type="button" className="button" disabled={!points.length} onClick={() => setPoints([])}><Icon name="trash" /> Clear</button>
-              <output>{points.length < 3 ? `${points.length} of 3 corners` : !problem && `${metres(size)} wide`}</output>
             </div>
           )}
-          <IconButton icon="target" label="Go to my location" onClick={() => {
+        <IconButton icon="target" className="locate" label="Go to my location" onClick={() => {
             setSeeking(true);
             if (gps !== 'ok') void locator.start();
           }} />
-        </div>
         {problem && points.length >= 3 && mode === 'polygon' && <p className="problem" role="alert">{problem}</p>}
         <div className="editor-actions">
           <button type="button" className="button" onClick={onCancel}>Cancel</button>
@@ -157,6 +157,7 @@ function PlaceSearch({ map, onPick }: { map: MapEngine; onPick: (p: Place) => vo
     setFound(null);
     setNote('');
   };
+  useBack(clear, !!(note || found?.length));
   return (
     <form className="place-search" role="search" onSubmit={search}>
       <div className="place-field">
