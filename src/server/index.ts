@@ -2,9 +2,12 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   CODE_ALPHABET,
   CODE_LENGTH,
+  type Channel,
   type ClientMsg,
+  type Role,
   type ServerMsg,
   type Track,
+  VOICE,
   isCode,
 } from '../shared/protocol';
 import { findPlaces } from './places';
@@ -124,6 +127,28 @@ const EMPTY_AFTER = 60_000;
 const MAX_MESSAGE = 8192;
 /** Per connection, per second. Far more than the app ever sends. */
 const MAX_RATE = 30;
+/** Bits of sound per connection. Talking takes 6.25 a second, and a stalled phone catches up in one go. */
+const SOUND_RATE = 10;
+const SOUND_BURST = 40;
+/** Starting to talk uses up this many, so that nobody can click on and off at everyone. */
+const START_COST = 5;
+/** Its header, and at least something to hear. */
+const MIN_SOUND = 5;
+/** A phone this many bytes behind, about two seconds, is better off missing a little. */
+const BACKED_UP = 24_000;
+
+/** Somebody talking just now. Never stored. */
+interface Talk {
+  ws: WebSocket;
+  to: Channel;
+  /** Stands for them in front of every bit of sound. */
+  n: number;
+  /** Their side when they began. What they started saying to one side must not end on the other. */
+  role: Role;
+  /** The phones that know they are talking. */
+  told: Set<WebSocket>;
+  timer: ReturnType<typeof setTimeout>;
+}
 
 /** One of these per game code. Holds the sockets, the clock and the storage. */
 export class GameRoom extends DurableObject<Env> {
@@ -137,6 +162,9 @@ export class GameRoom extends DurableObject<Env> {
   /** The live positions each phone was last sent. */
   private shown = new WeakMap<WebSocket, string>();
   private rates = new WeakMap<WebSocket, { second: number; count: number }>();
+  /** By player. */
+  private talks = new Map<string, Talk>();
+  private sound = new WeakMap<WebSocket, { left: number; at: number }>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -204,7 +232,8 @@ export class GameRoom extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (!this.game) return ws.close(4004, 'gone');
-    if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return ws.close(1009, 'too big');
+    if ((typeof raw === 'string' ? raw.length : raw.byteLength) > MAX_MESSAGE) return ws.close(1009, 'too big');
+    if (typeof raw !== 'string') return this.passOn(ws, raw);
     if (this.flooding(ws)) return;
     let m: ClientMsg;
     try {
@@ -224,6 +253,7 @@ export class GameRoom extends DurableObject<Env> {
       if (phase === 'ended' && plan && p && this.game.tookPart(p)) this.send(ws, { t: 'replay', replay: { tracks: this.tracks(), plan } });
       return;
     }
+    if (m.t === 'talk') return this.apply(() => (m.on === true ? this.startTalk(ws, id, m.to) : this.endTalk(id)), ws);
     this.apply(() => this.game!.handle(id, m, now), ws);
 
     const target = m.t === 'leave' ? id : m.t === 'kick' ? m.id : null;
@@ -262,8 +292,10 @@ export class GameRoom extends DurableObject<Env> {
         this.send(old, { t: 'bye', why: 'replaced' });
         old.close(4000, 'replaced');
       }
+      this.endTalk(p.id);
       ws.serializeAttachment({ id: p.id });
       this.send(ws, { t: 'welcome', id: p.id, token: p.token });
+      this.send(ws, { t: 'lines', lines: game.linesFor(p) });
       this.apply(() => {
         game.setOnline(p.id, true, now);
         game.dirty = true;
@@ -273,8 +305,85 @@ export class GameRoom extends DurableObject<Env> {
         const p = game.join(m.name, m.hostKey, now);
         ws.serializeAttachment({ id: p.id });
         this.send(ws, { t: 'welcome', id: p.id, token: p.token });
+        this.send(ws, { t: 'lines', lines: game.linesFor(p) });
       }, ws);
     }
+  }
+
+  // ---- talking ---------------------------------------------------------------
+
+  private startTalk(ws: WebSocket, id: string, to: Channel) {
+    const p = this.game!.player(id);
+    if (!p || (to !== 'team' && to !== 'all')) return;
+    this.endTalk(id);
+    const barred = this.game!.barred(p, to);
+    if (barred) throw new Refused(barred);
+    if (!this.spendSound(ws, START_COST)) return;
+    const taken = new Set([...this.talks.values()].map((t) => t.n));
+    let n = 0;
+    while (taken.has(n)) n++;
+    const timer = setTimeout(() => this.endTalk(id, true), VOICE.longest);
+    const talk: Talk = { ws, to, n, role: p.role, told: new Set(), timer };
+    this.talks.set(id, talk);
+    this.listeners(id, talk);
+  }
+
+  /** `cut` when it was not their own doing, so their phone needs telling too. */
+  private endTalk(id: string, cut = false) {
+    const talk = this.talks.get(id);
+    if (!talk) return;
+    clearTimeout(talk.timer);
+    this.talks.delete(id);
+    for (const ws of cut ? [...talk.told, talk.ws] : talk.told) this.sayTalk(ws, id, talk, false);
+  }
+
+  private sayTalk(ws: WebSocket, id: string, { n, to }: Talk, on: boolean) {
+    this.send(ws, { t: 'talk', id, n, to, on });
+  }
+
+  /** Cuts off anyone who may no longer say what they are saying to the people they are saying it to. */
+  private checkTalks() {
+    const game = this.game!;
+    for (const [id, talk] of this.talks) {
+      const p = game.player(id);
+      if (!p?.online || game.barred(p, talk.to) || (talk.to === 'team' && p.role !== talk.role)) this.endTalk(id, true);
+    }
+  }
+
+  /** Who hears it at this moment. Anyone who has just begun to, or just stopped, is told so. */
+  private listeners(id: string, talk: Talk): WebSocket[] {
+    const game = this.game!;
+    const p = game.player(id)!;
+    const hear: WebSocket[] = [];
+    for (const [ws, other] of this.sockets()) {
+      const q = game.player(other);
+      if (q && game.reaches(p, talk.to, q)) hear.push(ws);
+    }
+    for (const ws of hear) if (!talk.told.has(ws)) this.sayTalk(ws, id, talk, true);
+    for (const ws of talk.told) if (!hear.includes(ws)) this.sayTalk(ws, id, talk, false);
+    talk.told = new Set(hear);
+    return hear;
+  }
+
+  /** Runs many times a second for each person talking, so it touches nothing but sockets. */
+  private passOn(ws: WebSocket, raw: ArrayBuffer) {
+    const id = this.idOf(ws);
+    const talk = id && this.talks.get(id);
+    if (!talk) return;
+    if (raw.byteLength < MIN_SOUND || raw.byteLength > VOICE.maxBytes || !this.spendSound(ws, 1)) return;
+    const frame = new Uint8Array(raw.byteLength + 1);
+    frame[0] = talk.n;
+    frame.set(new Uint8Array(raw), 1);
+    for (const to of this.listeners(id, talk)) if (!(to.bufferedAmount > BACKED_UP)) this.push(to, frame);
+  }
+
+  private spendSound(ws: WebSocket, cost: number): boolean {
+    const now = Date.now();
+    const was = this.sound.get(ws) ?? { left: SOUND_BURST, at: now };
+    const left = Math.min(SOUND_BURST, was.left + ((now - was.at) / 1000) * SOUND_RATE);
+    const ok = left >= cost;
+    this.sound.set(ws, { left: ok ? left - cost : left, at: now });
+    return ok;
   }
 
   async webSocketClose(ws: WebSocket) {
@@ -302,6 +411,7 @@ export class GameRoom extends DurableObject<Env> {
         ws.close(4004, 'gone');
       }
       this.stop();
+      for (const id of [...this.talks.keys()]) this.endTalk(id);
       this.game = null;
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
@@ -328,7 +438,8 @@ export class GameRoom extends DurableObject<Env> {
       game.clearTracks = false;
       this.ctx.storage.sql.exec('DELETE FROM trail');
     }
-    if (game.dirty || game.outbox.length) this.tellSoon();
+    this.checkTalks();
+    if (game.dirty || game.fresh.size || game.outbox.length || game.post.length) this.tellSoon();
     this.run();
   }
 
@@ -346,23 +457,27 @@ export class GameRoom extends DurableObject<Env> {
     if (!game) return;
     const now = Date.now();
     this.toldAt = now;
-    if (game.dirty) {
-      game.dirty = game.moved = false;
-      for (const [socket, id] of this.sockets()) {
-        const p = game.player(id);
-        if (!p) continue;
-        this.send(socket, game.viewFor(p, now));
-        this.shown.delete(socket);
-      }
-      this.saveSoon();
+    const { dirty, fresh } = game;
+    const sockets = this.sockets();
+    for (const [socket, id] of dirty || fresh.size ? sockets : []) {
+      const p = game.player(id);
+      if (!p || !(dirty || fresh.has(id))) continue;
+      this.send(socket, game.viewFor(p, now));
+      this.shown.delete(socket);
     }
+    fresh.clear();
+    if (dirty) game.dirty = game.moved = false;
     const events = game.outbox.splice(0);
-    if (!events.length) return;
-    const byId = new Map(this.sockets().map(([socket, id]) => [id, socket]));
-    for (const { to, event } of events) {
+    const post = game.post.splice(0);
+    const byId = new Map(sockets.map(([socket, id]) => [id, socket]));
+    const say = (to: string, m: ServerMsg) => {
       const socket = byId.get(to);
-      if (socket) this.send(socket, { t: 'event', e: event });
-    }
+      if (socket) this.send(socket, m);
+    };
+    for (const { to, line } of post) say(to, { t: 'lines', lines: [line] });
+    for (const { to, event } of events) say(to, { t: 'event', e: event });
+    // While a game is on it is saved every few seconds anyway, which is soon enough for a line.
+    if (dirty || (post.length && !game.running)) this.saveSoon();
   }
 
   private run() {
@@ -435,8 +550,12 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   private send(ws: WebSocket, m: ServerMsg) {
+    this.push(ws, JSON.stringify(m));
+  }
+
+  private push(ws: WebSocket, raw: string | Uint8Array) {
     try {
-      ws.send(JSON.stringify(m));
+      ws.send(raw);
     } catch {
       // Already closing; webSocketClose will tidy up.
     }

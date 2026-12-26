@@ -14,14 +14,17 @@ vi.stubGlobal('WebSocketRequestResponsePair', class {});
 export class Socket {
   readyState: number = WebSocket.OPEN;
   got: ServerMsg[] = [];
+  heard: Uint8Array[] = [];
+  bufferedAmount = 0;
   bytes = 0;
   why: number | null = null;
   private attached: unknown = null;
   constructor(private room: Room) {}
   serializeAttachment = (a: unknown) => void (this.attached = a);
   deserializeAttachment = () => this.attached;
-  send(raw: string) {
+  send(raw: string | Uint8Array) {
     this.bytes += raw.length;
+    if (typeof raw !== 'string') return void this.heard.push(raw);
     this.got.push(JSON.parse(raw));
   }
   close(why: number) {
@@ -31,6 +34,7 @@ export class Socket {
   }
   /** What the phone does. */
   say = (m: ClientMsg) => this.room.object.webSocketMessage(this as never, JSON.stringify(m));
+  sound = (...bytes: number[]) => this.room.object.webSocketMessage(this as never, new Uint8Array(bytes).buffer);
   hangUp() {
     this.close(1006);
     return this.room.object.webSocketClose(this as never);
