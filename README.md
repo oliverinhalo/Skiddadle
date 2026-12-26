@@ -13,6 +13,8 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
 - **Team calls** send a quick message to your own side.
+- **Pause and help**: the host can pause everything. Anyone playing can hold **Hold if you need help** in the menu, which stops the game and shows everyone where they are.
+- **Rounds**: play again with the same code and points add up: 3 for getting away, 1 for each catch. Random hunters are picked from whoever has hunted least.
 - **Afterwards**, watch the whole game replay on the map, and share a poster of the chase with no streets or place names on it.
 
 The host can change the game length, number of hunters, ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
@@ -93,8 +95,9 @@ npm run build && npm run e2e   # whole games in real browsers
 ## Privacy
 
 - Locations are sent only while a game is running.
-- The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed. It is not hidden in the app: it is not there.
+- The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed, or has asked for help. It is not hidden in the app: it is not there.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
+- **Same as last time** keeps the host's last zone and rules on their own phone.
 - There are no accounts, adverts or tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.
 
 Someone who only has the code sees no positions, pings or routes. They need to have been in the game from the start, or be given a side by the host.

@@ -13,6 +13,10 @@ export const SERVER = location.origin;
 export const APK_URL: string | null =
   (!native && /Android/.test(navigator.userAgent) && (import.meta.env.VITE_APK_URL as string | undefined)) || null;
 
+/** An iPhone showing the website in a browser, rather than from its own icon. */
+export const iPhoneBrowser =
+  !native && isIOS && !matchMedia('(display-mode: standalone)').matches && !(navigator as { standalone?: boolean }).standalone;
+
 export const joinLink = (code: string) => `${SERVER}/${code}`;
 
 export async function shareGame(code: string): Promise<'shared' | 'copied' | 'failed'> {

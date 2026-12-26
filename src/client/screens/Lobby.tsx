@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings } from '../../shared/settings';
-import { type Zone, zoneArea } from '../../shared/zone';
+import { type Zone, checkZone, zoneArea } from '../../shared/zone';
 import { play } from '../fx';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { net } from '../net';
-import { isIOS, joinLink, native, shareGame } from '../platform';
+import { isIOS, joinLink, native, shareGame, store } from '../platform';
 import { metres, minutes, seconds } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, toast, useClearance } from '../ui/kit';
@@ -25,6 +25,12 @@ const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 },
 
 const across = (z: Zone) => metres(z.type === 'circle' ? z.radius * 2 : 2 * Math.sqrt(zoneArea(z) / Math.PI));
 
+/** The last game started from this phone. It never leaves the phone until the host picks it again. */
+function lastSetup(): { zone: Zone; settings: Settings } | null {
+  const last = store.get<{ zone: Zone; settings: Settings } | null>('setup', null);
+  return last && typeof checkZone(last.zone) !== 'string' && last.settings?.duration ? last : null;
+}
+
 export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
   const { gps, me } = useMe();
@@ -35,6 +41,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   const [leaving, setLeaving] = useState(false);
   const [start, setStart] = useState<LatLng | null>(null);
   const host = players.find((p) => p.id === game.hostId);
+  const [last] = useState(lastSetup);
 
   // Open the map somewhere useful before there is a zone or a GPS fix.
   useEffect(() => {
@@ -134,6 +141,19 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
               </span>
               <Icon name="chevron" turn={-90} />
             </button>
+            {last && !game.zone && !game.practice && (
+              <button type="button" className="zone-card" onClick={() => {
+                net.send({ t: 'settings', patch: last.settings });
+                net.send({ t: 'zone', zone: last.zone });
+              }}>
+                <Icon name="undo" />
+                <span>
+                  <b>Same as last time</b>
+                  <small>{across(last.zone)} across, {minutes(last.settings.duration)}, {last.settings.hunters} hunter{last.settings.hunters === 1 ? '' : 's'}</small>
+                </span>
+                <Icon name="chevron" turn={-90} />
+              </button>
+            )}
           </section>
         ) : (
           <p className="waiting-line">
@@ -149,7 +169,10 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
             <p>{blocker ?? (!game.practice && waiting.length
               ? `${waiting.map((p) => (p.id === you.id ? 'You' : p.name)).slice(0, 3).join(', ')}${waiting.length > 3 ? ` and ${waiting.length - 3} more` : ''} still ${waiting.length === 1 && waiting[0].id !== you.id ? 'needs' : 'need'} to turn on location.`
               : 'Everyone is ready.')}</p>
-            <button type="button" className="slab go" disabled={!!blocker} onClick={() => net.send({ t: 'start' })}>
+            <button type="button" className="slab go" disabled={!!blocker} onClick={() => {
+              if (!game.practice) store.set('setup', { zone: game.zone, settings: game.settings });
+              net.send({ t: 'start' });
+            }}>
               Start the game <Icon name="arrow" size={28} turn={90} />
             </button>
           </footer>
@@ -216,7 +239,7 @@ function Players({ state }: { state: StateMsg }) {
   return (
     <section>
       <h2>Players <span className="count">{players.length}</span></h2>
-      {you.host && <p className="hint">Tap a side to choose it, or leave it random.</p>}
+      {you.host && <p className="hint">{game.rounds ? 'Random picks whoever has hunted least.' : 'Tap a side to choose it, or leave it random.'}</p>}
       <ul className="players">
         {players.map((p) => (
           <li key={p.id} className={p.online ? '' : 'away'}>
@@ -228,6 +251,7 @@ function Players({ state }: { state: StateMsg }) {
               <small>
                 {p.id === game.hostId ? 'Host · ' : ''}
                 {p.bot ? 'Bot' : !p.online ? 'Away' : game.practice ? 'Ready' : p.gps === 'ok' ? 'Location on' : p.gps === 'denied' ? 'Location blocked' : 'Location off'}
+                {game.rounds > 0 && !game.practice && ` · ${p.points} point${p.points === 1 ? '' : 's'}`}
               </small>
             </span>
             {you.host ? (

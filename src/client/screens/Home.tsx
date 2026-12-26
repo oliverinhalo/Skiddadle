@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { CODE_LENGTH, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
 import { net, useNet } from '../net';
-import { APK_URL, isIOS, native, store } from '../platform';
+import { APK_URL, iPhoneBrowser, isIOS, native, store } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet } from '../ui/kit';
@@ -14,7 +14,7 @@ export function Home() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const themeRef = useRef(theme);
   themeRef.current = theme;
-  const [open, setOpen] = useState<'help' | 'start' | 'join' | null>(null);
+  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -77,11 +77,22 @@ export function Home() {
           <nav className="home-links">
             <button type="button" className="text-button" disabled={busy} onClick={() => make(savedName() || 'Player 1', true)}>Play against bots</button>
             <button type="button" className="text-button" onClick={() => setOpen('help')}>How to play</button>
+            {iPhoneBrowser && <button type="button" className="text-button" onClick={() => setOpen('iphone')}>iPhone app</button>}
             {APK_URL && <a className="text-button" href={APK_URL}>Android app</a>}
           </nav>
         </>}
       </section>
       {open === 'help' && <Help onClose={() => setOpen(null)} />}
+      {open === 'iphone' && (
+        <Sheet title="Put it on your iPhone" onClose={() => setOpen(null)}>
+          <ol className="steps">
+            <li><span><b>Tap Share</b> <Icon name="share" size={20} /> in Safari. If you cannot see it, look under the three dots.</span></li>
+            <li><span><b>Choose Add to Home Screen.</b> You may need to scroll down.</span></li>
+            <li><span><b>Open Skiddadle from its new icon.</b> It fills the screen, like any other app.</span></li>
+          </ol>
+          <p className="aside">Keep the screen on during a game. iPhones stop a web page sharing your location when they lock.</p>
+        </Sheet>
+      )}
       {open === 'join' && <JoinSheet onClose={() => setOpen(null)} />}
       {open === 'start' && (
         <Sheet title="Who is hosting?" onClose={() => setOpen(null)}>
@@ -215,7 +226,7 @@ function Help({ onClose }: { onClose: () => void }) {
       {!native && (
         <p className="aside">
           {isIOS
-            ? 'On iPhone, tap Share, then Add to Home Screen, to play full screen. Keep the screen on during a game: Safari stops sharing your location when it locks.'
+            ? 'Keep the screen on during a game: Safari stops sharing your location when it locks.'
             : 'Keep Skiddadle open with the screen on during a game. Browsers stop sharing your location when the phone locks. The Android app keeps going in your pocket.'}
         </p>
       )}
