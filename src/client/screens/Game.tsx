@@ -143,9 +143,9 @@ function announce(e: GameEvent, s: StateMsg) {
       return say(mine(e.id) ? 'Glad you are OK' : `${name(e.id)} is OK`);
     case 'pinged':
       play('ping');
-      return s.you.role === 'runner'
-        ? say('Pinged! Hunters just got your position.')
-        : say(s.game.settings.compassOnly ? 'A new direction is in' : 'New positions are in');
+      // With only a compass to go by, the needle is the news.
+      if (s.you.role === 'hunter' && s.game.settings.compassOnly) return;
+      return say(s.you.role === 'runner' ? 'Pinged! Hunters just got your position.' : 'New positions are in');
     case 'ghosted':
       play('slip');
       return say(mine(e.id) ? 'You slipped that ping' : `${name(e.id)} slipped that ping`, 'runner');
@@ -189,19 +189,24 @@ function announce(e: GameEvent, s: StateMsg) {
       return toast('Back in the zone');
     case 'exposed':
       play('alert');
-      return say(
-        mine(e.id) ? 'Hunters can see you live until you get back in' : `${name(e.id)} is outside the zone. You can see them live.`,
-        'warn',
-      );
+      if (mine(e.id)) {
+        const text = 'Hunters can see you live until you get back in';
+        // The alarm at the top says the same, unless there is something open on top of it.
+        if (document.querySelector('dialog[open]')) return say(text, 'warn');
+        notify(text);
+        return speak(text);
+      }
+      return say(`${name(e.id)} is outside the zone. You can see them live.`, 'warn');
     case 'freeing':
       // A hunter may be standing right beside them, so nothing is said out loud on their phone.
       if (mine(e.id)) return nudge();
       return mine(e.by) ? undefined : toast(`${name(e.by)} is setting ${name(e.id)} free`, 'runner');
     case 'freed':
       if (mine(e.id)) {
-        // The screen says it too, and a message would only cover that.
         const text = `${name(e.by)} set you free. Nobody can catch you for 20 seconds.`;
         play('go');
+        // The screen says it too, unless there is something open on top of it.
+        if (document.querySelector('dialog[open]')) return say(text, 'runner');
         notify(text);
         return speak(text);
       }

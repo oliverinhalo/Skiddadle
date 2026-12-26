@@ -64,6 +64,10 @@
   .compass:has(.quiet) { grid-template-rows: 12px 1fr 56px; }
   .compass:has(.quiet) .dial { --d: min(100cqw - 24px, 100cqh - 72px); }
 }
+/* On a short phone the way back into the zone matters more than the next objective, and the map needs the room. */
+@media (max-height: 640px) and (max-width: 599px) {
+  .hud:has(.alarm) ~ .panel .goal-line:not(.here) { display: none; }
+}
 /* On a small dial the needle says which way, so only a screen reader needs the words too. */
 @container (max-height: 380px) {
   .reading span { max-width: calc(var(--unit) * 80); white-space: normal; text-wrap: balance; font-size: var(--t-small); }

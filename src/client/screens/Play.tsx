@@ -17,7 +17,7 @@ import { isIOS, native } from '../platform';
 import { friendFirst, friendsWaiting, mySide, sideOf, waitingPips } from '../rescue';
 import { clock, metres, useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { Digits, HoldButton, IconButton, Segmented, Sheet, Toasts, toast, untoast, useClearance, useDialog } from '../ui/kit';
+import { Digits, HoldButton, IconButton, Segmented, Sheet, Toasts, toast, useClearance, useDialog, useProblems, wide } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { statusBarOn, toggleTheme, useTheme } from '../ui/theme';
 import { canSpeak, setVoice, speak, voiceOn } from '../voice';
@@ -27,6 +27,9 @@ import { CaughtScreen, FreeScreen, RescueLine, useRescues } from './Rescue';
 import { PocketTalk, RadioTools, TalkRow, TalkSheet, mayAll, useTalking } from './Talk';
 
 const PITCH = 30;
+/** With less height than this, the map buttons cannot all stand between the scoreboard and the panel at a busy moment. */
+const SHORT = 700;
+const TOOLS = 5 * (48 + 8);
 
 interface Target {
   p: PublicPlayer;
@@ -88,17 +91,32 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   useLayoutEffect(() => {
     map.setZone(game.zone, game.live, pause ? () => pause.at : undefined);
   }, [map, state]);
+  /** No room for a column of map buttons, so there are fewer of them, in a row. */
+  const [tight, setTight] = useState(false);
   // Messages sit below the scoreboard and the map tools above the panel, however tall those are just now.
   useLayoutEffect(() => {
     const root = document.documentElement.style;
-    const watch = new ResizeObserver(() => {
-      root.setProperty('--hud', `${hud.current?.offsetHeight ?? 0}px`);
-      root.setProperty('--deck', `${panel.current?.offsetHeight ?? 0}px`);
-    });
+    let tall = 0;
+    const measure = () => {
+      const top = hud.current?.offsetHeight ?? 0;
+      const deck = panel.current?.offsetHeight ?? 0;
+      root.setProperty('--hud', `${top}px`);
+      root.setProperty('--deck', `${deck}px`);
+      // Not innerHeight, which shrinks on an iPhone when the page is zoomed.
+      const { clientHeight } = document.documentElement;
+      const turned = tall !== clientHeight;
+      tall = clientHeight;
+      const full = !wide.matches && (tall < SHORT || tall - top - deck < TOOLS);
+      // They stay in a row once they are in one, so that nothing moves from under a thumb when an alarm comes and goes.
+      setTight((was) => full || (was && !turned));
+    };
+    const watch = new ResizeObserver(measure);
     watch.observe(hud.current!);
     watch.observe(panel.current!);
+    window.addEventListener('resize', measure);
     return () => {
       watch.disconnect();
+      window.removeEventListener('resize', measure);
       root.removeProperty('--hud');
       root.removeProperty('--deck');
     };
@@ -145,7 +163,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       const side = t.p.role === 'hunter' ? 'hunter' : 'runner';
       pips.push(
         t.live
-          ? { id: t.p.id, kind: side, side, label: t.p.name, note: talking.has(t.p.id) ? 'talking' : undefined, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], ...t.at }
+          ? { id: t.p.id, kind: side, side, label: t.p.name, note: talking.has(t.p.id) ? 'talking' : undefined, why: pause?.help.includes(t.p.id) ? 'needs help' : t.p.exposed ? 'outside the zone' : undefined, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], ...t.at }
           : { id: t.p.id, kind: 'ping', side, label: t.p.name, note: old(t.when) ? clock(now - t.when) : undefined, fresh: fade(t.when), pulse: t.when, ...t.at },
       );
     }
@@ -286,6 +304,12 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   useEffect(() => {
     if (!safe) setSeenFree(false);
   }, [safe]);
+  // By then the map, and who is on it, is of more use.
+  useEffect(() => {
+    if (!freeOn) return;
+    const id = setTimeout(() => setSeenFree(true), 5000);
+    return () => clearTimeout(id);
+  }, [freeOn]);
 
   // Someone needs help: drop everything and show where they are.
   useEffect(() => {
@@ -319,10 +343,22 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const rescueLine = <RescueLine key="friend" friends={friends} me={me} now={now} up={up} safeUntil={you.safeUntil} rescues={rescues} onPick={(f) => show([f.at!])} />;
   const next = zone.stages > 0 && zone.start > now ? Math.min(zone.start, game.nextPing) : game.nextPing;
   const nameOf = (id: string) => byId.get(id)?.name ?? 'Someone';
+  const showZone = () => {
+    setFollow(false);
+    map.fitZone({ pitch: PITCH });
+  };
+  const keepUp = (how: 'centre' | 'ahead') => {
+    setFollow(how);
+    if (!me) return;
+    if (how === 'ahead') toast('The map turns with you');
+    else map.goTo(me, follow ? undefined : 16.5, { bearing: 0 });
+  };
+  /** One button for all three views: where you are, then turning with you, then the whole zone. */
+  const step = !me || follow === 'ahead' ? 'zone' : follow === 'centre' ? 'ahead' : 'centre';
   // Said once, without the numbers beside it that change every second.
   const urgent = pause
     ? pause.help.length ? pause.help.map((id) => (id === you.id ? 'The game has stopped and your friends can see where you are.' : `${nameOf(id)} needs help.`)).join(' ') : 'Paused'
-    : you.outsideSince !== null ? 'You are outside the zone. Get back in.'
+    : you.outsideSince !== null ? (byId.get(you.id)?.exposed ? 'Hunters can see you live until you get back in.' : 'You are outside the zone. Get back in.')
     : gps === 'denied' ? 'Location is blocked' : '';
 
   // ---- voice -------------------------------------------------------------------
@@ -335,12 +371,15 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   // With no spots on the map, the compass is what a hunter plays by, so bring it up with the first direction.
   const led = useRef(false);
   useEffect(() => {
+    if (!lead || pause || now - lead.at > 15_000) return;
+    // On the compass the needle swings, and a message would only cover it.
+    if (led.current && !dialOn) toast('A new direction is in');
+    void tell((facing) => leadCall(lead, facing));
+  }, [lead?.at]);
+  useEffect(() => {
     if (lead && !led.current) setDial(true);
     led.current ||= !!lead;
   }, [!lead]);
-  useEffect(() => {
-    if (lead && !pause && now - lead.at < 15_000) void tell((facing) => leadCall(lead, facing));
-  }, [lead?.at]);
   // Said again every so often until they are back in.
   const lost = you.outsideSince !== null && !pause ? Math.floor(outsideFor / 12_000) : -1;
   useEffect(() => {
@@ -389,7 +428,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             </span>
           </div>
         )}
-        {safe && seenFree && <div className="free-band"><span>Nobody can catch you</span><b>{clock(you.safeUntil! - now)}</b></div>}
+        {safe && seenFree && <div className="free-band"><span>Nobody can catch you{!game.practice && <small>Your new tag code is {you.tag}</small>}</span><b>{clock(you.safeUntil! - now)}</b></div>}
         {gps !== 'ok' && (you.role !== 'out' || waiting) && !game.practice && (
           <button type="button" className="alarm gps" onClick={() => (gps === 'denied' && native ? locator.openSettings() : locator.start())}>
             <Icon name="target" size={22} />
@@ -401,19 +440,17 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
         )}
       </div>
 
-      <div className="map-tools">
-        {!covered && <IconButton icon="frame" label="Show the whole zone" onClick={() => { setFollow(false); map.fitZone({ pitch: PITCH }); }} />}
-        {!covered && <IconButton icon={follow === 'ahead' ? 'arrow' : 'target'} className={follow ? 'on' : ''}
+      <div className={`map-tools ${tight ? 'tight' : ''}`}>
+        {!covered && tight && <IconButton icon={step === 'zone' ? 'frame' : step === 'ahead' ? 'arrow' : 'target'} className={follow ? 'on' : ''}
+          label={step === 'zone' ? 'Show the whole zone' : step === 'ahead' ? 'Turn the map with me' : 'Follow me'}
+          onClick={() => (step === 'zone' ? showZone() : keepUp(step))} />}
+        {!covered && !tight && <IconButton icon="frame" label="Show the whole zone" onClick={showZone} />}
+        {!covered && !tight && <IconButton icon={follow === 'ahead' ? 'arrow' : 'target'} className={follow ? 'on' : ''}
           label={!follow ? 'Follow me' : follow === 'centre' ? 'Turn the map with me' : 'Keep north at the top'}
-          onClick={() => {
-            const next = follow === 'centre' ? 'ahead' : 'centre';
-            setFollow(next);
-            if (!me) return;
-            if (next === 'ahead') toast('The map turns with you');
-            else map.goTo(me, follow ? undefined : 16.5, { bearing: 0 });
-          }} />}
+          onClick={() => keepUp(follow === 'centre' ? 'ahead' : 'centre')} />}
         {(me || you.role !== 'out') && !mapNeeded && !caughtOn && !freeOn && <IconButton icon="compass" className={dialOn ? 'on' : ''} label={dialOn ? 'Back to the map' : 'Compass'} onClick={() => setDial(!dial)} />}
-        {!game.practice && !freeOn && mayAll(state) && <IconButton icon="everyone" label="Talk to everyone" onClick={() => setOpen('all')} />}
+        {/* In a row there is no room for this one. Messages leads there too. */}
+        {!tight && !freeOn && !game.practice && mayAll(state) && <IconButton icon="everyone" label="Talk to everyone" onClick={() => setOpen('all')} />}
         {you.role !== 'out' && !pause && !freeOn && <IconButton icon="pocket" label="Pocket screen" onClick={() => setPocket(true)} />}
       </div>
 
@@ -610,12 +647,11 @@ function CatchSheet({ state, onClose }: { state: StateMsg; onClose: () => void }
   useEffect(() => {
     if (mine > before.current) onClose();
   }, [mine]);
-  useEffect(() => net.onError((msg) => {
+  useProblems((msg) => {
     setTag('');
     setProblem(msg);
-    untoast(msg);
     play('back');
-  }), []);
+  });
   const press = (d: string) => {
     if (tag.length >= 4) return;
     const next = tag + d;

@@ -340,10 +340,27 @@ async function compass() {
   await ada.locator('.dial.lined').waitFor();
   await ada.waitForTimeout(500);
   await ada.screenshot({ path: `${SHOTS}/compass-only.png` });
+  // The smallest phone, with the most buttons there can be: a host with objectives.
+  const clear = async (where) => {
+    const box = (what) => ada.locator(what).evaluate((e) => e.getBoundingClientRect().toJSON());
+    const [tools, score, panel] = [await box('.map-tools'), await box('.score'), await box('.panel')];
+    assert.ok(tools.top >= score.bottom && tools.bottom <= panel.top + 1 && tools.left >= 0, `the buttons do not fit on ${where}`);
+  };
+  await ada.setViewportSize({ width: 320, height: 568 });
+  await ada.waitForTimeout(500);
+  await clear('the compass');
+  const dial = await ada.locator('.dial').boundingBox();
+  assert.ok(dial.width > 180, `the dial is only ${dial.width}px wide`);
+  await ada.screenshot({ path: `${SHOTS}/compass-320.png` });
   // Back leaves the compass and not the game.
   await ada.goBack();
   await ada.locator('.compass').waitFor({ state: 'detached' });
   await ada.locator('.pip-control b').nth(1).waitFor();
+  await ada.waitForTimeout(500);
+  await clear('the map');
+  await ada.screenshot({ path: `${SHOTS}/map-320.png` });
+  await ada.getByText('A new direction is in').waitFor();
+  await ada.setViewportSize({ width: 390, height: 844 });
   assert.equal(await ada.locator('.pip-runner, .pip-ping').count(), 0, 'a compass-only hunter was shown a spot');
   assert.equal(await ada.locator('.pip', { hasText: 'talking' }).count(), 0, 'talking gave a runner away');
 
@@ -475,8 +492,9 @@ async function rescue() {
   await type(again);
   await ada.locator('.problem').getByText(/^Bob was only just set free\. Wait \d+ seconds?\.$/).waitFor();
   await ada.press('Close');
-  await bob.press('Show the map');
-  await bob.locator('.free-band').waitFor();
+  // The map comes back by itself, because by then the hunters matter more. The code is still there.
+  await bob.locator('.free-screen').waitFor({ state: 'detached', timeout: 6000 });
+  await bob.locator('.free-band').getByText(again).waitFor();
   await bob.locator('.map-tools').getByRole('button', { name: 'Follow me' }).waitFor();
   await bob.locator('.free-band').waitFor({ state: 'detached', timeout: 25_000 });
   await ada.press('Catch a runner');

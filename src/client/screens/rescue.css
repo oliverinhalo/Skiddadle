@@ -30,6 +30,7 @@
 .free-screen .free-code { font-size: min(27vw, 16dvh, 130px); line-height: 0.95; letter-spacing: 0.02em; text-size-adjust: none; }
 .free-screen .slab { align-self: end; width: calc(100% + var(--gap) * 2); margin: 0 calc(var(--gap) * -1); background: var(--on-runner); color: var(--runner); }
 .free-band { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: var(--s2) var(--gap); background: var(--runner); color: var(--on-runner); border-top: 1px solid var(--on-runner); font-weight: 680; }
+.free-band small { display: block; color: inherit; font-weight: 560; }
 .free-band b { font-size: var(--t-head); font-weight: 840; font-stretch: 74%; font-variant-numeric: tabular-nums; }
 @media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {
   .caught-screen, .free-screen { inset: var(--top) var(--right) var(--bottom) var(--side); }
