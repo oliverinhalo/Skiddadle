@@ -1,0 +1,17 @@
+/*
+ * The Android app shrunk to a small floating window, from about 100 to 250px wide. It cannot be touched, so
+ * there is nothing here to touch: the map, and one strip under it. Sizes follow the window, because pinching
+ * makes it bigger.
+ */
+:root[data-mini] .game { display: flex; flex-direction: column; }
+:root[data-mini] .game > .map { position: relative; inset: auto; flex: 1; min-height: 0; }
+:root[data-mini] :is(.game > :not(.map, .mini), .toasts, dialog, .maplibregl-control-container) { display: none !important; }
+/* The letter in the marker is enough at this size. */
+:root[data-mini] .pip > span { display: none; }
+
+.mini { flex: none; display: grid; gap: 1px; padding: 5px 8px 6px; background: var(--paper); color: var(--ink); overflow: hidden; }
+.mini.side-hunter { background: var(--hunter); color: var(--on-hunter); }
+.mini.side-runner { background: var(--runner); color: var(--on-runner); }
+.mini.urgent { background: var(--course); color: var(--on-course); }
+.mini b { font-size: clamp(20px, 17vw, 38px); font-weight: 840; font-stretch: 76%; line-height: 1; letter-spacing: -0.015em; }
+.mini span { font-size: clamp(12px, 9vw, 19px); font-weight: 740; font-stretch: 80%; line-height: 1.12; text-wrap: balance; overflow-wrap: anywhere; }

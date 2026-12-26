@@ -60,6 +60,7 @@ jobs:
           mkdir Payload
           cp -R "$RUNNER_TEMP/build/Build/Products/Release-iphoneos/App.app" Payload/
           test -f Payload/App.app/public/index.html
+          test -f Payload/App.app/PlugIns/LiveActivity.appex/LiveActivity
           grep -q "$SERVER_URL" Payload/App.app/capacitor.config.json
           zip -qry skiddadle-iphone-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
