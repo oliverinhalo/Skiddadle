@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
-import { type Ping, type PublicPlayer, type Role, SAYINGS, type Saying, type StateMsg } from '../../shared/protocol';
+import { type Ping, type PublicPlayer, type Role, type StateMsg } from '../../shared/protocol';
 import { circleAt, edgeDistance } from '../../shared/zone';
 import { useBack } from '../back';
 import { Facing, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
@@ -16,6 +16,7 @@ import { Digits, HoldButton, IconButton, Segmented, Sheet, Toasts, toast, untoas
 import { placeNames } from '../ui/labels';
 import { statusBarOn, toggleTheme, useTheme } from '../ui/theme';
 import { canSpeak, setVoice, speak, voiceOn } from '../voice';
+import { PocketTalk, RadioTools, TalkRow, TalkSheet, mayAll, useTalking } from './Talk';
 
 const PITCH = 30;
 
@@ -39,7 +40,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const hud = useRef<HTMLDivElement>(null);
   /** Off, keeping me in the middle, or also turning the map to face the way I am going. */
   const [follow, setFollow] = useState<false | 'centre' | 'ahead'>(false);
-  const [open, setOpen] = useState<'menu' | 'catch' | 'caught' | 'say' | null>(null);
+  const [open, setOpen] = useState<'menu' | 'catch' | 'caught' | 'team' | 'all' | null>(null);
   /** What the next tap on the map puts there. */
   const [placing, setPlacing] = useState<'decoy' | 'mark' | null>(null);
   const [pocket, setPocket] = useState(false);
@@ -53,6 +54,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const runner = you.role === 'runner';
   const byId = new Map(players.map((p) => [p.id, p]));
   const live = net.live;
+  const talking = useTalking();
 
   useLayoutEffect(() => {
     map.setZone(game.zone, game.live, pause ? () => pause.at : undefined);
@@ -113,7 +115,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       const side = t.p.role === 'hunter' ? 'hunter' : 'runner';
       pips.push(
         t.live
-          ? { id: t.p.id, kind: side, side, label: t.p.name, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], ...t.at }
+          ? { id: t.p.id, kind: side, side, label: t.p.name, note: talking.has(t.p.id) ? 'talking' : undefined, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], ...t.at }
           : { id: t.p.id, kind: 'ping', side, label: t.p.name, note: old(t.when) ? clock(now - t.when) : undefined, fresh: fade(t.when), pulse: t.when, ...t.at },
       );
     }
@@ -245,6 +247,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const home = me && you.outsideSince !== null ? circleAt(zone, now).c : null;
   const left = players.filter((p) => p.role === 'runner').length;
   const deadline = hiding ? game.hideUntil : game.endsAt;
+  const talk = <TalkRow state={state} onOpen={setOpen} />;
   const next = zone.stages > 0 && zone.start > now ? Math.min(zone.start, game.nextPing) : game.nextPing;
   const nameOf = (id: string) => byId.get(id)?.name ?? 'Someone';
   // Said once, without the numbers beside it that change every second.
@@ -326,14 +329,14 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             if (next === 'ahead') toast(me.heading === null ? 'The map will turn once you start moving' : 'The map turns as you move');
             map.goTo(me, follow ? undefined : 16.5, { bearing: next === 'ahead' ? (me.heading ?? undefined) : 0 });
           }} />
-        {canCall && <IconButton icon="say" label="Call to your team" onClick={() => setOpen('say')} />}
+        {!game.practice && mayAll(state) && <IconButton icon="everyone" label="Talk to everyone" onClick={() => setOpen('all')} />}
         {you.role !== 'out' && !pause && <IconButton icon="pocket" label="Pocket screen" onClick={() => setPocket(true)} />}
       </div>
 
       <div ref={panel} className="panel play">
-        {pause ? (
+        {pause ? <>{talk}
           <PausePanel state={state} me={me} bearingOf={map.map.getBearing()} onPick={(at) => { setFollow(false); map.goTo(at, 16.5); }} />
-        ) : <>
+        </> : <>
         {game.practice && !walked && !placing && you.role !== 'out' && <p className="armed">Tap the map to walk there.</p>}
         {!placing && you.role !== 'out' && (game.drop || spot) && <div className="lines">
         {game.drop && (
@@ -360,24 +363,25 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           </div>
         ) : runner ? (
           <RunnerPanel state={state} me={me} now={now} nearest={hunters[0] ?? null} bearingOf={map.map.getBearing()}
-            danger={danger} hiding={hiding} onDecoy={() => setPlacing('decoy')} onCaught={() => setOpen('caught')} />
+            danger={danger} hiding={hiding} talk={talk} onDecoy={() => setPlacing('decoy')} onCaught={() => setOpen('caught')} />
         ) : you.role === 'hunter' ? (
-          <HunterPanel state={state} me={me} now={now} targets={runners} hiding={hiding} bearingOf={map.map.getBearing()}
+          <HunterPanel state={state} me={me} now={now} targets={runners} hiding={hiding} talk={talk} bearingOf={map.map.getBearing()}
             onPick={(at) => { setFollow(false); map.goTo(at, 16.5); }} onCatch={() => setOpen('catch')} />
         ) : (
           <p className="watching">{players.find((p) => p.id === you.id)?.startRole === 'out'
             ? 'This game started without you. Ask the host to give you a side and the map comes alive.'
             : 'You are out of this one. Watch the hunt from here.'}</p>
         )}
+        {you.role === 'out' && talk}
         </>}
       </div>
 
       {!pause && deadline - now < 11_500 && <LastSeconds at={deadline} />}
       <RoleReveal role={you.role} startedAt={game.startedAt} now={now} />
-      {open === 'say' && you.role !== 'out' && <SaySheet role={you.role} marked={!!marks[you.id]} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
+      {(open === 'team' || open === 'all') && <TalkSheet state={state} start={open} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
       {pocket && you.role !== 'out' && (
         <Pocket role={you.role} left={clock(deadline - now)} hiding={hiding} outside={you.outsideSince !== null}
-          nearest={foes[0] ?? null} me={me} now={now} map={map} onOpen={() => setPocket(false)} />
+          nearest={foes[0] ?? null} me={me} now={now} map={map} onOpen={() => setPocket(false)}><PocketTalk state={state} /></Pocket>
       )}
       {open === 'menu' && <Menu state={state} onClose={() => setOpen(null)} />}
       {open === 'catch' && <CatchSheet state={state} onClose={() => setOpen(null)} />}
@@ -430,8 +434,8 @@ function PausePanel({ state, me, bearingOf, onPick }: {
   );
 }
 
-function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDecoy, onCaught }: {
-  state: StateMsg; me: LatLng | null; now: number; nearest: Target | null; danger: number; hiding: boolean;
+function RunnerPanel({ state, me, now, nearest, danger, hiding, talk, bearingOf, onDecoy, onCaught }: {
+  state: StateMsg; me: LatLng | null; now: number; nearest: Target | null; danger: number; hiding: boolean; talk: React.ReactNode;
   bearingOf: number; onDecoy: () => void; onCaught: () => void;
 }) {
   const { you, game } = state;
@@ -448,6 +452,7 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDec
           <b className={edge === null ? 'unknown' : ''}>{edge === null ? 'Unknown' : metres(Math.abs(edge))}</b>
         </div>
       </div>
+      {talk}
       <div className="actions">
         {(game.settings.powerups > 0 || you.powerups.ghost + you.powerups.decoy > 0) && <>
           <Power icon="ghost" name="Ghost" left={you.powerups.ghost} ready={you.armed === 'ghost'} disabled={!!you.armed} onClick={() => net.send({ t: 'ghost' })} />
@@ -459,8 +464,8 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDec
   );
 }
 
-function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCatch }: {
-  state: StateMsg; me: LatLng | null; now: number; targets: Target[]; hiding: boolean; bearingOf: number;
+function HunterPanel({ state, me, now, targets, hiding, talk, bearingOf, onPick, onCatch }: {
+  state: StateMsg; me: LatLng | null; now: number; targets: Target[]; hiding: boolean; talk: React.ReactNode; bearingOf: number;
   onPick: (at: LatLng) => void; onCatch: () => void;
 }) {
   const { you, game } = state;
@@ -484,6 +489,7 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
             ))}
           </ul>
         </>}
+      {talk}
       <div className="actions">
         {you.powerups.scan > 0 && (
           <Power icon="scan" name="Scan" left={you.powerups.scan} disabled={hiding} onClick={() => net.send({ t: 'scan' })} />
@@ -561,9 +567,9 @@ function CatchSheet({ state, onClose }: { state: StateMsg; onClose: () => void }
  * For running with the phone in a hand or a pocket: nothing on it can be pressed by accident,
  * and a mostly black screen saves battery while keeping a web page awake.
  */
-function Pocket({ role, left, hiding, outside, nearest, me, now, map, onOpen }: {
+function Pocket({ role, left, hiding, outside, nearest, me, now, map, onOpen, children }: {
   role: 'hunter' | 'runner'; left: string; hiding: boolean; outside: boolean; nearest: Target | null;
-  me: LatLng | null; now: number; map: MapEngine; onOpen: () => void;
+  me: LatLng | null; now: number; map: MapEngine; onOpen: () => void; children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useDialog(ref);
@@ -587,27 +593,10 @@ function Pocket({ role, left, hiding, outside, nearest, me, now, map, onOpen }: 
             <b>{metres(distance(me, nearest.at))}</b>
           </p>
         ) : <p>{hiding ? 'Head start' : 'Nobody on the map yet'}</p>}
+      {children}
       <HoldButton onHeld={onOpen}>Hold to open</HoldButton>
       <Toasts />
     </dialog>
-  );
-}
-
-function SaySheet({ role, marked, onMark, onClose }: { role: 'hunter' | 'runner'; marked: boolean; onMark: () => void; onClose: () => void }) {
-  return (
-    <Sheet title="Call to your team" onClose={onClose}>
-      <div className="calls">
-        <button type="button" className="button" onClick={onMark}><Icon name="flag" /> Mark a spot</button>
-        {marked && <button type="button" className="button" onClick={() => { net.send({ t: 'mark', at: null }); onClose(); }}><Icon name="close" /> Take my mark away</button>}
-        {Object.entries(SAYINGS[role]).map(([what, text]) => (
-          <button key={what} type="button" className="button" onClick={() => {
-            toast(net.send({ t: 'say', what: what as Saying }) ? `You: ${text}` : 'No signal. Try again in a moment.');
-            onClose();
-          }}>{text}</button>
-        ))}
-      </div>
-      <p className="aside">Only {role === 'hunter' ? 'the other hunters' : 'the other runners'} hear this. You can also hold a finger on the map to mark a spot.</p>
-    </Sheet>
   );
 }
 
@@ -697,6 +686,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
           <Icon name={theme === 'night' ? 'moon' : 'sun'} /> {theme === 'night' ? 'Night' : 'Day'}
         </button>
       </div>
+      {!game.practice && <RadioTools />}
       {/* Up to 50 people, so they wait until someone wants them. */}
       <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
         Players <span className="count">{players.length}</span> <Icon name="chevron" turn={listed ? 180 : 0} />

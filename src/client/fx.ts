@@ -58,8 +58,11 @@ export function setBuzz(next: boolean) {
   if (next) buzz(SOUNDS.near2.buzz);
 }
 
-// Browsers only allow sound after a touch.
-for (const type of ['pointerdown', 'keydown']) {
+/** The one way out for sound, for these effects and for the radio. A phone only likes to give a page one. */
+export const speaker = () => ctx;
+
+// Browsers only allow sound after a touch. Before anything else hears of it, because the touch may be on a talk button.
+for (const type of ['pointerdown', 'click', 'keydown']) {
   window.addEventListener(type, () => {
     if (!ctx) {
       ctx = new AudioContext();
@@ -71,7 +74,7 @@ for (const type of ['pointerdown', 'keydown']) {
       out = gain;
     }
     if (ctx.state !== 'running') void ctx.resume();
-  }, { passive: true });
+  }, { capture: true, passive: true });
 }
 
 // Every button answers a tap in the same way. Ones that are held say so for themselves.

@@ -13,7 +13,7 @@ import { Icon, type IconName } from './icons';
 export interface Toast {
   id: number;
   text: string;
-  tone: 'plain' | 'hunter' | 'runner' | 'warn';
+  tone: 'plain' | 'hunter' | 'runner' | 'warn' | 'all';
 }
 let toasts: Toast[] = [];
 let toastId = 0;

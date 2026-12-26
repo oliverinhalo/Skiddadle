@@ -21,15 +21,20 @@ function hush() {
   else speechSynthesis.cancel();
 }
 
+let under = false;
+/** While someone talks on the radio, this voice keeps down: only what cannot wait is said, and quietly. */
+export const speakUnder = (someone: boolean) => void (under = someone);
+
 /** `now` cuts off whatever is being said. Anything else waits, but never behind more than one line. */
 export function speak(text: string | null, now = false) {
-  if (!text || !voiceOn()) return;
+  if (!text || !voiceOn() || (under && !now)) return;
   if (shellCan('speak')) return void Shell.speak({ text, now }).catch(() => {});
   if (now) speechSynthesis.cancel();
   else if (speechSynthesis.pending) return;
   const line = new SpeechSynthesisUtterance(text);
   line.lang = 'en-GB';
   line.rate = 1.08;
+  if (under) line.volume = 0.5;
   speechSynthesis.speak(line);
 }
 

@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from 'react';
-import type {
-  ClientMsg,
-  GameEvent,
-  LivePositions,
-  Replay,
-  ServerMsg,
-  StateMsg,
+import {
+  type ClientMsg,
+  type GameEvent,
+  LINES_KEPT,
+  type Line,
+  type LivePositions,
+  type Replay,
+  type ServerMsg,
+  type StateMsg,
 } from '../shared/protocol';
 import { SERVER, store } from './platform';
 
@@ -15,9 +17,15 @@ export interface Snapshot {
   link: 'idle' | 'connecting' | 'open' | 'lost';
   state: StateMsg | null;
   replay: Replay | null;
+  /** Everything written to me in this game, oldest first. */
+  lines: Line[];
   /** Why we were sent back to the start, if we were. */
   bye: string | null;
 }
+
+type Talk = Extract<ServerMsg, { t: 'talk' }>;
+/** Sound waiting to leave the phone, in bytes. Any more than about a second, and it would hold up everything else. */
+const SOUND_WAITING = 9000;
 
 type Tokens = Record<string, { token: string; at: number }>;
 
@@ -29,10 +37,13 @@ const BYE = {
 } as const;
 
 class Net {
-  private snap: Snapshot = { code: null, link: 'idle', state: null, replay: null, bye: null };
+  private snap: Snapshot = { code: null, link: 'idle', state: null, replay: null, lines: [], bye: null };
   private subs = new Set<() => void>();
   private eventSubs = new Set<(e: GameEvent, s: StateMsg) => void>();
   private errorSubs = new Set<(msg: string) => void>();
+  /** Voices: who has started or stopped, and one frame of someone's sound. The radio sets these. */
+  onTalk: (m: Talk) => void = () => {};
+  onVoice: (n: number, frame: Uint8Array) => void = () => {};
   private ws: WebSocket | null = null;
   private hello: ClientMsg | null = null;
   private retry = 0;
@@ -113,7 +124,7 @@ class Net {
   visit(code: string | null) {
     if (code === this.snap.code) return;
     this.hangUp();
-    this.update({ code, link: 'idle', state: null, replay: null });
+    this.update({ code, link: 'idle', state: null, replay: null, lines: [] });
     const path = code ? `/${code}` : '/';
     if (location.pathname !== path) history.pushState(null, '', path);
     const token = code && this.token(code);
@@ -170,19 +181,28 @@ class Net {
     return true;
   }
 
+  /** One frame of my voice. A phone with hardly any signal leaves some out, rather than send it all late. */
+  sendVoice(frame: Uint8Array<ArrayBuffer>) {
+    if (this.ws?.readyState === WebSocket.OPEN && this.ws.bufferedAmount < SOUND_WAITING) this.ws.send(frame);
+  }
+
   private open(hello: ClientMsg) {
     this.hangUp();
     this.hello = hello;
     const code = this.snap.code!;
     this.update({ link: this.snap.state ? 'lost' : 'connecting' });
     const ws = new WebSocket(`${SERVER.replace(/^http/, 'ws')}/api/games/${code}/ws`);
+    ws.binaryType = 'arraybuffer';
     this.ws = ws;
     this.heardAt = Date.now();
     ws.onopen = () => ws.send(JSON.stringify(this.hello));
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
       this.heardAt = Date.now();
-      if (e.data !== 'pong') this.receive(JSON.parse(e.data as string) as ServerMsg);
+      if (typeof e.data !== 'string') {
+        const sound = new Uint8Array(e.data as ArrayBuffer);
+        this.onVoice(sound[0], sound.subarray(1));
+      } else if (e.data !== 'pong') this.receive(JSON.parse(e.data) as ServerMsg);
     };
     ws.onclose = () => this.ws === ws && this.lost();
   }
@@ -201,6 +221,8 @@ class Net {
           state: m,
           link: 'open',
           replay: m.game.phase === 'ended' ? this.snap.replay : null,
+          // Sides are drawn again for the next round, so what one side said must not be there for the other.
+          lines: m.game.phase === 'lobby' && this.snap.lines.some((l) => l.to === 'team') ? this.snap.lines.filter((l) => l.to === 'all') : this.snap.lines,
         });
         break;
       case 'pos':
@@ -219,6 +241,15 @@ class Net {
         break;
       case 'replay':
         this.update({ replay: m.replay });
+        break;
+      case 'lines': {
+        // All of them come again after a break in the signal.
+        const known = new Map([...this.snap.lines, ...m.lines].map((l) => [l.id, l]));
+        this.update({ lines: [...known.values()].sort((a, b) => a.id - b.id).slice(-LINES_KEPT) });
+        break;
+      }
+      case 'talk':
+        this.onTalk(m);
         break;
       case 'bye':
         if (m.why !== 'replaced' && this.snap.code) this.remember(this.snap.code, null);
