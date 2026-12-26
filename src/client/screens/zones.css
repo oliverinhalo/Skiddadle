@@ -1,0 +1,19 @@
+/* Zones this phone has played, under the search box. */
+.place-field .zones-button { max-width: 42%; background: none; color: var(--ink); border-left: 1px solid var(--line); line-height: 1.15; }
+.place-field .zones-button[aria-expanded='true'] { background: var(--ink); color: var(--paper); }
+/* The line under the search box is for typing in it. */
+.place-field:has(.zones-button:focus) { box-shadow: none; }
+/* As high as leaves a row half showing on most phones, so that it is clear there are more. */
+.your-zones { max-height: 50dvh; border-bottom: 1px solid var(--line); overscroll-behavior: contain; }
+.your-zones p { padding-block: var(--s3); color: var(--soft); font-size: var(--t-small); text-wrap: pretty; }
+.your-zones li { display: flex; align-items: stretch; border-top: 1px solid var(--line); }
+.your-zones li button { border-top: 0; }
+.your-zones li button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s4); }
+.your-zones li span { min-width: 0; overflow-wrap: anywhere; }
+.your-zones small::first-letter { text-transform: uppercase; }
+.your-zones svg:not([stroke]) { fill: none; stroke: var(--course); stroke-width: 2.2; }
+.your-zones .icon-button { display: grid; width: 64px; height: auto; padding: 0; background: none; }
+@media (orientation: landscape) and (max-height: 640px) {
+  /* Lies over the panel, down to the bottom, because there is so little height to share. */
+  .your-zones { max-height: calc(100dvh - var(--top) - 56px); padding-bottom: var(--bottom); }
+}

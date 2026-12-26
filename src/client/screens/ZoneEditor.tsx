@@ -1,7 +1,7 @@
-import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type FormEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LatLng } from '../../shared/geo';
 import type { Place } from '../../shared/protocol';
-import { type Zone, ZONE_LIMITS, checkZone, finalRadius, zoneArea, zoneCenter } from '../../shared/zone';
+import { type Zone, ZONE_LIMITS, checkZone, finalRadius, zoneCenter } from '../../shared/zone';
 import { useBack } from '../back';
 import { play } from '../fx';
 import { locator, useMe } from '../location';
@@ -10,9 +10,14 @@ import { findPlaces } from '../places';
 import { metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Segmented, useClearance } from '../ui/kit';
+import { type Named, type SavedZone, nameFor, notePlace, savedZones, zoneWidth } from '../zones';
+import { YourZones } from './YourZones';
 
 const MIN = Math.log(ZONE_LIMITS.minRadius);
 const MAX = Math.log(5000);
+
+/** A circle in the same place and of the same size. */
+const roundOff = (z: Zone) => (z.type === 'circle' ? { center: z.center, radius: z.radius } : { center: zoneCenter(z), radius: zoneWidth(z) / 2 });
 
 /** Tap to place a circle, or tap out the corners of any shape. */
 export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
@@ -22,15 +27,10 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
   useBack(onCancel);
   const { me, gps } = useMe();
   const [mode, setMode] = useState<Zone['type']>(zone?.type ?? 'circle');
-  const [circle, setCircle] = useState(() =>
-    zone?.type === 'circle'
-      ? { center: zone.center, radius: zone.radius }
-      : {
-          center: zone ? zoneCenter(zone) : (near ?? map.center),
-          radius: zone ? Math.sqrt(zoneArea(zone) / Math.PI) : 300,
-        },
-  );
+  const [circle, setCircle] = useState(() => (zone ? roundOff(zone) : { center: near ?? map.center, radius: 300 }));
   const [points, setPoints] = useState<LatLng[]>(zone?.type === 'polygon' ? zone.points : []);
+  // What the place is called, for when this zone is offered again.
+  const [place, setPlace] = useState<Named | null>(() => zone && nameFor(zone));
 
   const draft: Zone = mode === 'circle' ? { type: 'circle', ...circle } : { type: 'polygon', points };
   const checked = checkZone(draft);
@@ -76,19 +76,28 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
     map.goTo(me, 15.5);
   }, [seeking, me]);
 
-  const size = mode === 'circle' ? circle.radius * 2 : 2 * Math.sqrt(zoneArea(draft.type === 'polygon' && points.length < 3 ? { type: 'circle', center: map.center, radius: 0 } : draft) / Math.PI);
+  const size = mode === 'polygon' && points.length < 3 ? 0 : zoneWidth(draft);
 
   return (
     <>
       <h1 className="unseen" ref={title} tabIndex={-1}>Draw the zone</h1>
-      <PlaceSearch map={map} onPick={(p) => {
+      <PlaceSearch map={map} title={title} onPick={(p) => {
         // A town is not a zone. Go there, but start from a size people can run around.
-        const radius = p.radius && p.radius < 2500 ? Math.max(100, Math.round(p.radius / 25) * 25) : 300;
+        const reach = p.radius && p.radius < 2500 ? p.radius : 0;
+        const radius = reach ? Math.max(100, Math.round(reach / 25) * 25) : 300;
+        setPlace({ name: p.name, lat: p.lat, lng: p.lng, reach });
         if (mode === 'circle') {
           setCircle({ center: { lat: p.lat, lng: p.lng }, radius });
           map.setZone({ type: 'circle', center: p, radius });
           map.fitZone();
         } else map.goTo(p, 15.5);
+      }} onReuse={({ zone: again, name }) => {
+        setPlace(name ? { name, ...zoneCenter(again), reach: 0 } : null);
+        setMode(again.type);
+        setCircle(roundOff(again));
+        setPoints(again.type === 'polygon' ? again.points : []);
+        map.setZone(again);
+        map.fitZone();
       }} />
       <div ref={panel} className="panel editor">
         <Segmented label="Zone shape" value={mode} onChange={setMode}
@@ -122,19 +131,35 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
         {problem && points.length >= 3 && mode === 'polygon' && <p className="problem" role="alert">{problem}</p>}
         <div className="editor-actions">
           <button type="button" className="button" onClick={onCancel}>Cancel</button>
-          <button type="button" className="button primary" disabled={!!problem} onClick={() => typeof checked !== 'string' && onSave(checked)}>Use this zone</button>
+          <button type="button" className="button primary" disabled={!!problem} onClick={() => {
+            if (typeof checked === 'string') return;
+            notePlace(place);
+            onSave(checked);
+          }}>Use this zone</button>
         </div>
       </div>
     </>
   );
 }
 
-function PlaceSearch({ map, onPick }: { map: MapEngine; onPick: (p: Place) => void }) {
+function PlaceSearch({ map, title, onPick, onReuse }: {
+  map: MapEngine; title: RefObject<HTMLElement | null>; onPick: (p: Place) => void; onReuse: (s: SavedZone) => void;
+}) {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<Place[] | null>(null);
   const [note, setNote] = useState('');
   const running = useRef<AbortController | null>(null);
   useEffect(() => () => running.current?.abort(), []);
+  const [zones, setZones] = useState(savedZones);
+  const [listed, setListed] = useState(false);
+  const [placed, setPlaced] = useState('');
+  const toggle = useRef<HTMLButtonElement>(null);
+  // Removing the last one takes the list and its button away, so start again at the top.
+  const had = useRef(zones.length);
+  useEffect(() => {
+    if (had.current && !zones.length) title.current?.focus();
+    had.current = zones.length;
+  }, [zones]);
 
   const search = async (e: FormEvent) => {
     e.preventDefault();
@@ -156,16 +181,26 @@ function PlaceSearch({ map, onPick }: { map: MapEngine; onPick: (p: Place) => vo
     running.current?.abort();
     setFound(null);
     setNote('');
+    setListed(false);
+  };
+  const close = () => {
+    setListed(false);
+    toggle.current?.focus();
   };
   useBack(clear, !!(note || found?.length));
+  useBack(close, listed);
   return (
-    <form className="place-search" role="search" onSubmit={search}>
-      <div className="place-field">
-        <Icon name="search" size={20} />
-        <input type="search" aria-label="Find a place" placeholder="Find a park, street or town" value={query}
-          enterKeyHint="search" autoComplete="off" onChange={(e) => { setQuery(e.target.value); clear(); }} />
-        {query && <button type="submit">Search</button>}
-      </div>
+    <div className="place-search" onKeyDown={(e) => listed && e.key === 'Escape' && !(e.target as Element).closest('dialog') && close()}>
+      <form role="search" onSubmit={search}>
+        <div className="place-field">
+          <Icon name="search" size={20} />
+          <input type="search" aria-label="Find a place" placeholder={zones.length ? 'Find a place' : 'Find a park, street or town'} value={query}
+            enterKeyHint="search" autoComplete="off" onChange={(e) => { setQuery(e.target.value); clear(); }} />
+          {query ? <button type="submit">Search</button> : zones.length > 0 && (
+            <button ref={toggle} type="button" className="zones-button" aria-expanded={listed} aria-controls="your-zones" onClick={() => setListed(!listed)}>Your zones</button>
+          )}
+        </div>
+      </form>
       {(note || found?.length) ? (
         <div className="place-results" role="status">
           {note && <p>{note}</p>}
@@ -176,6 +211,17 @@ function PlaceSearch({ map, onPick }: { map: MapEngine; onPick: (p: Place) => vo
           ))}
         </div>
       ) : null}
-    </form>
+      {listed && (
+        <YourZones zones={zones} onPick={(s, title) => {
+          setPlaced(`${title} is on the map.`);
+          close();
+          onReuse(s);
+        }} onChange={(left) => {
+          setZones(left);
+          if (!left.length) setListed(false);
+        }} />
+      )}
+      <p className="unseen" role="status">{placed}</p>
+    </div>
   );
 }

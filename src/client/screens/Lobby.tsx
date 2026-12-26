@@ -1,18 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings, huntersFor, objectivesFor } from '../../shared/settings';
-import { type Zone, checkZone, finalRadius, zoneArea, zoneCenter } from '../../shared/zone';
+import { type Zone, finalRadius, zoneCenter } from '../../shared/zone';
 import { useBack } from '../back';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { net } from '../net';
-import { isIOS, joinLink, native, shareGame, store } from '../platform';
+import { isIOS, joinLink, native, shareGame } from '../platform';
 import { metres, minutes, seconds } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
 import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, toast, useClearance } from '../ui/kit';
 import { toggleTheme, useTheme } from '../ui/theme';
+import { lastGame, rememberGame, zoneWidth } from '../zones';
 import { roughly } from './Game';
 import { NameForm } from './Home';
 import { COMPASS_ONLY, Modes, mustReach } from './objectives';
@@ -28,13 +29,7 @@ const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 },
 
 /** How wide the last circle will be: the same sum as the game does, before anything is random. */
 const finalWide = (z: Zone, pct: number) => metres(2 * finalRadius(z, pct));
-const wide = (z: Zone) => metres(z.type === 'circle' ? z.radius * 2 : 2 * Math.sqrt(zoneArea(z) / Math.PI));
-
-/** The last game started from this phone. It never leaves the phone until the host picks it again. */
-function lastSetup(): { zone: Zone; settings: Settings } | null {
-  const last = store.get<{ zone: Zone; settings: Settings } | null>('setup', null);
-  return last && typeof checkZone(last.zone) !== 'string' && last.settings?.duration ? last : null;
-}
+const wide = (z: Zone) => metres(zoneWidth(z));
 
 export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
@@ -47,7 +42,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   useBack(() => setLeaving(true));
   const [start, setStart] = useState<LatLng | null>(null);
   const host = players.find((p) => p.id === game.hostId);
-  const [last] = useState(lastSetup);
+  // Looked up again after drawing, where its zone can be renamed or removed.
+  const last = useMemo(lastGame, [editing]);
 
   // Open the map somewhere useful before there is a zone or a GPS fix.
   useEffect(() => {
@@ -156,7 +152,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
                 <Icon name="undo" />
                 <span>
                   <b>Same as last time</b>
-                  <small>{wide(last.zone)} wide, {minutes(last.settings.duration)}{last.settings.hunters ? `, ${last.settings.hunters} hunter${last.settings.hunters === 1 ? '' : 's'}` : ''}</small>
+                  <small>{last.name ?? `${wide(last.zone)} wide`}, {minutes(last.settings.duration)}{last.settings.hunters ? `, ${last.settings.hunters} hunter${last.settings.hunters === 1 ? '' : 's'}` : ''}</small>
                 </span>
                 <Icon name="chevron" turn={-90} />
               </button>
@@ -180,7 +176,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
               : 'Everyone is ready.')}</p>
             {game.zone || game.practice ? (
               <button type="button" className="slab go" disabled={!!blocker} onClick={() => {
-                if (!game.practice) store.set('setup', { zone: game.zone, settings: game.settings });
+                if (!game.practice && game.zone) rememberGame(game.zone, game.settings);
                 net.send({ t: 'start' });
               }}>
                 Start the game <Icon name="arrow" size={22} turn={90} />
