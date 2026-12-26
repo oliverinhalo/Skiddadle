@@ -20,8 +20,6 @@ const PINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1
 const HEAD_STARTS = [0, 15, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900];
 const GRACES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 const SIZES = [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80];
-/** "Ada, Ben and Cat", for reading as part of a sentence. */
-const listed = (names: string[]) => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
 const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 /** How wide the last circle will be: the same sum as the game does, before anything is random. */
@@ -119,18 +117,15 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
         <header className={game.practice ? '' : 'lobby-head'}>
           {game.practice ? <h1 className="practice-title">Practice game</h1> : <>
             <h1 className="unseen">Game {game.code}</h1>
-            <button type="button" className="big-code" aria-label={`Game code ${[...game.code].join(' ')}. Copy link.`}
-              onClick={async () => {
-                await navigator.clipboard?.writeText(joinLink(game.code)).then(() => toast('Link copied'), () => {});
-              }}>
+            <button type="button" className="big-code" aria-label={`Game code ${[...game.code].join(' ')}. Show the QR code.`} onClick={() => setQr(true)}>
               {[...game.code].map((c, i) => <span key={i} style={{ '--i': i } as React.CSSProperties}>{c}</span>)}
+              <Icon name="qr" />
             </button>
             <button type="button" className="button" onClick={async () => {
               const how = await shareGame(game.code);
               if (how === 'copied') toast('Link copied. Paste it in your group chat.');
               if (how === 'failed') toast(`Tell everyone the code: ${game.code}`);
             }}><Icon name="share" /> Invite</button>
-            <button type="button" className="button" aria-label="QR code" onClick={() => setQr(true)}><Icon name="qr" /></button>
           </>}
         </header>
 
@@ -143,7 +138,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
                 <Icon name="pin" />
                 <span>
                   <b>Zone set, {wide(game.zone)} wide</b>
-                  <small>{game.settings.shrinks ? `Shrinks to ${finalWide(game.zone, game.settings.finalPct)}. ` : ''}Tap to change it</small>
+                  <small>{game.settings.shrinks ? `Shrinks to ${finalWide(game.zone, game.settings.finalPct)}` : 'Tap to change it'}</small>
                 </span>
                 <Icon name="chevron" turn={-90} />
               </button>
@@ -164,7 +159,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
           </section>
         ) : (
           <p className="waiting-line">
-            {game.zone ? `The zone is ${wide(game.zone)} wide. ` : ''}Waiting for {host?.name ?? 'the host'} to start.
+            Waiting for {host?.name ?? 'the host'} to start.
           </p>
         )}
 
@@ -174,7 +169,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
         {you.host && (
           <footer className="start-bar">
             <p>{!game.zone ? 'First, mark where everyone can play.' : blocker ?? (!game.practice && waiting.length
-              ? `${listed([...waiting.map((p) => (p.id === you.id ? 'You' : p.name)).slice(0, 3), ...(waiting.length > 3 ? [`${waiting.length - 3} more`] : [])])} still ${waiting.length === 1 && waiting[0].id !== you.id ? 'needs' : 'need'} to turn on location.`
+              ? waiting.length > 1 ? `${waiting.length} players need to turn on location.`
+                : waiting[0].id === you.id ? 'You need to turn on location.' : `${waiting[0].name} needs to turn on location.`
               : 'Everyone is ready.')}</p>
             {game.zone || game.practice ? (
               <button type="button" className="slab go" disabled={!!blocker} onClick={() => {
@@ -249,17 +245,20 @@ function Players({ state }: { state: StateMsg }) {
   const bots = players.filter((p) => p.bot).length;
   const [removing, setRemoving] = useState<PublicPlayer | null>(null);
   const [naming, setNaming] = useState(false);
+  const [tidying, setTidying] = useState(false);
   return (
     <section>
       <h2>Players <span className="count">{players.length}</span></h2>
-      {you.host && <p className="hint">{game.rounds ? 'Random picks whoever has hunted least.' : 'Tap a side to choose it, or leave it random.'}</p>}
+      {you.host && game.rounds > 0 && <p className="hint">Random picks whoever has hunted least.</p>}
       <ul className="players">
         {players.map((p) => {
-          const about = <small>
-            {p.id === game.hostId ? 'Host · ' : ''}
-            {p.bot ? 'Bot' : !p.online ? 'Offline' : game.practice ? 'Ready' : p.gps === 'ok' ? 'Location on' : p.gps === 'denied' ? 'Location blocked' : 'Location off'}
-            {game.rounds > 0 && !game.practice && ` · ${p.points} point${p.points === 1 ? '' : 's'}`}
-          </small>;
+          // Only what is out of the ordinary, so that a problem stands out.
+          const notes = [
+            p.id === game.hostId && !game.practice && 'Host',
+            p.bot ? 'Bot' : !p.online ? 'Offline' : !game.practice && p.gps !== 'ok' && (p.gps === 'denied' ? 'Location blocked' : 'Location off'),
+            game.rounds > 0 && !game.practice && `${p.points} point${p.points === 1 ? '' : 's'}`,
+          ].filter(Boolean);
+          const about = notes.length > 0 && <small>{notes.join(' · ')}</small>;
           return (
           <li key={p.id} className={p.online ? '' : 'away'}>
             <i className={`mark ${p.pin}`} />
@@ -268,19 +267,21 @@ function Players({ state }: { state: StateMsg }) {
                 ? <button type="button" className="edit" aria-label={`${p.name}, you. Change your name.`} onClick={() => setNaming(true)}><b>{p.name} (you)</b>{about}</button>
                 : <><b>{p.name}</b>{about}</>}
             </span>
-            {you.host ? (
+            {tidying && !p.bot && p.id !== you.id ? (
+              <IconButton icon="close" label={`Remove ${p.name}`} className="small" onClick={() => setRemoving(p)} />
+            ) : you.host ? (
               <button type="button" className={`pin pin-${p.pin}`} aria-label={`${p.name} plays as ${PIN_NAMES[p.pin]}. Change.`}
                 onClick={() => net.send({ t: 'pin', id: p.id, pin: NEXT_PIN[p.pin] })}>
                 {PIN_NAMES[p.pin]}
               </button>
             ) : p.pin !== 'auto' && <span className={`pin pin-${p.pin}`}>{PIN_NAMES[p.pin]}</span>}
-            {you.host && !p.bot && p.id !== you.id && (
-              <IconButton icon="close" label={`Remove ${p.name}`} className="small" onClick={() => setRemoving(p)} />
-            )}
           </li>
           );
         })}
       </ul>
+      {you.host && players.some((p) => !p.bot && p.id !== you.id) && (
+        <button type="button" className="text-button more" aria-pressed={tidying} onClick={() => setTidying(!tidying)}>{tidying ? 'Done' : 'Remove someone'}</button>
+      )}
       {you.host && game.practice && (
         <Stepper label="Bots" value={bots} shown={String(bots)} steps={upTo(1, 8)} onChange={(n) => net.send({ t: 'bots', n })} />
       )}
@@ -304,6 +305,8 @@ function Players({ state }: { state: StateMsg }) {
 function Rules({ settings: s, zone, playerCount }: { settings: Settings; zone: Zone | null; playerCount: number }) {
   const set = (patch: Partial<Settings>) => net.send({ t: 'settings', patch });
   const [more, setMore] = useState(false);
+  const hunt = huntersFor(s, playerCount);
+  const hunters = `${hunt} hunter${hunt === 1 ? '' : 's'}`;
   const active = PRESETS.find((p) => Object.entries(p.settings).every(([k, v]) => s[k as keyof Settings] === v));
   return (
     <section>
@@ -311,21 +314,19 @@ function Rules({ settings: s, zone, playerCount }: { settings: Settings; zone: Z
       <div className="presets">
         {PRESETS.map((p) => (
           <button key={p.id} type="button" aria-pressed={p === active} onClick={() => set(p.settings)}>
-            <b>{p.name}</b><em>{p.settings.duration}</em><small>minutes, ping every {seconds(p.settings.pingEvery!)}</small>
+            <b>{p.name}</b><em>{p.settings.duration}</em><small>minutes</small>
           </button>
         ))}
       </div>
-      <div className="rows">
-        <Stepper label="Game length" value={s.duration} shown={minutes(s.duration)} steps={DURATIONS} onChange={(duration) => set({ duration })} />
-        <Stepper label="Hunters" value={s.hunters} shown={s.hunters ? String(s.hunters) : `Auto, ${huntersFor(s, playerCount)}`} steps={upTo(0, Math.max(1, Math.min(RANGES.hunters[1], playerCount - 1), s.hunters))} onChange={(hunters) => set({ hunters })} />
-        <Stepper label="Ping runners every" value={s.pingEvery} shown={seconds(s.pingEvery)} steps={PINGS} onChange={(pingEvery) => set({ pingEvery })} />
-      </div>
+      <p className="aside now">{hunters}, ping every {seconds(s.pingEvery)}{active ? '' : `, ${minutes(s.duration)}`}.</p>
       <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
         {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
       </button>
       {more && (
         <div className="rows">
-          <h3>Start</h3>
+          <Stepper label="Game length" value={s.duration} shown={minutes(s.duration)} steps={DURATIONS} onChange={(duration) => set({ duration })} />
+          <Stepper label="Hunters" value={s.hunters} shown={s.hunters ? String(s.hunters) : `Auto, ${huntersFor(s, playerCount)}`} steps={upTo(0, Math.max(1, Math.min(RANGES.hunters[1], playerCount - 1), s.hunters))} onChange={(hunters) => set({ hunters })} />
+          <Stepper label="Ping runners every" value={s.pingEvery} shown={seconds(s.pingEvery)} steps={PINGS} onChange={(pingEvery) => set({ pingEvery })} />
           <Stepper label="Head start for runners" value={s.headStart} shown={s.headStart ? seconds(s.headStart) : 'None'} steps={HEAD_STARTS} onChange={(headStart) => set({ headStart })} />
           <h3>Zone</h3>
           <Stepper label="Times it shrinks" value={s.shrinks} shown={s.shrinks ? String(s.shrinks) : 'Never'} steps={upTo(0, 8)} onChange={(shrinks) => set({ shrinks })} />
@@ -363,7 +364,7 @@ function RulesSummary({ s, zone, playerCount }: { s: Settings; zone: Zone | null
         <div><dt>Head start</dt><dd>{s.headStart ? seconds(s.headStart) : 'None'}</dd></div>
       </dl>
       <ul className="facts">
-        <li>{s.shrinks ? `The zone shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.` : 'The zone stays the same size.'}</li>
+        <li>{zone && `The zone is ${wide(zone)} wide. `}{s.shrinks ? `It shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.` : 'It stays the same size.'}</li>
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
         <li>{s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.'}</li>
         <li>{s.infection ? 'Caught runners become hunters.' : 'Caught runners sit out.'}</li>
