@@ -199,7 +199,9 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     if (isIOS && cue) notify(runner ? 'A hunter is close to you' : `You are close to ${foes[0].p.name}`);
   }, [state, me, now]);
   useEffect(() => {
-    if (you.armed) play('power');
+    if (!you.armed) return;
+    play('power');
+    toast(you.armed === 'ghost' ? 'Ghost ready. The next ping will miss you.' : 'Decoy ready. The next ping will show your decoy.');
   }, [you.armed]);
   // A nudge before the edge, while there is still time to turn round.
   const toEdge = runner && !hiding && !pause && me && zone ? edgeDistance(zone, me, now) : Infinity;
@@ -239,6 +241,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const home = me && you.outsideSince !== null ? circleAt(zone, now).c : null;
   const left = players.filter((p) => p.role === 'runner').length;
   const deadline = hiding ? game.hideUntil : game.endsAt;
+  const next = zone.stages > 0 && zone.start > now ? Math.min(zone.start, game.nextPing) : game.nextPing;
   const nameOf = (id: string) => byId.get(id)?.name ?? 'Someone';
   // Said once, without the numbers beside it that change every second.
   const urgent = pause
@@ -277,13 +280,10 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
               <h1 className={`side-chip side-${you.role}`}>{you.role === 'hunter' ? 'Hunter' : runner ? 'Runner' : 'Watching'}</h1>
               <small>{pause ? 'Paused' : hiding ? 'Head start' : `${left} runner${left === 1 ? '' : 's'} left`}</small>
             </div>
-            <div>
-              <Fact label="Ping" soon={game.nextPing - now < 10_000}><Digits label="Next ping in">{clock(game.nextPing - now)}</Digits></Fact>
-              {zone.stages > 0 && (
-                now < zone.start ? <Fact label="Zone" soon={zone.start - now < 10_000}><Digits label="Closes in">{clock(zone.start - now)}</Digits></Fact>
-                  : now < zone.end ? <Fact label="Zone" soon>closing</Fact>
-                  : <Fact label="Zone">final</Fact>
-              )}
+            {/* Only whichever comes first. The map shows the zone closing. */}
+            <div className={`next ${next - now < 10_000 ? 'soon' : ''}`}>
+              <small>{next === game.nextPing ? 'Ping in' : 'Shrinks in'}</small>
+              <b><Digits label={next === game.nextPing ? 'Next ping in' : 'The zone shrinks in'}>{clock(next - now)}</Digits></b>
             </div>
             <IconButton icon="menu" label="Menu" onClick={() => setOpen('menu')} />
           </div>
@@ -388,10 +388,6 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   );
 }
 
-function Fact({ label, soon, children }: { label: string; soon?: boolean; children: React.ReactNode }) {
-  return <div className={`cell ${soon ? 'soon' : ''}`}><small>{label}</small><b>{children}</b></div>;
-}
-
 /** Wider as it gets nearer, so closeness can be felt without reading the number. */
 const looming = (m: number) => ({ fontStretch: `${Math.round(66 + 44 * Math.max(0, 1 - m / 250))}%` });
 
@@ -448,13 +444,10 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDec
           <b className={edge === null ? 'unknown' : ''}>{edge === null ? 'Unknown' : metres(Math.abs(edge))}</b>
         </div>
       </div>
-      {you.armed && (
-        <p className="armed">{you.armed === 'ghost' ? 'Ghost ready. The next ping will miss you.' : 'Decoy ready. The next ping will show your decoy.'}</p>
-      )}
       <div className="actions">
         {(game.settings.powerups > 0 || you.powerups.ghost + you.powerups.decoy > 0) && <>
-          <Power icon="ghost" name="Ghost" left={you.powerups.ghost} disabled={!!you.armed} onClick={() => net.send({ t: 'ghost' })} />
-          <Power icon="decoy" name="Decoy" left={you.powerups.decoy} disabled={!!you.armed} onClick={onDecoy} />
+          <Power icon="ghost" name="Ghost" left={you.powerups.ghost} ready={you.armed === 'ghost'} disabled={!!you.armed} onClick={() => net.send({ t: 'ghost' })} />
+          <Power icon="decoy" name="Decoy" left={you.powerups.decoy} ready={you.armed === 'decoy'} disabled={!!you.armed} onClick={onDecoy} />
         </>}
         <button type="button" className="button primary" disabled={hiding} onClick={onCaught}><Icon name="hand" /> Caught?</button>
       </div>
@@ -467,23 +460,26 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
   onPick: (at: LatLng) => void; onCatch: () => void;
 }) {
   const { you, game } = state;
+  // Most were seen by the same ping, so its age is said once, and again only beside anyone it missed.
+  const last = Math.max(0, ...targets.filter((t) => !t.live).map((t) => t.when));
   return (
     <>
       {hiding ? <p className="empty"><b>Stay put.</b> The runners are getting away. You can go when the clock reaches zero.</p>
         : !targets.length ? <p className="empty"><b>Nobody on the map yet.</b> Head for the middle and wait for the first ping.</p>
-        : (
+        : <>
+          {last > 0 && <p className="caption">Last ping, {clock(now - last)} ago</p>}
           <ul className="targets">
             {targets.map((t) => (
               <li key={t.p.id}>
                 <button type="button" className={t.live ? 'exposed' : ''} onClick={() => onPick(t.at)}>
                   <b>{t.p.name}</b>
                   <span style={me ? looming(distance(me, t.at)) : undefined}>{me && <Icon name="arrow" size={18} turn={bearing(me, t.at) - bearingOf} />}{me ? metres(distance(me, t.at)) : 'On map'}</span>
-                  <small>{t.live ? 'Live now' : t.p.lost ? 'Signal lost' : `${clock(now - t.when)} ago`}</small>
+                  {(t.live || t.p.lost || t.when < last - 5000) && <small>{t.live ? 'Live now' : t.p.lost ? 'Signal lost' : `${clock(now - t.when)} ago`}</small>}
                 </button>
               </li>
             ))}
           </ul>
-        )}
+        </>}
       <div className="actions">
         {you.powerups.scan > 0 && (
           <Power icon="scan" name="Scan" left={you.powerups.scan} disabled={hiding} onClick={() => net.send({ t: 'scan' })} />
@@ -497,13 +493,13 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
   );
 }
 
-function Power({ icon, name, left, disabled, onClick }: {
-  icon: 'ghost' | 'decoy' | 'scan'; name: string; left: number; disabled: boolean; onClick: () => void;
+function Power({ icon, name, left, ready, disabled, onClick }: {
+  icon: 'ghost' | 'decoy' | 'scan'; name: string; left: number; ready?: boolean; disabled: boolean; onClick: () => void;
 }) {
   return (
-    <button type="button" className="power" disabled={disabled || left < 1} onClick={onClick}
-      aria-label={`${name}, ${left} left`}>
-      <Icon name={icon} /><span>{name}</span><i>{left}</i>
+    <button type="button" className={`power ${ready ? 'ready' : ''}`} disabled={disabled || left < 1} onClick={onClick}
+      aria-label={ready ? `${name} ready` : `${name}, ${left} left`}>
+      <Icon name={icon} /><span>{ready ? 'Ready' : name}</span>{!ready && <i>{left}</i>}
     </button>
   );
 }
@@ -661,6 +657,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
   const [voice, setVoiceState] = useState(voiceOn);
   const [sure, setSure] = useState<'end' | 'leave' | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const [listed, setListed] = useState(false);
   const order: Record<Role, number> = { runner: 0, hunter: 1, out: 2 };
   return (
     <Sheet title="Menu" onClose={onClose}>
@@ -672,19 +669,6 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
         }}>Hold if you need help</HoldButton>
         <p className="aside">This stops the game and shows everyone playing where you are.</p>
       </>}
-      <div className="menu-tools">
-        {you.host && !game.pause && (
-          <button type="button" className="button" onClick={() => { net.send({ t: 'pause' }); onClose(); }}>Pause</button>
-        )}
-        {you.host && (
-          <button type="button" className={`button ${sure === 'end' ? 'danger' : ''}`} onClick={() => (sure === 'end' ? net.send({ t: 'end' }) : setSure('end'))}>
-            {sure === 'end' ? 'End it for everyone' : 'End game'}
-          </button>
-        )}
-        <button type="button" className={`button ${sure === 'leave' ? 'danger' : ''}`} onClick={() => (sure === 'leave' ? net.leave() : setSure('leave'))}>
-          {sure === 'leave' ? 'Yes, leave' : 'Leave game'}
-        </button>
-      </div>
       <div className="menu-tools stacked">
         <button type="button" className="button" onClick={() => { setSound(!sound); setSoundState(!sound); }}>
           <Icon name={sound ? 'sound' : 'mute'} /> {sound ? 'Sound on' : 'Sound off'}
@@ -707,8 +691,11 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
           <Icon name={theme === 'night' ? 'moon' : 'sun'} /> {theme === 'night' ? 'Night' : 'Day'}
         </button>
       </div>
-      <section>
-        <h2>Players <span className="count">{players.length}</span></h2>
+      {/* Up to 50 people, so they wait until someone wants them. */}
+      <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>
+        Players <span className="count">{players.length}</span> <Icon name="chevron" turn={listed ? 180 : 0} />
+      </button>
+      {listed && <section>
         {!game.practice && <p className="aside">To join, use the code <b className="code">{game.code}</b></p>}
         {you.host && <p className="hint">Tap a player to change their side or remove them.</p>}
         <ul className="players in-game">
@@ -733,7 +720,20 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
             );
           })}
         </ul>
-      </section>
+      </section>}
+      <div className="menu-tools">
+        {you.host && !game.pause && (
+          <button type="button" className="button" onClick={() => { net.send({ t: 'pause' }); onClose(); }}>Pause</button>
+        )}
+        {you.host && (
+          <button type="button" className={`button ${sure === 'end' ? 'danger' : ''}`} onClick={() => (sure === 'end' ? net.send({ t: 'end' }) : setSure('end'))}>
+            {sure === 'end' ? 'End it for everyone' : 'End game'}
+          </button>
+        )}
+        <button type="button" className={`button ${sure === 'leave' ? 'danger' : ''}`} onClick={() => (sure === 'leave' ? net.leave() : setSure('leave'))}>
+          {sure === 'leave' ? 'Yes, leave' : 'Leave game'}
+        </button>
+      </div>
     </Sheet>
   );
 }
