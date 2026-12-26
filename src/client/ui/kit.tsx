@@ -29,8 +29,18 @@ export function toast(text: string, tone: Toast['tone'] = 'plain') {
   setTimeout(() => setToasts(toasts.filter((t) => t.id !== id)), 4200);
 }
 
-/** Takes a message away early, for when it is being shown somewhere better. */
-export const untoast = (text: string) => setToasts(toasts.filter((t) => t.text !== text));
+let inPlace: ((problem: string) => void) | null = null;
+/** For a screen that shows problems beside what caused them, so that they are not told as news as well. */
+export function useProblems(show: (problem: string) => void) {
+  const latest = useRef(show);
+  latest.current = show;
+  useEffect(() => {
+    const here = (problem: string) => latest.current(problem);
+    inPlace = here;
+    return () => void (inPlace === here && (inPlace = null));
+  }, []);
+}
+export const tellProblem = (problem: string) => (inPlace ? inPlace(problem) : toast(problem, 'warn'));
 
 export function Toasts() {
   const list = useSyncExternalStore((fn) => {
@@ -220,7 +230,7 @@ export function useClearance(map: MapEngine, panel: RefObject<HTMLElement | null
     const measure = () => {
       const r = el.getBoundingClientRect();
       map.setPadding(
-        wide.matches ? { left: r.right, top: 16 } : { bottom: Math.max(0, window.innerHeight - r.top), top: inset + top },
+        wide.matches ? { left: r.right, top: 16 } : { bottom: Math.max(0, document.documentElement.clientHeight - r.top), top: inset + top },
       );
       if (first) latest.current();
       first = false;

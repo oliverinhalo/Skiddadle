@@ -186,10 +186,14 @@ function announce(e: GameEvent, s: StateMsg) {
       return toast('Back in the zone');
     case 'exposed':
       play('alert');
-      return say(
-        mine(e.id) ? 'Hunters can see you live until you get back in' : `${name(e.id)} is outside the zone. You can see them live.`,
-        'warn',
-      );
+      if (mine(e.id)) {
+        const text = 'Hunters can see you live until you get back in';
+        // The alarm at the top says the same, unless there is something open on top of it.
+        if (document.querySelector('dialog[open]')) return say(text, 'warn');
+        notify(text);
+        return speak(text);
+      }
+      return say(`${name(e.id)} is outside the zone. You can see them live.`, 'warn');
     case 'caught': {
       play(mine(e.by) ? 'gotcha' : 'caught');
       const who = mine(e.id) ? 'You were' : `${name(e.id)} was`;

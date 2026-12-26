@@ -31,6 +31,8 @@ export interface Pip extends LatLng {
   /** 1 is fresh, 0 is as old as it gets. */
   fresh?: number;
   exposed?: boolean;
+  /** What the flashing of someone exposed means, for those who cannot see it. */
+  why?: string;
   /** Changes whenever the pip should pulse again. */
   pulse?: number;
   /** For an objective: its number, and how much of it has been done, from 0 to 1. */
@@ -70,6 +72,14 @@ const ring = (points: LatLng[]) => {
   const r = points.map((p) => [p.lng, p.lat]);
   return r.length ? [...r, r[0]] : r;
 };
+/** What a screen reader says for something on the map: what its shape and its name show, and no more. */
+const spoken = ({ id, kind, side, label = 'Someone', note, why, number }: Pip) =>
+  kind === 'me' ? 'You'
+    : kind === 'control' ? `Objective ${number}`
+    : kind === 'drop' || kind === 'mark' ? label
+    // Not how long ago. That changes every second, and the list below the map says it.
+    : kind === 'ping' ? (id === 'last' ? 'Your last ping' : `${label}, last ping`)
+    : [label, side, why, note].filter(Boolean).join(', ');
 const polygon = (rings: number[][][]): GeoJSON.Feature => ({
   type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: rings },
 });
@@ -454,6 +464,7 @@ export class MapEngine {
       if (!s) {
         const el = document.createElement('div');
         el.className = `pip pip-${pip.kind} side-${pip.side}`;
+        el.setAttribute('role', 'img');
         el.innerHTML = '<i class="acc"></i><i class="cone"></i><i class="wave"></i><b></b><span></span>';
         const marker = new Marker({ element: el }).setLngLat([pip.lng, pip.lat]).addTo(this.map);
         s = { marker, el, pip, from: pip, at: pip, since: 0, far: 0 };
@@ -485,6 +496,8 @@ export class MapEngine {
     if (dot.textContent !== initial) dot.textContent = initial;
     const text = [pip.label, pip.note].filter(Boolean).join(' · ');
     if (tag.textContent !== text) tag.textContent = text;
+    const name = spoken(pip);
+    if (el.getAttribute('aria-label') !== name) el.setAttribute('aria-label', name);
     el.classList.toggle('exposed', !!pip.exposed);
     el.style.setProperty('--fresh', String(pip.fresh ?? 1));
     if (pip.kind === 'control') el.style.setProperty('--held', String(pip.held ?? 0));
@@ -534,10 +547,12 @@ export class MapEngine {
   setCorners(points: LatLng[], onMove: (index: number, p: LatLng) => void, kind: 'corner' | 'centre' = 'corner') {
     if (this.corners.length !== points.length || this.corners.some((m) => m.getElement().dataset.kind !== kind)) {
       this.corners.forEach((m) => m.remove());
-      this.corners = points.map((p) => {
+      this.corners = points.map((p, i) => {
         const el = document.createElement('div');
         el.className = `handle handle-${kind}`;
         el.dataset.kind = kind;
+        el.setAttribute('role', 'img');
+        el.setAttribute('aria-label', kind === 'corner' ? `Corner ${i + 1} of the zone` : 'Middle of the zone');
         return new Marker({ element: el, draggable: true }).setLngLat([p.lng, p.lat]).addTo(this.map);
       });
       this.corners.forEach((m, i) => {

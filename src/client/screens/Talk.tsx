@@ -238,6 +238,20 @@ function TalkButton({ to, label, heard, className = '', children }: {
   const left = useClock(500);
   const seconds = Math.ceil((until - left) / 1000);
   const idle = label.replace('Hold to talk', 'Talk');
+  // Two lines at most. If who to does not fit, the colour of the button still says it.
+  const words = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = words.current!;
+    const fit = () => {
+      delete el.dataset.brief;
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      if (new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size > 2) el.dataset.brief = '';
+    };
+    const watch = new ResizeObserver(fit);
+    watch.observe(el.parentElement!);
+    return () => watch.disconnect();
+  }, [on, tap, label]);
   return (
     <button type="button" className={`talk hold ${className} ${on ? 'on' : ''} ${on && mine === 'lost' ? 'lost' : ''}`} aria-pressed={on}
       aria-label={on ? heard : tap ? idle : label}
@@ -280,7 +294,7 @@ function TalkButton({ to, label, heard, className = '', children }: {
       onContextMenu={(e) => e.preventDefault()}>
       <i className="talk-mic"><Icon name={to === 'all' ? 'everyone' : 'mic'} /></i>
       <span>
-        <b>{!on ? (tap ? idle : <><span>Hold to </span>{label.slice(8)}</>) : mine === 'opening' ? 'Opening the microphone' : mine === 'lost' ? 'No signal. Nobody can hear you.' : heard}</b>
+        <b ref={words}>{!on ? <>{!tap && <span className="how">Hold to </span>}talk<span className="to">{label.slice('Hold to talk'.length)}</span></> : mine === 'opening' ? 'Opening the microphone' : mine === 'lost' ? 'No signal. Nobody can hear you.' : heard}</b>
         {on ? mine === 'on' && (
           <small>{seconds <= 10 ? `${Math.max(0, seconds)} seconds left` : stays || tap ? 'Press to stop' : <Meter of={null} bars={24} />}</small>
         ) : children}
@@ -390,7 +404,8 @@ function useKeyboardRoom() {
     const view = window.visualViewport;
     if (!view) return;
     const root = document.documentElement.style;
-    const fit = () => root.setProperty('--keys', `${Math.max(0, Math.round(window.innerHeight - view.height - view.offsetTop))}px`);
+    // Zooming in on the page makes the view smaller too, and is not a keyboard.
+    const fit = () => root.setProperty('--keys', `${Math.max(0, Math.round(document.documentElement.clientHeight - view.height * view.scale - (view.scale > 1.01 ? 0 : view.offsetTop)))}px`);
     for (const type of ['resize', 'scroll']) view.addEventListener(type, fit);
     fit();
     return () => {
