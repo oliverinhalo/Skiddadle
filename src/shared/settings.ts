@@ -85,6 +85,9 @@ export const PRESETS: { id: string; name: string; settings: Partial<Settings> }[
 export const huntersFor = (s: Settings, players: number) =>
   Math.max(1, Math.min(s.hunters || Math.round(players / 5), players - 1));
 
+/** At most one a minute, so that a short game with a lot of them can still be won. */
+export const objectivesFor = (s: Settings) => Math.min(s.objectives, s.duration);
+
 /** Applies untrusted changes, dropping unknown keys and clamping the rest. */
 export function mergeSettings(current: Settings, patch: unknown): Settings {
   const next: Settings = { ...current };
