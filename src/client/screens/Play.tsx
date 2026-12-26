@@ -7,7 +7,7 @@ import { useBack } from '../back';
 import { Facing, leadCall, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
 import { compass, useCompass } from '../compass';
 import { type Sound, buzzOn, canBuzz, notify, play, setBuzz, setSound, soundOn } from '../fx';
-import { useMini } from '../live';
+import { canFloat, floatOn, setFloat, useMini } from '../live';
 import { locator, useMe } from '../location';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { Nearness } from '../near';
@@ -771,6 +771,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
   const [sound, setSoundState] = useState(soundOn);
   const [buzz, setBuzzState] = useState(buzzOn);
   const [voice, setVoiceState] = useState(voiceOn);
+  const [float, setFloatState] = useState(floatOn);
   const [sure, setSure] = useState<'end' | 'leave' | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
@@ -801,6 +802,15 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
             if (!voice) toast('It calls out who is near and which way. Use earphones if you are hiding.');
           }}>
             <Icon name="say" /> {voice ? 'Voice on' : 'Voice off'}
+          </button>
+        )}
+        {canFloat && (
+          <button type="button" className="button" onClick={() => {
+            setFloat(!float);
+            setFloatState(!float);
+            if (!float) toast('Leave the app during a game, and a small map stays on your screen.');
+          }}>
+            <Icon name="float" /> {float ? 'Float on' : 'Float off'}
           </button>
         )}
         <button type="button" className="button" onClick={toggleTheme}>
