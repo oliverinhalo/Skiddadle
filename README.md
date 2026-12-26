@@ -13,6 +13,7 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
 - **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
 - **Buzzes and sounds** let you play without looking: one buzz when somebody is near (150 m), two when they are close (70 m), three when they are right there (30 m), and others for pings, the zone edge and catches. iPhones cannot buzz from a web page.
+- **Voice** reads the hunt out loud, such as "Hunter, 70 metres, behind you". Turn it on in the menu, and use earphones if you are hiding. It works on iPhones too.
 - **Team calls** send a quick message to your own side. Hold a finger on the map to mark a spot for them.
 - **Pocket screen** turns the phone black with just the clock and the nearest player, so nothing is pressed by accident.
 - **Pause and help**: the host can pause everything. Anyone playing can hold **Hold if you need help** in the menu, which stops the game and shows everyone where they are.
@@ -68,7 +69,7 @@ If a test fails, nothing is published and the old version stays up. A game in pr
 
 The website works everywhere. The apps add one thing: they keep sharing your location with the screen off. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
 
-**Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out `ShellPlugin.java`'s updater and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there.
+**Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store. Google Play does not allow apps that update themselves, so take out the updater in `ShellPlugin.java` and the `REQUEST_INSTALL_PACKAGES` permission before ever putting it there.
 
 **iPhone.** Use Safari, then **Share > Add to Home Screen**. Each release also has `skiddadle-iphone-unsigned.ipa`. Apple only lets it install once it is signed with an Apple account, which tools such as Sideloadly or AltStore can do. To build and sign it yourself, on a Mac with Xcode:
 
