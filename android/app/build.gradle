@@ -7,14 +7,21 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// Set by the Ship workflow. Without them you still get a working debug build.
+def signingKey = System.getenv('ANDROID_KEYSTORE')
+def buildNumber = (System.getenv('BUILD_NUMBER') ?: '1').toInteger()
+// Join links on this address open the app, once the site vouches for its signing key.
+def linkHost = (System.getenv('SERVER_URL') ?: 'https://skiddadle.invalid').replaceFirst('https://', '')
+
 android {
     namespace = "app.skiddadle"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "app.skiddadle"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode buildNumber
+        versionName "1.0.${buildNumber}"
+        manifestPlaceholders = [linkHost: linkHost]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,9 +29,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    if (signingKey) {
+        signingConfigs {
+            release {
+                storeFile file(signingKey)
+                storeType 'PKCS12'
+                storePassword 'skiddadle'
+                keyAlias 'skiddadle'
+                keyPassword 'skiddadle'
+            }
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled true
+            if (signingKey) signingConfig signingConfigs.release
+            // Plugins are found by name at run time, and there is little here to shrink.
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.skiddadle",
+      "sha256_cert_fingerprints": ["A9:AE:CA:E7:91:B6:E9:4E:D1:B9:59:1F:CF:10:C2:70:7C:4F:2A:93:A4:8F:9E:35:DD:0D:0C:CF:2D:A1:E9:6E"]
+    }
+  }
+]

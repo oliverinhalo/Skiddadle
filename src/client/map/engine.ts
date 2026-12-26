@@ -17,7 +17,7 @@ setWorkerUrl(workerUrl);
 
 export interface Pip extends LatLng {
   id: string;
-  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'decoy' | 'walk';
+  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop';
   /** Colour of the player the pip belongs to. */
   side: 'hunter' | 'runner';
   label?: string;
@@ -253,7 +253,7 @@ export class MapEngine {
       const before = s.pip;
       if (before.lat !== pip.lat || before.lng !== pip.lng) {
         // Live players glide. A ping, or a leap no one could run, lands where it is.
-        const jump = pip.kind === 'ping' || distance(s.at, pip) > 150;
+        const jump = pip.kind === 'ping' || pip.kind === 'drop' || distance(s.at, pip) > 150;
         s.from = jump ? pip : s.at;
         s.since = t;
       }
@@ -265,7 +265,7 @@ export class MapEngine {
   private paintPip({ el, pip }: Shown, before: Pip | null) {
     const dot = el.children[3] as HTMLElement;
     const tag = el.children[4] as HTMLElement;
-    const initial = pip.kind === 'me' ? '' : [...(pip.label ?? '')][0]?.toUpperCase() ?? '';
+    const initial = pip.kind === 'me' || pip.kind === 'drop' ? '' : [...(pip.label ?? '')][0]?.toUpperCase() ?? '';
     if (dot.textContent !== initial) dot.textContent = initial;
     const text = [pip.label, pip.note].filter(Boolean).join(' · ');
     if (tag.textContent !== text) tag.textContent = text;

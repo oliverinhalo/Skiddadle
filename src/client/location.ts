@@ -35,6 +35,7 @@ class Locator {
   private stopWatch: (() => void) | null = null;
   private sharing = false;
   private sentAt = 0;
+  private later = 0;
   private walkTo: LatLng | null = null;
   private walker = 0;
 
@@ -143,7 +144,13 @@ class Locator {
     const { me } = this.snap;
     if (!this.sharing || !me) return;
     const now = Date.now();
-    if (!force && now - this.sentAt < SEND_EVERY) return;
+    clearTimeout(this.later);
+    const wait = this.sentAt + SEND_EVERY - now;
+    if (!force && wait > 0) {
+      // Too soon, but it must still go: if you stop here, no newer fix may follow.
+      this.later = window.setTimeout(() => this.push(), wait);
+      return;
+    }
     this.sentAt = now;
     const loc = { lat: me.lat, lng: me.lng, acc: me.acc };
     const sent = net.send({ t: 'loc', ...loc });

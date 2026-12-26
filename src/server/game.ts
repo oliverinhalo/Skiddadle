@@ -3,6 +3,8 @@ import {
   BOT_TAG_RANGE,
   type CatchHow,
   type ClientMsg,
+  DROP_RANGE,
+  type Drop,
   type GameEvent,
   type Gps,
   type LivePositions,
@@ -13,6 +15,8 @@ import {
   type Ping,
   type PublicPlayer,
   type Role,
+  SAYINGS,
+  type Saying,
   type Side,
   type StateMsg,
 } from '../shared/protocol';
@@ -36,6 +40,7 @@ const KEEP_RESULTS = 6 * 3600_000;
 const KEEP_IDLE = 24 * 3600_000;
 const TAG_TRIES = 5;
 const TAG_LOCK = 30_000;
+const SAY_EVERY = 1500;
 
 interface Fix extends LatLng {
   acc: number;
@@ -71,6 +76,7 @@ export interface Player {
   exposed: boolean;
   misses: number;
   lockedUntil: number;
+  saidAt: number;
   /** Bots only. */
   target: LatLng | null;
 }
@@ -92,6 +98,8 @@ export interface GameData {
   endsAt: number;
   endedAt: number;
   nextPing: number;
+  drop: Drop | null;
+  nextDrop: number;
   /** Last zone stage announced, and last one announced as closing. */
   stageSeen: number;
   closingSeen: number;
@@ -122,7 +130,15 @@ export class Game {
   constructor(
     public d: GameData,
     private random: () => number = Math.random,
-  ) {}
+  ) {
+    // A game saved by an older version carries on under the rules it started with.
+    if (d.nextDrop === undefined) {
+      d.drop = null;
+      d.nextDrop = 0;
+      d.settings = { ...DEFAULTS, ...(d.settings as Partial<Settings>), drops: !this.running };
+      for (const p of d.players) p.saidAt = 0;
+    }
+  }
 
   static create(code: string, hostKey: string, practice: boolean, now: number): GameData {
     return {
@@ -144,6 +160,8 @@ export class Game {
       endsAt: 0,
       endedAt: 0,
       nextPing: 0,
+      drop: null,
+      nextDrop: 0,
       stageSeen: 0,
       closingSeen: 0,
       winner: null,
@@ -215,6 +233,7 @@ export class Game {
       exposed: false,
       misses: 0,
       lockedUntil: 0,
+      saidAt: 0,
       target: null,
     };
   }
@@ -377,6 +396,14 @@ export class Game {
         this.tell({ kind: 'scan', id });
         this.ping(now);
         break;
+      case 'say': {
+        // Checked against the sender's own side, so a call can only be one of theirs.
+        if (!this.running || p.role === 'out' || !Object.hasOwn(SAYINGS[p.role], m.what)) return;
+        if (now - p.saidAt < SAY_EVERY) return;
+        p.saidAt = now;
+        const what: Saying = m.what;
+        return this.tell({ kind: 'said', id, what }, (q) => q.role === p.role && q.id !== id);
+      }
       default:
         return;
     }
@@ -425,6 +452,8 @@ export class Game {
       { stages: s.shrinks, finalPct: s.finalPct, wander: s.wander },
       this.random,
     );
+    d.drop = null;
+    d.nextDrop = d.hideUntil + this.dropEvery;
     d.stageSeen = 0;
     d.closingSeen = 0;
     d.winner = null;
@@ -454,6 +483,7 @@ export class Game {
     const { d } = this;
     d.phase = 'lobby';
     d.plan = null;
+    d.drop = null;
     d.winner = null;
     d.startedAt = d.hideUntil = d.endsAt = d.endedAt = d.nextPing = 0;
     d.players = d.players
@@ -498,8 +528,44 @@ export class Game {
       while (d.nextPing <= now) d.nextPing += every;
     }
     this.announceZone(now);
+    this.moveDrops(now);
     this.checkEdges(now);
     this.checkWin(now);
+  }
+
+  /** About five a game, whatever its length. */
+  private get dropEvery() {
+    return Math.min(600, Math.max(45, this.d.settings.duration * 10)) * 1000;
+  }
+
+  private moveDrops(now: number) {
+    const { d } = this;
+    if (!d.settings.drops) return;
+    if (d.drop && now >= d.drop.until) {
+      d.drop = null;
+      this.dirty = true;
+    }
+    if (now < d.nextDrop) return;
+    while (d.nextDrop <= now) d.nextDrop += this.dropEvery;
+    // Nothing worth racing for lands in the last moments.
+    if (d.endsAt - now < 30_000) return;
+    d.drop = { ...this.randomSpot(now), at: now, until: Math.min(d.nextDrop, d.endsAt) };
+    this.tell({ kind: 'dropped' });
+    this.dirty = true;
+  }
+
+  private tryLoot(p: Player) {
+    const { d } = this;
+    if (!d.drop || !p.fix || p.role === 'out' || d.phase !== 'active') return;
+    // Allow for poor GPS, but only a little: this is a race.
+    if (distance(p.fix, d.drop) > DROP_RANGE + Math.min(15, p.fix.acc / 2)) return;
+    const what = p.role === 'hunter' ? 'scan' : this.random() < 0.5 ? 'ghost' : 'decoy';
+    const side = p.role === 'hunter' ? 'hunters' : 'runners';
+    d.drop = null;
+    p.powerups[what]++;
+    this.tell({ kind: 'looted', side, id: p.id, what }, (q) => q.role === p.role);
+    this.tell({ kind: 'looted', side, id: null, what: null }, (q) => q.role !== p.role);
+    this.dirty = true;
   }
 
   private announceZone(now: number) {
@@ -695,6 +761,7 @@ export class Game {
 
   private record(p: Player, now: number) {
     const fix = p.fix!;
+    this.tryLoot(p);
     if (!p.anchor) p.anchor = { lat: fix.lat, lng: fix.lng };
     const moved = distance(p.anchor, fix);
     if (moved > Math.max(8, Math.min(40, fix.acc))) {
@@ -773,7 +840,8 @@ export class Game {
       }
 
       if (!b.target || distance(b.fix, b.target) < 4) b.target = null;
-      const target = b.target ?? (b.target = this.randomSpot(now));
+      const lure = this.d.drop && this.random() < 0.3 ? { lat: this.d.drop.lat, lng: this.d.drop.lng } : null;
+      const target = b.target ?? (b.target = lure ?? this.randomSpot(now));
       const step = Math.min(speed * dt, distance(b.fix, target));
       b.fix = { ...offset(b.fix, step, bearing(b.fix, target)), acc: 5, at: now };
       this.record(b, now);
@@ -829,6 +897,7 @@ export class Game {
         endsAt: d.endsAt,
         endedAt: d.endedAt,
         nextPing: d.nextPing,
+        drop: d.drop,
         winner: d.winner,
       },
       you: {

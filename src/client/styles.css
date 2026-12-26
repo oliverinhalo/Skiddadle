@@ -119,7 +119,7 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .home-panel form:not(.join) { display: flex; flex-direction: column; gap: 14px; }
 .wordmark { font-size: clamp(44px, 13.4vw, 60px); font-style: italic; font-weight: 880; font-stretch: 118%; letter-spacing: -0.045em; line-height: 0.92; margin-left: -2px; }
 .lede { color: var(--soft); font-size: 17px; text-wrap: balance; margin-bottom: 4px; }
-.home-panel .text-button { align-self: center; }
+.home-links { display: flex; justify-content: center; flex-wrap: wrap; column-gap: 22px; }
 .field { display: block; min-width: 0; }
 .field > span:first-child { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
 .field > input { width: 100%; height: 52px; padding: 0 16px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--well); font-weight: 600; outline-offset: 0; }
@@ -152,6 +152,7 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .game:is(.phase-hiding, .phase-active) .maplibregl-ctrl-top-left { top: calc(var(--top) + 138px); }
 .game:has(.alarm) .map-tools { top: calc(var(--top) + 226px); }
 .game:has(.alarm) .maplibregl-ctrl-top-left { top: calc(var(--top) + 214px); }
+.game:has(.place-search) .maplibregl-ctrl-top-left { top: calc(var(--top) + 122px); }
 .maplibregl-ctrl-attrib { font-family: inherit; font-size: 11px; }
 
 /* ---- lobby ---- */
@@ -206,7 +207,19 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
 
 /* ---- zone editor ---- */
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.editor-tip { position: absolute; z-index: 4; top: calc(var(--top) + 14px); left: 50%; transform: translateX(-50%); background: var(--primary); color: var(--on-primary); font-weight: 600; padding: 10px 18px; border-radius: 99px; box-shadow: var(--shadow); white-space: nowrap; pointer-events: none; }
+.editor-tip { position: absolute; z-index: 4; top: calc(var(--top) + 72px); left: 50%; transform: translateX(-50%); background: var(--primary); color: var(--on-primary); font-weight: 600; padding: 10px 18px; border-radius: 99px; box-shadow: var(--shadow); white-space: nowrap; pointer-events: none; }
+.place-search { position: absolute; z-index: 7; top: calc(var(--top) + 12px); left: 12px; right: 12px; }
+.place-field { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 6px 0 16px; background: var(--paper); border-radius: 16px; box-shadow: var(--shadow); }
+.place-field:focus-within { outline: 3px solid var(--sun); }
+.place-field input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; outline: 0; font-weight: 550; appearance: none; }
+.place-field input::placeholder { color: var(--soft); }
+.place-field button { height: 38px; padding: 0 14px; border-radius: 11px; background: var(--primary); color: var(--on-primary); font-weight: 650; }
+.place-results { margin-top: 8px; padding: 6px; background: var(--paper); border-radius: 16px; box-shadow: var(--shadow); max-height: 40dvh; overflow-y: auto; }
+.place-results p { padding: 10px 12px; font-weight: 550; }
+.place-results button { display: block; width: 100%; min-height: 48px; padding: 8px 12px; border-radius: 11px; text-align: left; }
+.place-results button:active { background: var(--well); }
+.place-results b { font-weight: 650; }
+.place-results small { display: block; }
 .editor-tools { display: flex; align-items: center; gap: 10px; }
 .editor-tools .icon-button { background: var(--well); }
 .slider, .shape-tools { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; font-weight: 600; }
@@ -260,6 +273,12 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .readout.danger-2 > div:first-child small { color: inherit; }
 [data-theme='night'] .readout.danger-2 > div:first-child { color: #10162f; }
 .armed { background: var(--runner-wash); padding: 10px 14px; border-radius: 12px; font-weight: 550; font-size: 15px; }
+.drop-line { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 14px; border-radius: 14px; background: var(--sun); color: #10162f; font-weight: 650; text-align: left; }
+.drop-line span { flex: 1; }
+.drop-line b { display: flex; align-items: center; gap: 4px; font-size: 18px; }
+.drop-line small { color: inherit; min-width: 34px; text-align: right; }
+.calls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.calls .button { min-height: 68px; padding: 8px 12px; white-space: normal; line-height: 1.2; }
 .actions { display: flex; gap: 10px; }
 .actions .button { flex: 1; min-height: 58px; font-size: 17px; }
 .power { position: relative; min-width: 74px; height: 58px; padding: 0 12px; display: grid; place-items: center; align-content: center; gap: 1px; border-radius: 14px; background: var(--well); font-size: 13px; font-weight: 650; }
@@ -355,6 +374,11 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
 .pip-ping span { transform: translate(-50%, 7px); opacity: calc(0.35 + var(--fresh) * 0.65); }
 .pip-ping .wave { animation: wave 1.5s ease-out 3; }
 @keyframes wave { from { transform: scale(0.6); opacity: 0.9; } to { transform: scale(4); opacity: 0; } }
+.pip.pip-drop { --c: #ffc400; }
+.pip-drop b { width: 28px; height: 28px; border-radius: 8px; border-color: #10162f; transform: translate(-50%, -50%) rotate(45deg); }
+.pip-drop b::after { content: ''; width: 8px; height: 8px; border-radius: 2px; background: #10162f; }
+.pip-drop span { transform: translate(-50%, 24px); }
+.pip-drop .wave { animation: wave 1.8s ease-out infinite; }
 .pip-me { z-index: 3; }
 .pip-me b { width: 24px; height: 24px; border-width: 4px; box-shadow: 0 0 0 2px var(--c), 0 3px 12px rgb(16 22 47 / 0.5); }
 .pip-me.moving .cone { display: block; width: 0; height: 0; border: 9px solid transparent; border-bottom: 13px solid var(--c); border-top: 0; margin: -6.5px 0 0 -9px; transform: rotate(var(--heading)) translateY(-24px); }
@@ -371,6 +395,8 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
   .lobby, .results { top: 18px; padding-bottom: 0; }
   .verdict { border-radius: 0; }
   .editor-tip { left: calc(50% + 214px); }
+  .game:has(.place-search) .maplibregl-ctrl-top-left.maplibregl-ctrl-top-left { top: auto; bottom: 8px; right: 8px; position: fixed; }
+  .place-search { left: 446px; right: auto; width: min(420px, calc(100vw - 464px)); }
   .hud { left: 18px; right: auto; width: 410px; padding: 18px 0 0; }
   .map-tools { top: 18px; right: 18px; }
   .toasts { left: 440px; top: 18px !important; }
@@ -383,6 +409,11 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border-radius
   .home { grid-template-rows: minmax(104px, 1fr) auto; }
   .lobby { top: 24dvh; }
   .results { top: 26dvh; }
+}
+@media (max-width: 359px) {
+  .actions { gap: 8px; }
+  .actions .button { min-width: 0; padding: 0 8px; font-size: 16px; }
+  .power { min-width: 62px; padding: 0 6px; }
 }
 @media (hover: hover) {
   .button:hover:not(:disabled) { filter: brightness(0.96); }

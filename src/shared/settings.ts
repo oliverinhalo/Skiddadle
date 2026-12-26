@@ -23,6 +23,8 @@ export interface Settings {
   penalty: 'reveal' | 'out';
   /** Uses of each power-up per player. 0 turns them off. */
   powerups: number;
+  /** Supply drops land during the game, and the first player there gets a power-up. */
+  drops: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -39,6 +41,7 @@ export const DEFAULTS: Settings = {
   grace: 20,
   penalty: 'reveal',
   powerups: 1,
+  drops: true,
 };
 
 export const RANGES = {

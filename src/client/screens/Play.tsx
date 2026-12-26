@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
-import type { Ping, PublicPlayer, Role, StateMsg } from '../../shared/protocol';
+import { type Ping, type PublicPlayer, type Role, SAYINGS, type Saying, type StateMsg } from '../../shared/protocol';
 import { circleAt, edgeDistance } from '../../shared/zone';
 import { play, setSound, soundOn } from '../fx';
 import { locator, useMe } from '../location';
@@ -8,7 +8,7 @@ import type { MapEngine, Pip, Trail } from '../map/engine';
 import { net } from '../net';
 import { clock, metres, useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { HoldButton, IconButton, Segmented, Sheet, useClearance } from '../ui/kit';
+import { HoldButton, IconButton, Segmented, Sheet, toast, useClearance } from '../ui/kit';
 import { toggleTheme, useTheme } from '../ui/theme';
 
 const PITCH = 48;
@@ -27,7 +27,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const now = useClock(500);
   const panel = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(false);
-  const [open, setOpen] = useState<'menu' | 'catch' | 'caught' | null>(null);
+  const [open, setOpen] = useState<'menu' | 'catch' | 'caught' | 'say' | null>(null);
   const [placing, setPlacing] = useState(false);
   const [walked, setWalked] = useState(false);
 
@@ -71,6 +71,9 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     }
     if (you.lastPing) {
       pips.push({ id: 'last', kind: 'ping', side: 'runner', label: 'Hunters saw you here', note: clock(now - you.lastPing.at), fresh: fade(you.lastPing.at) * 0.8, pulse: you.lastPing.at, lat: you.lastPing.lat, lng: you.lastPing.lng });
+    }
+    if (game.drop) {
+      pips.push({ id: 'drop', kind: 'drop', side: 'runner', label: 'Supply drop', note: clock(game.drop.until - now), pulse: game.drop.at, lat: game.drop.lat, lng: game.drop.lng });
     }
     if (me) {
       pips.push({ id: 'me', kind: 'me', side: you.role === 'hunter' ? 'hunter' : 'runner', lat: me.lat, lng: me.lng, acc: me.acc, heading: me.heading });
@@ -131,6 +134,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const outsideFor = you.outsideSince === null ? 0 : now - you.outsideSince;
   const home = me && you.outsideSince !== null ? circleAt(zone, now).c : null;
   const left = players.filter((p) => p.role === 'runner').length;
+  const team = players.filter((p) => !p.bot && p.role === you.role && p.id !== you.id).length;
   const deadline = hiding ? game.hideUntil : game.endsAt;
 
   return (
@@ -182,10 +186,18 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           setFollow(true);
           if (me) map.goTo(me, 16.5);
         }} />
+        {you.role !== 'out' && team > 0 && <IconButton icon="say" label="Call to your team" onClick={() => setOpen('say')} />}
       </div>
 
       <div ref={panel} className="panel play">
         {game.practice && !walked && !placing && you.role !== 'out' && <p className="armed">Tap the map to walk there.</p>}
+        {game.drop && !placing && you.role !== 'out' && (
+          <button type="button" className="drop-line" onClick={() => { setFollow(false); map.goTo(game.drop!, 16.5); }}>
+            <Icon name="crate" /> <span>Supply drop</span>
+            {me && <b><Icon name="arrow" size={18} turn={bearing(me, game.drop) - map.map.getBearing()} /> {metres(distance(me, game.drop))}</b>}
+            <small>{clock(game.drop.until - now)}</small>
+          </button>
+        )}
         {placing ? (
           <div className="placing">
             <span><b>Tap the map to place your decoy</b><small>Hunters will see you there at the next ping.</small></span>
@@ -203,6 +215,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       </div>
 
       <RoleReveal role={you.role} startedAt={game.startedAt} now={now} />
+      {open === 'say' && you.role !== 'out' && <SaySheet role={you.role} onClose={() => setOpen(null)} />}
       {open === 'menu' && <Menu state={state} onClose={() => setOpen(null)} />}
       {open === 'catch' && <CatchSheet state={state} onClose={() => setOpen(null)} />}
       {open === 'caught' && runner && (
@@ -249,7 +262,7 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDec
         <p className="armed">{you.armed === 'ghost' ? 'Ghost ready. The next ping will miss you.' : 'Decoy ready. The next ping will show your decoy.'}</p>
       )}
       <div className="actions">
-        {game.settings.powerups > 0 && <>
+        {(game.settings.powerups > 0 || you.powerups.ghost + you.powerups.decoy > 0) && <>
           <Power icon="ghost" name="Ghost" left={you.powerups.ghost} disabled={!!you.armed} onClick={() => net.send({ t: 'ghost' })} />
           <Power icon="decoy" name="Decoy" left={you.powerups.decoy} disabled={!!you.armed} onClick={onDecoy} />
         </>}
@@ -350,6 +363,23 @@ function CatchSheet({ state, onClose }: { state: StateMsg; onClose: () => void }
           d ? <button key={d} type="button" onClick={() => press(d)}>{d}</button> : <span key="gap" />)}
         <button type="button" aria-label="Delete" onClick={() => setTag(tag.slice(0, -1))}><Icon name="back" /></button>
       </div>
+    </Sheet>
+  );
+}
+
+function SaySheet({ role, onClose }: { role: 'hunter' | 'runner'; onClose: () => void }) {
+  return (
+    <Sheet title="Call to your team" onClose={onClose}>
+      <div className="calls">
+        {Object.entries(SAYINGS[role]).map(([what, text]) => (
+          <button key={what} type="button" className="button" onClick={() => {
+            play('tap');
+            toast(net.send({ t: 'say', what: what as Saying }) ? `You: ${text}` : 'No signal. Try again in a moment.');
+            onClose();
+          }}>{text}</button>
+        ))}
+      </div>
+      <p className="aside">Only {role === 'hunter' ? 'the other hunters' : 'the other runners'} hear this.</p>
     </Sheet>
   );
 }

@@ -7,6 +7,7 @@ import {
   type Track,
   isCode,
 } from '../shared/protocol';
+import { findPlaces } from './places';
 import { Game, type GameData, Refused, randomId } from './game';
 
 interface Env {
@@ -14,16 +15,8 @@ interface Env {
   ASSETS: Fetcher;
 }
 
-/** The Android and iOS apps call this API from their own origin. */
-const CORS = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'content-type, authorization',
-  'access-control-allow-methods': 'GET, POST, OPTIONS',
-  'access-control-max-age': '86400',
-};
-
 const json = (body: unknown, status = 200) =>
-  Response.json(body, { status, headers: { ...CORS, 'cache-control': 'no-store' } });
+  Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
 function newCode(): string {
   let code = '';
@@ -40,7 +33,6 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 
     // A rough starting view for the map, before anyone is asked for GPS.
     if (path === '/api/where') {
@@ -48,6 +40,16 @@ export default {
       const lng = Number(request.cf?.longitude);
       const known = request.cf?.latitude != null && Number.isFinite(lat) && Number.isFinite(lng);
       return json(known ? { lat, lng } : {});
+    }
+
+    if (path === '/api/places') {
+      const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
+      if (!q) return json({ places: [] });
+      const lat = Number(url.searchParams.get('lat') ?? NaN);
+      const lng = Number(url.searchParams.get('lng') ?? NaN);
+      const near = Math.abs(lat) <= 85 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+      const places = await findPlaces(q, near);
+      return places ? json({ places }) : json({ error: 'Search is not working right now.' }, 502);
     }
 
     if (path === '/api/games' && request.method === 'POST') {

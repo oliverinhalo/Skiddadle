@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
-import { type LatLng, offset } from '../src/shared/geo';
+import { type LatLng, distance, offset } from '../src/shared/geo';
 import type { ClientMsg, GameEvent } from '../src/shared/protocol';
 import type { Settings } from '../src/shared/settings';
 
@@ -334,4 +334,84 @@ describe('practice', () => {
     wait(400);
     expect(game.d.phase).toBe('ended');
   });
+});
+
+describe('supply drops', () => {
+  /** With a 10 minute game, the first lands 100 seconds after the hunters are released. */
+  const land = () => {
+    wait(130);
+    return game.d.drop!;
+  };
+
+  it('lands inside the zone and goes to the first player there', () => {
+    begin();
+    const drop = land();
+    expect(distance(drop, CENTER)).toBeLessThan(500);
+    expect(view(ada).game.drop).toEqual(drop);
+    expect(kinds(cat)).toContain('dropped');
+
+    const had = bob.powerups.ghost + bob.powerups.decoy;
+    go(bob, offset(drop, 60, 0));
+    expect(game.d.drop).not.toBeNull();
+    now += 1000;
+    go(bob, offset(drop, 10, 0));
+    expect(game.d.drop).toBeNull();
+    expect(bob.powerups.ghost + bob.powerups.decoy).toBe(had + 1);
+    now += 1000;
+    go(ada, drop);
+    expect(ada.powerups.scan).toBe(1);
+  });
+
+  it('tells the other side it has gone, but not who has it', () => {
+    begin();
+    const drop = land();
+    go(bob, drop);
+    expect(events(cat).at(-1)).toMatchObject({ kind: 'looted', id: bob.id });
+    expect(events(ada).at(-1)).toEqual({ kind: 'looted', side: 'runners', id: null, what: null });
+  });
+
+  it('gives hunters a scan, expires, and can be switched off', () => {
+    begin();
+    go(ada, land());
+    expect(ada.powerups.scan).toBe(2);
+    wait(100);
+    const second = game.d.drop!;
+    expect(second).not.toBeNull();
+    wait(100);
+    expect(game.d.drop).not.toBe(second);
+
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    begin({ drops: false });
+    wait(300);
+    expect(game.d.drop).toBeNull();
+  });
+});
+
+describe('team calls', () => {
+  it('reach only the same side, only with that side\'s words, and not too often', () => {
+    begin();
+    game.outbox = [];
+    send(bob, { t: 'say', what: 'near' });
+    send(bob, { t: 'say', what: 'clear' });
+    now += 2000;
+    send(bob, { t: 'say', what: 'seen' });
+    send(bob, { t: 'say', what: 'toString' as never });
+    expect(events(cat)).toEqual([{ kind: 'said', id: bob.id, what: 'near' }]);
+    expect(events(ada)).toEqual([]);
+    expect(events(bob)).toEqual([]);
+  });
+});
+
+it('carries on a game saved before the last update', () => {
+  begin();
+  const old = structuredClone(game.d) as unknown as Record<string, unknown>;
+  delete old.drop;
+  delete old.nextDrop;
+  delete (old.settings as Record<string, unknown>).drops;
+  game = new Game(old as never, seeded(7));
+  wait(300);
+  expect(game.d.phase).toBe('active');
+  expect(game.d.drop).toBeNull();
+  expect(game.d.settings).toMatchObject({ drops: false, duration: 10 });
 });

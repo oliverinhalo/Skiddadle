@@ -1,0 +1,121 @@
+name: Ship
+# Every change that lands on main is tested, put online, and reaches the phone apps.
+# It needs one secret, CLOUDFLARE_API_TOKEN. The README explains how to add it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ship
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  website:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      url: ${{ steps.address.outputs.url }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - name: Look for the Cloudflare token
+        id: ready
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Not online yet::Add the CLOUDFLARE_API_TOKEN secret, then run this workflow again. The README has the steps."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.yes
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.yes
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+        if: steps.ready.outputs.yes
+      - run: npm run build
+        if: steps.ready.outputs.yes
+        env:
+          VITE_APK_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/android/skiddadle.apk
+      - name: Put it online
+        if: steps.ready.outputs.yes
+        run: |
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
+          npx wrangler deploy
+        env:
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy.ndjson
+      - name: Find the address
+        id: address
+        if: steps.ready.outputs.yes
+        env:
+          CUSTOM: ${{ vars.SERVER_URL }}
+        run: |
+          URL="${CUSTOM:-$(jq -rs '[.[] | select(.type == "deploy") | .targets[]? | select(startswith("https://"))][0] // empty' "$RUNNER_TEMP/deploy.ndjson")}"
+          [ -n "$URL" ] || { echo "::error::Deployed, but found no address. Turn on workers.dev for this Worker, or set the SERVER_URL variable."; exit 1; }
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "### Skiddadle is live at $URL" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check it works
+        if: steps.ready.outputs.yes
+        run: node scripts/smoke.mjs "${{ steps.address.outputs.url }}" "${GITHUB_SHA::12}"
+
+  android:
+    needs: website
+    if: needs.website.outputs.url != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      SERVER_URL: ${{ needs.website.outputs.url }}
+      GH_TOKEN: ${{ github.token }}
+      ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: See whether the app itself changed
+        id: app
+        # The app shows the live website, so most changes need no new download.
+        run: |
+          PRINT=$( { git ls-files -s android app-shell capacitor.config.ts scripts/sync.mjs; grep -A1 '"node_modules/@capacitor' package-lock.json; echo "$SERVER_URL ${ANDROID_KEY:+signed}"; } | sha256sum | cut -c1-16)
+          echo "print=$PRINT" >> "$GITHUB_OUTPUT"
+          if gh release view android --json body,assets --jq 'select(.assets | length > 0) | .body' 2>/dev/null | grep -q "$PRINT"; then
+            echo "The published app is already up to date."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.app.outputs.changed
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        if: steps.app.outputs.changed
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Build the app
+        if: steps.app.outputs.changed
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          npm ci
+          node scripts/sync.mjs android
+          KIND=debug
+          if [ -n "$ANDROID_KEY" ]; then
+            printf '%s' "$ANDROID_KEY" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/key.p12"
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/key.p12"
+            KIND=release
+          fi
+          (cd android && ./gradlew "assemble${KIND^}")
+          cp "android/app/build/outputs/apk/$KIND/app-$KIND.apk" "$RUNNER_TEMP/skiddadle.apk"
+      - name: Publish it
+        if: steps.app.outputs.changed
+        run: |
+          NOTES="Download skiddadle.apk on an Android phone and open it. It always shows the latest version of $SERVER_URL.
+
+          Build ${{ steps.app.outputs.print }}"
+          gh release view android >/dev/null 2>&1 || gh release create android --title "Skiddadle for Android" --notes "Building" --target "$GITHUB_SHA"
+          gh release upload android "$RUNNER_TEMP/skiddadle.apk" --clobber
+          gh release edit android --notes "$NOTES" --latest
+          echo "### Android app: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/android/skiddadle.apk" >> "$GITHUB_STEP_SUMMARY"

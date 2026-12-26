@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { CODE_LENGTH, NAME_LENGTH, cleanCode, isCode } from '../../shared/protocol';
 import { net, useNet } from '../net';
-import { isIOS, native, store } from '../platform';
+import { APK_URL, isIOS, native, store } from '../platform';
 import { IconButton, Sheet } from '../ui/kit';
 import { toggleTheme, useTheme } from '../ui/theme';
 import { startChase } from './chase';
@@ -34,7 +34,10 @@ export function Home() {
             <button type="button" className="button quiet" onClick={() => net.visit(null)}>Cancel</button>
           </div>
         ) : code ? <JoinForm key={code} code={code} /> : <StartForm />}
-        <button type="button" className="text-button" onClick={() => setHelp(true)}>How to play</button>
+        <div className="home-links">
+          <button type="button" className="text-button" onClick={() => setHelp(true)}>How to play</button>
+          {APK_URL && <a className="text-button" href={APK_URL}>Get the Android app</a>}
+        </div>
       </section>
       {help && <Help onClose={() => setHelp(false)} />}
     </main>
@@ -151,6 +154,7 @@ function Help({ onClose }: { onClose: () => void }) {
         <li><b>Scatter.</b> Runners get a head start. Hunters wait.</li>
         <li><b>Hunt.</b> Every few minutes hunters are sent a snapshot of where each runner is. Runners watch the hunters live.</li>
         <li><b>Close in.</b> The zone keeps shrinking. Stay outside too long and hunters see you live.</li>
+        <li><b>Grab the drops.</b> Supply drops land in the zone. The first player there gets a power-up, but the other side is told it has gone.</li>
         <li><b>Catch.</b> Tag a runner, then type the code on their screen. Last until time is up and the runners win.</li>
       </ol>
       {!native && (

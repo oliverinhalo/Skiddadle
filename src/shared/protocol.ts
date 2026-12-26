@@ -49,6 +49,22 @@ export interface You {
   outsideSince: number | null;
 }
 
+/** A crate both sides can race for. */
+export interface Drop extends LatLng {
+  /** When it landed, and when it goes again. */
+  at: number;
+  until: number;
+}
+
+export type PowerUp = 'ghost' | 'decoy' | 'scan';
+
+/** Quick calls to your own side, for people who are out of breath. */
+export const SAYINGS = {
+  runner: { near: 'Hunter near me', clear: 'All clear here', help: 'I need a distraction', split: 'Split up' },
+  hunter: { seen: 'I can see one', going: 'I am going after them', cut: 'Cut them off', spread: 'Spread out' },
+} as const;
+export type Saying = keyof typeof SAYINGS.runner | keyof typeof SAYINGS.hunter;
+
 export interface GameView {
   code: string;
   phase: Phase;
@@ -62,6 +78,7 @@ export interface GameView {
   endsAt: number;
   endedAt: number;
   nextPing: number;
+  drop: Drop | null;
   winner: Side | null;
 }
 
@@ -84,6 +101,10 @@ export type GameEvent =
   | { kind: 'started' | 'released' | 'pinged' | 'closing' | 'outside' | 'back' }
   | { kind: 'zone'; stage: number }
   | { kind: 'scan'; id: string }
+  | { kind: 'dropped' }
+  /** The other side learns that it went, but not who has it or what was inside. */
+  | { kind: 'looted'; side: Side; id: string | null; what: PowerUp | null }
+  | { kind: 'said'; id: string; what: Saying }
   | { kind: 'caught'; id: string; by: string | null; how: CatchHow }
   | { kind: 'ended'; winner: Side };
 
@@ -126,7 +147,15 @@ export type ClientMsg =
   | { t: 'ghost' }
   | { t: 'decoy'; at: LatLng }
   | { t: 'scan' }
+  | { t: 'say'; what: Saying }
   | { t: 'replay' };
+
+export interface Place extends LatLng {
+  name: string;
+  where: string;
+  /** Rough size in metres, where the map knows it. */
+  radius: number | null;
+}
 
 /** No vowels, so no words; no look-alikes, so codes survive being shouted across a park. */
 export const CODE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
@@ -141,3 +170,5 @@ export const MAX_PLAYERS = 50;
 export const NAME_LENGTH = 16;
 /** How close you must be to tag a bot in practice, in metres. */
 export const BOT_TAG_RANGE = 25;
+/** How close you must be to pick up a supply drop, in metres. */
+export const DROP_RANGE = 20;

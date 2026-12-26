@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { GameEvent, StateMsg } from '../../shared/protocol';
+import { type GameEvent, type PowerUp, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { insideBase, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
 import { notify, play } from '../fx';
@@ -80,6 +80,9 @@ export async function roughly(): Promise<{ lat: number; lng: number } | null> {
   }
 }
 
+const PRIZE: Record<PowerUp, string> = { ghost: 'a ghost', decoy: 'a decoy', scan: 'a scan' };
+const CALLS: Record<string, string> = { ...SAYINGS.runner, ...SAYINGS.hunter };
+
 function announce(e: GameEvent, s: StateMsg) {
   const mine = (id: string | null) => id === s.you.id;
   const name = (id: string | null) => s.players.find((p) => p.id === id)?.name ?? 'Someone';
@@ -110,6 +113,18 @@ function announce(e: GameEvent, s: StateMsg) {
       return say(mine(e.id) ? 'You slipped that ping' : `${name(e.id)} slipped that ping`, 'runner');
     case 'scan':
       return toast(mine(e.id) ? 'Scan sent' : `${name(e.id)} used a scan`, 'hunter');
+    case 'dropped':
+      play('drop');
+      return say('A supply drop has landed. First one there gets it.', 'warn');
+    case 'looted':
+      if (e.id && e.what) {
+        play(mine(e.id) ? 'back' : 'tap');
+        return toast(`${mine(e.id) ? 'You' : name(e.id)} picked up ${PRIZE[e.what]}`, mine(e.id) ? 'warn' : 'plain');
+      }
+      return say(e.side === 'runners' ? 'A runner took the supply drop' : 'A hunter took the supply drop', e.side === 'runners' ? 'runner' : 'hunter');
+    case 'said':
+      play('said');
+      return say(`${name(e.id)}: ${CALLS[e.what]}`, s.you.role === 'hunter' ? 'hunter' : 'runner');
     case 'zone':
       return e.stage > 1 ? toast('The next zone is on the map') : undefined;
     case 'closing':

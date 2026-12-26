@@ -27,13 +27,21 @@ export function App() {
     let offBack = () => {};
     if (native) {
       void import('@capacitor/app').then(async ({ App: Shell }) => {
+        // A join link tapped in a chat, with the app installed.
+        const open = await Shell.addListener('appUrlOpen', ({ url }) => {
+          const code = codeIn(new URL(url).pathname.slice(1));
+          if (code) net.visit(code);
+        });
         // Android's back gesture should not drop anyone out of a running game.
         const back = await Shell.addListener('backButton', () => {
           const { code, state } = net.get();
           if (code && !state) net.visit(null);
           else void Shell.minimizeApp();
         });
-        offBack = () => void back.remove();
+        offBack = () => {
+          void open.remove();
+          void back.remove();
+        };
       });
     }
     return () => {

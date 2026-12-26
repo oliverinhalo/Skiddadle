@@ -6,8 +6,12 @@ export const isIOS =
   /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-/** The website talks to itself; the apps are told their server at build time. */
-export const SERVER: string = (import.meta.env.VITE_SERVER_URL as string | undefined) || location.origin;
+/** The apps open the live site too, so this is always the game's own server. */
+export const SERVER = location.origin;
+
+/** Set by the Ship workflow. Offered only where it can be installed. */
+export const APK_URL: string | null =
+  (!native && /Android/.test(navigator.userAgent) && (import.meta.env.VITE_APK_URL as string | undefined)) || null;
 
 export const joinLink = (code: string) => `${SERVER}/${code}`;
 

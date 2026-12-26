@@ -296,6 +296,7 @@ function Rules({ settings: s, playerCount }: { settings: Settings; playerCount: 
           <h3>Twists</h3>
           <Toggle label="Caught runners become hunters" hint="When off, they sit out" value={s.infection} onChange={(infection) => set({ infection })} />
           <Stepper label="Power-ups each" value={s.powerups} shown={s.powerups ? String(s.powerups) : 'Off'} steps={upTo(0, 5)} onChange={(powerups) => set({ powerups })} />
+          <Toggle label="Supply drops" hint="Power-ups land in the zone. First one there gets it" value={s.drops} onChange={(drops) => set({ drops })} />
           <p className="hint">Runners get a ghost, which skips a ping, and a decoy, which fakes one. Hunters get a scan, which pings everyone at once.</p>
         </div>
       )}
@@ -318,6 +319,7 @@ function RulesSummary({ s }: { s: Settings }) {
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
         <li>{s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.'}</li>
         <li>{s.infection ? 'Caught runners become hunters.' : 'Caught runners sit out.'}</li>
+        {s.drops && <li>Supply drops land in the zone. The first player there gets a power-up.</li>}
       </ul>
     </section>
   );

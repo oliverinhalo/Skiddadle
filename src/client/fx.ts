@@ -1,6 +1,6 @@
 import { native, store } from './platform';
 
-type Sound = 'tap' | 'ping' | 'caught' | 'alert' | 'go' | 'beat' | 'win' | 'lose' | 'back';
+type Sound = 'tap' | 'ping' | 'caught' | 'alert' | 'go' | 'beat' | 'win' | 'lose' | 'back' | 'drop' | 'said';
 
 /** [frequency, start, length, volume, glide-to] */
 type Note = [number, number, number, number, number?];
@@ -14,6 +14,8 @@ const SOUNDS: Record<Sound, { type: OscillatorType; notes: Note[]; buzz: number[
   beat: { type: 'sine', notes: [[62, 0, 0.12, 0.6, 45], [55, 0.17, 0.14, 0.45, 40]], buzz: [35, 90, 25] },
   win: { type: 'triangle', notes: [[523, 0, 0.14, 0.25], [659, 0.13, 0.14, 0.25], [784, 0.26, 0.14, 0.25], [1047, 0.39, 0.6, 0.3]], buzz: [50, 50, 50, 50, 300] },
   lose: { type: 'triangle', notes: [[392, 0, 0.2, 0.22], [330, 0.2, 0.2, 0.22], [262, 0.4, 0.6, 0.24]], buzz: [300] },
+  drop: { type: 'triangle', notes: [[1175, 0, 0.12, 0.2], [988, 0.1, 0.12, 0.2], [1319, 0.2, 0.4, 0.24]], buzz: [40, 40, 90] },
+  said: { type: 'sine', notes: [[784, 0, 0.08, 0.24], [1047, 0.09, 0.14, 0.24]], buzz: [35, 40, 35] },
   back: { type: 'triangle', notes: [[587, 0, 0.1, 0.2], [880, 0.1, 0.25, 0.22]], buzz: [30] },
 };
 

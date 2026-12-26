@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LatLng } from '../../shared/geo';
+import type { Place } from '../../shared/protocol';
 import { type Zone, ZONE_LIMITS, checkZone, zoneArea, zoneCenter } from '../../shared/zone';
 import { play } from '../fx';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
+import { findPlaces } from '../places';
 import { metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Segmented, useClearance } from '../ui/kit';
@@ -36,7 +38,7 @@ export function ZoneEditor({ map, zone, near, onSave, onCancel }: {
   useLayoutEffect(() => {
     if (mode === 'circle' || points.length >= 3) map.setZone(draft);
   }, []);
-  useClearance(map, panel, 70, () => map.fitZone());
+  useClearance(map, panel, 124, () => map.fitZone());
 
   useEffect(() => {
     map.setZone(mode === 'polygon' && points.length < 3 ? null : draft);
@@ -71,6 +73,15 @@ export function ZoneEditor({ map, zone, near, onSave, onCancel }: {
 
   return (
     <>
+      <PlaceSearch map={map} onPick={(p) => {
+        // A town is not a zone. Go there, but start from a size people can run around.
+        const radius = p.radius && p.radius < 2500 ? Math.max(100, Math.round(p.radius / 25) * 25) : 300;
+        if (mode === 'circle') {
+          setCircle({ center: { lat: p.lat, lng: p.lng }, radius });
+          map.setZone({ type: 'circle', center: p, radius });
+          map.fitZone();
+        } else map.goTo(p, 15.5);
+      }} />
       <div className="editor-tip">
         {mode === 'circle' ? 'Tap the map to move the circle' : points.length < 3 ? 'Tap the map to add corners' : 'Drag corners to adjust, or tap to add more'}
       </div>
@@ -109,5 +120,55 @@ export function ZoneEditor({ map, zone, near, onSave, onCancel }: {
         </div>
       </div>
     </>
+  );
+}
+
+function PlaceSearch({ map, onPick }: { map: MapEngine; onPick: (p: Place) => void }) {
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<Place[] | null>(null);
+  const [note, setNote] = useState('');
+  const running = useRef<AbortController | null>(null);
+  useEffect(() => () => running.current?.abort(), []);
+
+  const search = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!query.trim()) return;
+    (document.activeElement as HTMLElement | null)?.blur();
+    running.current?.abort();
+    const mine = (running.current = new AbortController());
+    setFound(null);
+    setNote('Searching');
+    try {
+      const places = await findPlaces(query.trim(), map.center, AbortSignal.any([mine.signal, AbortSignal.timeout(12_000)]));
+      setFound(places);
+      setNote(places.length ? '' : 'Nothing found. Try a nearby street or town.');
+    } catch {
+      if (!mine.signal.aborted) setNote('Search is not working right now. You can still drag the map.');
+    }
+  };
+  const clear = () => {
+    running.current?.abort();
+    setFound(null);
+    setNote('');
+  };
+  return (
+    <form className="place-search" role="search" onSubmit={search}>
+      <div className="place-field">
+        <Icon name="search" size={20} />
+        <input type="search" aria-label="Find a place" placeholder="Find a park, street or town" value={query}
+          enterKeyHint="search" autoComplete="off" onChange={(e) => { setQuery(e.target.value); clear(); }} />
+        {query && <button type="submit">Search</button>}
+      </div>
+      {(note || found?.length) ? (
+        <div className="place-results" role="status">
+          {note && <p>{note}</p>}
+          {found?.map((p, i) => (
+            <button key={i} type="button" onClick={() => { play('tap'); setQuery(p.name); clear(); onPick(p); }}>
+              <b>{p.name}</b>{p.where && <small>{p.where}</small>}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </form>
   );
 }
