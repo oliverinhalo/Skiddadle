@@ -10,6 +10,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { type LatLng, distance, lerpLatLng, offset } from '../../shared/geo';
 import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } from '../../shared/zone';
+import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
 import { metres } from '../ui/format';
 import { type Theme, mapStyle } from './style';
@@ -20,7 +21,7 @@ void fetch(workerUrl, { priority: 'low' }).catch(() => {});
 
 export interface Pip extends LatLng {
   id: string;
-  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop' | 'mark';
+  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop' | 'mark' | 'control';
   /** Colour of the player the pip belongs to. */
   side: 'hunter' | 'runner';
   label?: string;
@@ -32,6 +33,9 @@ export interface Pip extends LatLng {
   exposed?: boolean;
   /** Changes whenever the pip should pulse again. */
   pulse?: number;
+  /** For an objective: its number, and how much of it has been done, from 0 to 1. */
+  number?: number;
+  held?: number;
 }
 
 interface Shown {
@@ -59,6 +63,7 @@ const GLIDE = 1000;
 /** Pixels something must move before it is worth drawing again. */
 const SEEN = 1 / 3;
 const FOLLOW = 700;
+const STEER = 130;
 const ease = (t: number) => t * t * (3 - 2 * t);
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 const ring = (points: LatLng[]) => {
@@ -170,6 +175,7 @@ export class MapEngine {
       el.addEventListener(type, () => {
         stop();
         this.touched = false;
+        this.zooming.until = 0;
       });
     }
     // Their own zooming, not the map keeping up with them.
@@ -306,7 +312,8 @@ export class MapEngine {
   fit(points: LatLng[], { pitch = 0, instant = false } = {}) {
     if (!points.length) return;
     if (this.sleeping) return void (this.missed.view = () => this.fit(points, { pitch, instant: true }));
-    clearTimeout(this.step);
+    this.letGo();
+    this.zooming.until = 0;
     const b = new LngLatBounds();
     for (const p of points) b.extend([p.lng, p.lat]);
     this.map.fitBounds(b, { padding: this.room(28), pitch, bearing: 0, maxZoom: 17.5, duration: instant ? 0 : 900 });
@@ -314,17 +321,23 @@ export class MapEngine {
 
   goTo(p: LatLng, zoom?: number, { instant = false, bearing }: { instant?: boolean; bearing?: number } = {}) {
     if (this.sleeping) return void (this.missed.view = () => this.goTo(p, zoom, { instant: true, bearing }));
-    clearTimeout(this.step);
+    // Keeping up with someone must not cut short the zoom that began it.
+    const left = zoom === undefined && !instant ? this.zooming.until - performance.now() : 0;
+    const to = left > 0 ? this.zooming.to : zoom;
+    this.letGo();
+    if (zoom !== undefined && !instant) this.zooming = { to: zoom, until: performance.now() + FOLLOW };
     const m = this.room(0);
     const at = {
       center: [p.lng, p.lat] as [number, number],
-      zoom: zoom ?? this.map.getZoom(),
+      zoom: to ?? this.map.getZoom(),
       offset: [(m.left - m.right) / 2, (m.top - m.bottom) / 2] as [number, number],
     };
-    if (zoom === undefined && !instant && this.follow(p, at.offset, bearing)) return;
-    this.map.easeTo({ ...at, ...(bearing === undefined ? {} : { bearing }), duration: instant ? 0 : FOLLOW });
+    if (to === undefined && !instant && this.follow(p, at.offset, bearing)) return;
+    this.map.easeTo({ ...at, ...(bearing === undefined ? {} : { bearing }), duration: instant ? 0 : Math.max(left, FOLLOW) });
+    if (left > 0) this.zooming = { to: this.zooming.to, until: performance.now() + FOLLOW };
   }
 
+  private zooming = { to: 0, until: 0 };
   private step = 0;
   /**
    * Keeping up with someone on foot moves the map a few pixels a second, and drawing the map is the
@@ -337,7 +350,7 @@ export class MapEngine {
     const to = map.project([p.lng, p.lat]);
     const from = map.unproject(middle);
     const turned = map.getBearing();
-    const turn = ((bearing - turned + 540) % 360) - 180;
+    const turn = turnBetween(turned, bearing);
     // Turning moves the far corners of the screen the most.
     const dots = (Math.hypot(to.x - middle[0], to.y - middle[1]) + (Math.abs(turn) * Math.hypot(w, h)) / 115) * devicePixelRatio;
     const steps = Math.ceil(dots);
@@ -352,6 +365,59 @@ export class MapEngine {
     };
     next(1);
     return true;
+  }
+
+  private aim: { p: LatLng; way: number } | null = null;
+  private steering = 0;
+  /**
+   * Keeps this spot in the middle and this way at the top, for walking with the map held in front of you.
+   * It eases after a turn and then rests, and draws only as often as there is something to see.
+   */
+  steer(p: LatLng, way: number) {
+    for (const s of this.pips.values()) {
+      if (s.pip.kind !== 'me') continue;
+      s.pip = { ...s.pip, heading: way };
+      this.turnHeading(s.el, s.pip);
+    }
+    if (this.sleeping) return void (this.missed.view = () => this.goTo(p, undefined, { instant: true, bearing: way }));
+    this.aim = { p, way };
+    if (this.steering) return;
+    clearTimeout(this.step);
+    let last = performance.now();
+    const next = () => {
+      this.steering = 0;
+      const { aim, map } = this;
+      if (!aim || this.touched) return;
+      const zooming = this.zooming.until - performance.now();
+      if (zooming > 0) return void (this.steering = window.setTimeout(next, zooming));
+      const m = this.room(0);
+      const shift: [number, number] = [(m.left - m.right) / 2, (m.top - m.bottom) / 2];
+      const { clientWidth: w, clientHeight: h } = map.getContainer();
+      const middle: [number, number] = [w / 2 + shift[0], h / 2 + shift[1]];
+      const to = map.project([aim.p.lng, aim.p.lat]);
+      const from = map.unproject(middle);
+      const turned = map.getBearing();
+      const turn = turnBetween(turned, aim.way);
+      const dots = (Math.hypot(to.x - middle[0], to.y - middle[1]) + (Math.abs(turn) * Math.hypot(w, h)) / 115) * devicePixelRatio;
+      const now = performance.now();
+      const k = dots < 2 ? 1 : 1 - Math.exp((last - now) / STEER);
+      last = now;
+      if (dots > 0.5) {
+        const at = lerpLatLng({ lat: from.lat, lng: from.lng }, aim.p, k);
+        map.easeTo({ center: [at.lng, at.lat], offset: shift, bearing: wrap(turned + turn * k), duration: 0 });
+      }
+      if (k === 1) return;
+      // As long as it takes to move by one dot of the screen, and never more than 30 times a second.
+      this.steering = window.setTimeout(next, Math.max(33, -STEER * Math.log(1 - 1 / (dots * (1 - k) + 1))));
+    };
+    this.steering = window.setTimeout(next, 16);
+  }
+  /** Lets go of the map again. */
+  private letGo() {
+    clearTimeout(this.step);
+    clearTimeout(this.steering);
+    this.steering = 0;
+    this.aim = null;
   }
 
   /** Metres from the middle of the view to its nearest edge, for sizing new zones. */
@@ -399,7 +465,7 @@ export class MapEngine {
       const before = s.pip;
       if (before.lat !== pip.lat || before.lng !== pip.lng) {
         // Live players glide. A ping, or a leap no one could run, lands where it is.
-        const jump = pip.kind === 'ping' || pip.kind === 'drop' || pip.kind === 'mark' || distance(s.at, pip) > 150;
+        const jump = pip.kind === 'ping' || pip.kind === 'drop' || pip.kind === 'mark' || pip.kind === 'control' || distance(s.at, pip) > 150;
         s.from = jump ? pip : s.at;
         s.far = distance(s.from, pip);
         s.since = t;
@@ -413,12 +479,15 @@ export class MapEngine {
   private paintPip({ el, pip }: Shown, before: Pip | null) {
     const dot = el.children[3] as HTMLElement;
     const tag = el.children[4] as HTMLElement;
-    const initial = pip.kind === 'me' || pip.kind === 'drop' || pip.kind === 'mark' ? '' : [...(pip.label ?? '')][0]?.toUpperCase() ?? '';
+    const initial = pip.kind === 'me' || pip.kind === 'drop' || pip.kind === 'mark' ? ''
+      : pip.kind === 'control' ? String(pip.number)
+      : [...(pip.label ?? '')][0]?.toUpperCase() ?? '';
     if (dot.textContent !== initial) dot.textContent = initial;
     const text = [pip.label, pip.note].filter(Boolean).join(' · ');
     if (tag.textContent !== text) tag.textContent = text;
     el.classList.toggle('exposed', !!pip.exposed);
     el.style.setProperty('--fresh', String(pip.fresh ?? 1));
+    if (pip.kind === 'control') el.style.setProperty('--held', String(pip.held ?? 0));
     if (pip.kind === 'me' && (!before || before.heading !== pip.heading)) this.turnHeading(el, pip);
     if (before && pip.pulse !== before.pulse) {
       const wave = el.children[2] as HTMLElement;
@@ -495,7 +564,7 @@ export class MapEngine {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     clearTimeout(this.timer);
-    clearTimeout(this.step);
+    this.letGo();
     this.map.stop();
   }
 
@@ -521,8 +590,8 @@ export class MapEngine {
         s.marker.setLngLat([at.lng, at.lat]);
       }
       if (k < 1) wait = Math.min(wait, glide * (1 - k), (glide * SEEN) / (s.far * scale));
-      if (s.pip.acc) {
-        const px = `${Math.round(Math.min(600, s.pip.acc * 2 * scale))}px`;
+      if (s.pip.acc || s.el.style.getPropertyValue('--acc')) {
+        const px = `${Math.round(Math.min(600, (s.pip.acc ?? 0) * 2 * scale))}px`;
         if (s.el.style.getPropertyValue('--acc') !== px) s.el.style.setProperty('--acc', px);
       }
     }

@@ -1,0 +1,53 @@
+/*
+ * The compass takes the place of the map: an orienteering compass laid on blank paper. The ring of ink turns
+ * with north, and the notch at the top is the way you face. It stays dark at night, because white would glare.
+ */
+.compass { --below: 0px; --bezel: #111; position: absolute; z-index: 2; inset: var(--hud) 0 var(--below); container-type: size; display: grid; grid-template-rows: 46px 1fr auto; justify-items: center; background: var(--paper); }
+[data-theme='night'] .compass { --bezel: #2b2b2b; }
+/* Clear of the buttons above it and the line of words below it. */
+.dial { --d: min(92vw, 60dvh); --d: min(100cqw - 24px, 100cqh - 46px - 60px, 560px); --unit: calc(var(--d) / 200); --way: 0deg; grid-row: 2; align-self: center; position: relative; width: var(--d); height: var(--d); }
+.rose, .card, .needle { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rose { transform: rotate(calc(var(--way) * -1)); will-change: transform; }
+.card { fill: none; stroke: #fff; stroke-width: 1; }
+.card .bezel { stroke: var(--bezel); stroke-width: 16; }
+.card .long { stroke-width: 1.6; }
+.card .lines { stroke: var(--line); stroke-width: 0.6; }
+.card text { fill: #fff; stroke: none; font-size: 13px; font-weight: 850; font-stretch: 84%; text-anchor: middle; dominant-baseline: central; }
+.card .north { fill: var(--sun); }
+.needle { fill: var(--course); stroke: var(--paper); stroke-width: 1.5; transition: transform 0.45s var(--out); }
+.needle-hunter, .needle-lead, .side-hunter .needle-mark { fill: var(--hunter); }
+.needle-runner, .side-runner .needle-mark { fill: var(--runner); }
+/* A new direction swings in, and settles like a real one. */
+.needle-lead { transition: transform 1.1s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.ahead { position: absolute; left: 50%; top: calc(var(--unit) * -5); border: calc(var(--unit) * 7) solid transparent; border-top: calc(var(--unit) * 13) solid var(--ink); border-bottom: 0; transform: translateX(-50%); }
+.lined .ahead { border-top-color: var(--hunter); }
+.reading { position: absolute; inset: 0; margin: auto; width: calc(var(--unit) * 84); height: calc(var(--unit) * 84); border-radius: 50%; background: var(--paper); display: grid; align-content: center; justify-items: center; text-align: center; line-height: 1.15; pointer-events: none; }
+.reading span { max-width: calc(var(--unit) * 72); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: max(var(--t-body), var(--unit) * 9.5); font-weight: 720; font-stretch: 86%; }
+.reading b { font-size: calc(var(--unit) * 27); font-weight: 860; font-stretch: 72%; line-height: 1; letter-spacing: -0.015em; white-space: nowrap; }
+.reading small { max-width: calc(var(--unit) * 76); font-size: max(var(--t-small), var(--unit) * 8); font-weight: 560; }
+.scale { position: absolute; left: 50%; top: 50%; padding: 0 4px; background: var(--paper); line-height: 1.1; transform: translate(-50%, -50%) rotate(135deg) translateY(calc(var(--unit) * var(--out) * -1)) rotate(-135deg); }
+.sight { --c: var(--ink); --on: var(--paper); position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; display: grid; place-items: center; transform: rotate(var(--to)) translateY(calc(var(--unit) * var(--out) * -1)) rotate(calc(var(--way) - var(--to))); }
+.sight b { width: 26px; height: 26px; display: grid; place-items: center; background: var(--c); color: var(--on); box-shadow: 0 0 0 2px var(--paper); font-size: 14px; font-weight: 820; line-height: 1; }
+.sight.main b { width: 32px; height: 32px; font-size: 17px; }
+.sight-hunter { --c: var(--hunter); --on: var(--on-hunter); }
+.sight-runner b { border-radius: 50%; }
+.sight.old b { background: var(--paper); color: var(--c); border: 4px solid var(--c); font-size: 13px; }
+.sight-lead { --c: var(--ink); }
+.sight-lead b { border-radius: 50%; }
+.sight-drop b { width: 20px; height: 20px; border: 3px solid var(--course); background: linear-gradient(to top, var(--course) 50%, var(--paper) 50%); transform: rotate(45deg); }
+.side-hunter .sight-mark { --c: var(--hunter); }
+.sight-mark b { background: linear-gradient(45deg, transparent 41%, var(--c) 41% 59%, transparent 59%), linear-gradient(-45deg, transparent 41%, var(--c) 41% 59%, transparent 59%); box-shadow: none; }
+.sight-control b { border: 3px solid var(--course); border-radius: 50%; background: var(--paper); color: var(--course); }
+.bearings { min-height: 60px; padding: 0 var(--gap); display: grid; place-items: center; color: var(--soft); text-align: center; text-wrap: balance; }
+.bearings b { color: var(--ink); font-weight: 640; }
+
+/* The same buttons as over the map, along the top where they leave the dial its room. */
+.compass ~ .map-tools { grid-auto-flow: column; }
+.compass ~ .map-tools .icon-button + .icon-button { box-shadow: -1px 0 0 var(--line); }
+@media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {
+  .compass { inset: 0 0 0 400px; }
+}
+@media (max-height: 640px) {
+  .dial { --d: min(100cqw - 24px, 100cqh - 46px - 36px); }
+  .bearings { min-height: 36px; font-size: var(--t-small); }
+}

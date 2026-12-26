@@ -1,19 +1,23 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
-import { type Ping, type PublicPlayer, type Role, SAYINGS, type Saying, type StateMsg } from '../../shared/protocol';
+import { type Lead, type Ping, type PublicPlayer, type Role, SAYINGS, type Saying, type StateMsg } from '../../shared/protocol';
 import { circleAt, edgeDistance } from '../../shared/zone';
-import { Facing, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
+import { Facing, leadCall, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
+import { compass, useCompass } from '../compass';
 import { type Sound, buzzOn, canBuzz, notify, play, setBuzz, setSound, soundOn } from '../fx';
 import { locator, useMe } from '../location';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { Nearness } from '../near';
 import { net } from '../net';
+import { controlPips } from '../objectives';
 import { isIOS } from '../platform';
 import { clock, metres, useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Digits, HoldButton, IconButton, Segmented, Sheet, toast, useClearance } from '../ui/kit';
 import { statusBarOn, toggleTheme, useTheme } from '../ui/theme';
 import { canSpeak, setVoice, speak, voiceOn } from '../voice';
+import { Compass, LeadReadout } from './Compass';
+import { ObjectiveLine, useHeld } from './objectives';
 
 const PITCH = 48;
 
@@ -41,6 +45,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   /** What the next tap on the map puts there. */
   const [placing, setPlacing] = useState<'decoy' | 'mark' | null>(null);
   const [pocket, setPocket] = useState(false);
+  const [dial, setDial] = useState(false);
   const [walked, setWalked] = useState(false);
 
   const hiding = game.phase === 'hiding';
@@ -48,6 +53,13 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const runner = you.role === 'runner';
   const byId = new Map(players.map((p) => [p.id, p]));
   const live = net.live;
+  const held = useHeld(now);
+  // A pause, or a spot to choose, needs the map for a moment.
+  const dialOn = dial && !pause && !placing && !pocket;
+  const turning = follow === 'ahead' && !dialOn && !pocket;
+  const { state: sensor } = useCompass(turning);
+  /** Which way is up on the screen just now, for every arrow on it. */
+  const up = dialOn ? (compass.way ?? me?.heading ?? 0) : map.map.getBearing();
 
   useLayoutEffect(() => {
     map.setZone(game.zone, game.live, pause ? () => pause.at : undefined);
@@ -115,8 +127,9 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       const by = id === you.id ? 'Your mark' : `${byId.get(id)?.name}’s mark`;
       pips.push({ id: `mark-${id}`, kind: 'mark', side: runner ? 'runner' : 'hunter', label: by, pulse: m.at, lat: m.lat, lng: m.lng });
     }
+    if (game.objectives) pips.push(...controlPips(game.objectives.open, me, held));
     if (me) {
-      pips.push({ id: 'me', kind: 'me', side: you.role === 'hunter' ? 'hunter' : 'runner', lat: me.lat, lng: me.lng, acc: me.acc, heading: me.heading });
+      pips.push({ id: 'me', kind: 'me', side: you.role === 'hunter' ? 'hunter' : 'runner', lat: me.lat, lng: me.lng, acc: me.acc, heading: (turning ? compass.way : null) ?? me.heading });
     }
     map.setPips(pips);
   }, [map, state, me, now]);
@@ -130,8 +143,22 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   }, [map, pings]);
 
   useEffect(() => {
-    if (follow && me) map.goTo(me, undefined, { bearing: follow === 'ahead' ? (me.heading ?? undefined) : undefined });
+    if (!follow || !me) return;
+    if (follow === 'centre') return map.goTo(me);
+    // The way the phone points, or the way they walk if it cannot say.
+    const turn = () => map.steer(me, compass.way ?? me.heading ?? map.map.getBearing());
+    turn();
+    return compass.onTurn(turn);
   }, [follow, me?.lat, me?.lng]);
+  useEffect(() => {
+    map.asleep = pocket || dialOn;
+  }, [map, pocket, dialOn]);
+  useEffect(() => () => {
+    map.asleep = false;
+  }, [map]);
+  useEffect(() => {
+    if (follow === 'ahead' && sensor === 'none') toast('No compass here, so the map turns as you walk');
+  }, [sensor]);
   useEffect(() => {
     map.onPan = () => setFollow(false);
     return () => {
@@ -174,6 +201,10 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     way.current = facing.current.step(me, tick);
   }, [me, tick]);
   const named = (t: Target) => ({ name: t.p.name, at: t.at });
+  /** Says it by the way the phone points if it is in a hand, and by the way they walk if not. */
+  const tell = async (say: (facing: number | null) => string | null, urgent = false) => {
+    if (voiceOn()) speak(say((pocket ? null : await compass.glance()) ?? way.current), urgent);
+  };
 
   // One buzz when somebody is near, two when they are close, three when they are right here.
   const near = useRef(new Nearness());
@@ -183,7 +214,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     const cue = near.current.step(foes.map((t) => ({ id: t.p.id, metres: away(t.at) })));
     if (cue === null || (cue === 0 && !runner)) return;
     play((['clear', 'near1', 'near2', 'near3'] as const satisfies Sound[])[cue]);
-    speak(nearCall(runner ? 'runner' : 'hunter', cue, foes[0] && named(foes[0]), me, way.current), true);
+    void tell((facing) => nearCall(runner ? 'runner' : 'hunter', cue, foes[0] && named(foes[0]), me, facing), true);
     // An iPhone in a pocket will not buzz for an app, but it will for a message.
     if (isIOS && cue) notify(runner ? 'A hunter is close to you' : `You are close to ${foes[0].p.name}`);
   }, [state, me, now]);
@@ -233,12 +264,20 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   const lastPing = Math.max(0, ...runners.filter((t) => !t.live).map((t) => t.when));
   useEffect(() => {
-    if (you.role === 'hunter' && me && !pause && now - lastPing < 15_000) speak(pingCall(runners.map(named), me, way.current));
+    if (you.role === 'hunter' && me && !pause && now - lastPing < 15_000) void tell((facing) => pingCall(runners.map(named), me, facing));
   }, [lastPing]);
+  const { lead } = you;
+  // With no spots on the map, the compass is what a hunter plays by, so bring it up with the first direction.
+  useEffect(() => {
+    if (lead) setDial(true);
+  }, [!lead]);
+  useEffect(() => {
+    if (lead && !pause && now - lead.at < 15_000) void tell((facing) => leadCall(lead, facing));
+  }, [lead?.at]);
   // Said again every so often until they are back in.
   const lost = you.outsideSince !== null && !pause ? Math.floor(outsideFor / 12_000) : -1;
   useEffect(() => {
-    if (lost >= 0 && me && home) speak(outsideCall(me, home, way.current), lost === 0);
+    if (lost >= 0 && me && home) void tell((facing) => outsideCall(me, home, facing), lost === 0);
   }, [lost]);
   const clockWas = useRef(0);
   useEffect(() => {
@@ -249,6 +288,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   return (
     <>
       <div className={`vignette ${you.outsideSince !== null ? 'out' : danger === 2 ? 'near' : ''}`} />
+      {dialOn && <Compass state={state} me={me} now={now} seen={targets} panel={panel} />}
       <div className="hud" ref={hud}>
         <div className={`score side-${you.role}`}>
           <div className="board">
@@ -273,7 +313,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
         </div>
         {you.outsideSince !== null && (
           <div className="alarm" role="alert">
-            {me && home && <Icon name="arrow" size={24} turn={bearing(me, home) - map.map.getBearing()} />}
+            {me && home && <Icon name="arrow" size={24} turn={bearing(me, home) - up} />}
             <span>
               <b>Get back in the zone</b>
               {outsideFor < game.settings.grace * 1000
@@ -292,16 +332,17 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       </div>
 
       <div className="map-tools">
-        <IconButton icon="frame" label="Show the whole zone" onClick={() => { setFollow(false); map.fitZone({ pitch: PITCH }); }} />
-        <IconButton icon={follow === 'ahead' ? 'arrow' : 'target'} className={follow ? 'on' : ''}
-          label={!follow ? 'Follow me' : follow === 'centre' ? 'Turn the map as I move' : 'Keep north at the top'}
+        {!dialOn && <IconButton icon="frame" label="Show the whole zone" onClick={() => { setFollow(false); map.fitZone({ pitch: PITCH }); }} />}
+        {!dialOn && <IconButton icon={follow === 'ahead' ? 'arrow' : 'target'} className={follow ? 'on' : ''}
+          label={!follow ? 'Follow me' : follow === 'centre' ? 'Turn the map with me' : 'Keep north at the top'}
           onClick={() => {
             const next = follow === 'centre' ? 'ahead' : 'centre';
             setFollow(next);
             if (!me) return;
-            if (next === 'ahead') toast(me.heading === null ? 'The map will turn once you start moving' : 'The map turns as you move');
-            map.goTo(me, follow ? undefined : 16.5, { bearing: next === 'ahead' ? (me.heading ?? undefined) : 0 });
-          }} />
+            if (next === 'ahead') toast('The map turns with you');
+            else map.goTo(me, follow ? undefined : 16.5, { bearing: 0 });
+          }} />}
+        {(me || you.role !== 'out') && !pause && !placing && <IconButton icon="compass" className={dialOn ? 'on' : ''} label={dialOn ? 'Back to the map' : 'Compass'} onClick={() => setDial(!dial)} />}
         {canCall && <IconButton icon="say" label="Call to your team" onClick={() => setOpen('say')} />}
         {you.role !== 'out' && !pause && <IconButton icon="pocket" label="Pocket screen" onClick={() => setPocket(true)} />}
       </div>
@@ -312,19 +353,25 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
         ) : <>
         {game.practice && !walked && !placing && you.role !== 'out' && <p className="armed">Tap the map to walk there.</p>}
         {game.drop && !placing && you.role !== 'out' && (
-          <button type="button" className="drop-line" onClick={() => { setFollow(false); map.goTo(game.drop!, 16.5); }}>
+          <button type="button" className="drop-line" onClick={() => { setFollow(false); setDial(false); map.goTo(game.drop!, 16.5); }}>
             <Icon name="crate" /> <span>Supply drop</span>
-            {me && <b><Icon name="arrow" size={18} turn={bearing(me, game.drop) - map.map.getBearing()} /> {metres(distance(me, game.drop))}</b>}
+            {me && <b><Icon name="arrow" size={18} turn={bearing(me, game.drop) - up} /> {metres(distance(me, game.drop))}</b>}
             <small>{clock(game.drop.until - now)}</small>
           </button>
         )}
         {spot && !placing && (
-          <button type="button" className={`drop-line mark-line side-${you.role}`} onClick={() => { setFollow(false); map.goTo(spot, 16.5); }}>
+          <button type="button" className={`drop-line mark-line side-${you.role}`} onClick={() => { setFollow(false); setDial(false); map.goTo(spot, 16.5); }}>
             <Icon name="flag" /> <span>{byId.get(marker!)?.name}’s mark</span>
-            {me && <b><Icon name="arrow" size={18} turn={bearing(me, spot) - map.map.getBearing()} /> {metres(distance(me, spot))}</b>}
+            {me && <b><Icon name="arrow" size={18} turn={bearing(me, spot) - up} /> {metres(distance(me, spot))}</b>}
             <small>{clock(spot.until - now)}</small>
           </button>
         )}
+        {!placing && <ObjectiveLine state={state} me={me} now={now} up={up} held={held} onPick={(points) => {
+          setFollow(false);
+          setDial(false);
+          if (points.length === 1) map.goTo(points[0], 16.5);
+          else map.fit(points, { pitch: PITCH });
+        }} />}
         {placing ? (
           <div className="placing">
             <span>{placing === 'mark'
@@ -333,11 +380,11 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             <button type="button" className="button" onClick={() => setPlacing(null)}>Cancel</button>
           </div>
         ) : runner ? (
-          <RunnerPanel state={state} me={me} now={now} nearest={hunters[0] ?? null} bearingOf={map.map.getBearing()}
+          <RunnerPanel state={state} me={me} now={now} nearest={hunters[0] ?? null} bearingOf={up}
             danger={danger} hiding={hiding} onDecoy={() => setPlacing('decoy')} onCaught={() => setOpen('caught')} />
         ) : you.role === 'hunter' ? (
-          <HunterPanel state={state} me={me} now={now} targets={runners} hiding={hiding} bearingOf={map.map.getBearing()}
-            onPick={(at) => { setFollow(false); map.goTo(at, 16.5); }} onCatch={() => setOpen('catch')} />
+          <HunterPanel state={state} me={me} now={now} targets={runners} hiding={hiding} bearingOf={up}
+            onPick={(at) => { setFollow(false); setDial(false); map.goTo(at, 16.5); }} onCatch={() => setOpen('catch')} />
         ) : (
           <p className="watching">{players.find((p) => p.id === you.id)?.startRole === 'out'
             ? 'This game started without you. Ask the host to give you a side and the map comes alive.'
@@ -347,11 +394,11 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       </div>
 
       {!pause && deadline - now < 11_500 && <LastSeconds at={deadline} />}
-      <RoleReveal role={you.role} startedAt={game.startedAt} now={now} />
+      <RoleReveal role={you.role} startedAt={game.startedAt} now={now} objectives={game.settings.objectives} />
       {open === 'say' && you.role !== 'out' && <SaySheet role={you.role} marked={!!marks[you.id]} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
       {pocket && you.role !== 'out' && (
         <Pocket role={you.role} left={clock(deadline - now)} hiding={hiding} outside={you.outsideSince !== null}
-          nearest={foes[0] ?? null} me={me} now={now} map={map} onOpen={() => setPocket(false)} />
+          nearest={foes[0] ?? null} lead={lead} me={me} now={now} onOpen={() => setPocket(false)} />
       )}
       {open === 'menu' && <Menu state={state} onClose={() => setOpen(null)} />}
       {open === 'catch' && <CatchSheet state={state} onClose={() => setOpen(null)} />}
@@ -448,6 +495,7 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
   return (
     <>
       {hiding ? <p className="empty"><b>Stay put.</b> Runners are getting away. You are released in {clock(game.hideUntil - now)}.</p>
+        : !targets.length && game.settings.compassOnly ? <LeadReadout lead={you.lead} me={me} now={now} up={bearingOf} nextPing={game.nextPing} started={now - game.hideUntil > game.settings.pingEvery * 1000} />
         : !targets.length ? <p className="empty"><b>No positions yet.</b> Head for the middle. The first ping lands in {clock(game.nextPing - now)}.</p>
         : (
           <ul className="targets">
@@ -538,16 +586,10 @@ function CatchSheet({ state, onClose }: { state: StateMsg; onClose: () => void }
  * For running with the phone in a hand or a pocket: nothing on it can be pressed by accident,
  * and a mostly black screen saves battery while keeping a web page awake.
  */
-function Pocket({ role, left, hiding, outside, nearest, me, now, map, onOpen }: {
+function Pocket({ role, left, hiding, outside, nearest, lead, me, now, onOpen }: {
   role: 'hunter' | 'runner'; left: string; hiding: boolean; outside: boolean; nearest: Target | null;
-  me: LatLng | null; now: number; map: MapEngine; onOpen: () => void;
+  lead: Lead | null; me: LatLng | null; now: number; onOpen: () => void;
 }) {
-  useEffect(() => {
-    map.asleep = true;
-    return () => {
-      map.asleep = false;
-    };
-  }, [map]);
   return (
     <div className={`pocket side-${role}`} role="dialog" aria-modal="true" aria-label="Pocket screen">
       <p>{role === 'hunter' ? 'Hunter' : 'Runner'}</p>
@@ -555,7 +597,8 @@ function Pocket({ role, left, hiding, outside, nearest, me, now, map, onOpen }: 
       {outside ? <p className="pocket-out">Get back in the zone</p>
         : me && nearest && !hiding ? (
           <p>{role === 'runner' ? 'Hunter' : nearest.p.name} <b>{metres(distance(me, nearest.at))}</b>{!nearest.live && ` ${clock(now - nearest.when)} ago`}</p>
-        ) : <p>{hiding ? 'Head start' : 'Nobody in sight'}</p>}
+        ) : lead ? <p>Nearest runner <b>{metres(lead.metres)}</b> {clock(now - lead.at)} ago</p>
+        : <p>{hiding ? 'Head start' : 'Nobody in sight'}</p>}
       <HoldButton onHeld={onOpen}>Hold to open</HoldButton>
     </div>
   );
@@ -592,7 +635,7 @@ function LastSeconds({ at }: { at: number }) {
 
 const REVEAL = 4200;
 
-function RoleReveal({ role, startedAt, now }: { role: Role; startedAt: number; now: number }) {
+function RoleReveal({ role, startedAt, now, objectives }: { role: Role; startedAt: number; now: number; objectives: number }) {
   const [shown, setShown] = useState<{ role: Role; turned: boolean } | null>(null);
   const last = useRef<Role | null>(null);
   useEffect(() => {
@@ -610,7 +653,10 @@ function RoleReveal({ role, startedAt, now }: { role: Role; startedAt: number; n
     <button type="button" className={`reveal side-${shown.role}`} onClick={() => setShown(null)}>
       <small>{shown.turned ? 'Now you are a' : 'You are a'}</small>
       <b>{hunter ? 'Hunter' : 'Runner'}</b>
-      <span>{hunter ? (shown.turned ? 'Go and get the rest of them.' : 'Wait for the signal, then catch them all.') : 'Get away, stay in the zone, outlast the clock.'}</span>
+      <span>{objectives
+        ? hunter ? `Catch them all, or keep them from their ${objectives} objective${objectives === 1 ? '' : 's'} until time is up.`
+          : `Reach ${objectives === 1 ? 'the objective' : `all ${objectives} objectives`} before time is up, and do not get caught.`
+        : hunter ? (shown.turned ? 'Go and get the rest of them.' : 'Wait for the signal, then catch them all.') : 'Get away, stay in the zone, outlast the clock.'}</span>
     </button>
   );
 }
