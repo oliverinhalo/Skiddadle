@@ -6,10 +6,8 @@
 .talk { display: flex; align-items: center; gap: var(--s3); min-height: 64px; padding: var(--s2) var(--s3) var(--s2) var(--gap); text-align: left; touch-action: none; -webkit-touch-callout: none; transition: background-color 0.12s, color 0.12s; }
 .talk > span { flex: 1; min-width: 0; container-type: inline-size; }
 .talk b { display: block; font-size: var(--t-lead); font-weight: 740; font-stretch: 82%; line-height: 1.15; }
-/* One line of words makes room for whoever is talking, and the row stays as tall as it was. */
+/* With "Hold to" left out there is room for whoever is talking, and the row stays as tall as it was. */
 .talk b::first-letter { text-transform: uppercase; }
-.side-out .talk b { font-stretch: 74%; }
-.side-out .talk:has(.on-air) b > span { display: none; }
 /* The side's own colour, so that nobody has to read it to know who will hear. */
 .talk-mic { flex: none; width: 38px; height: 38px; display: grid; place-items: center; background: var(--act); color: var(--on-act); }
 .talk.on { background: var(--act); color: var(--on-act); }
@@ -118,10 +116,18 @@
 @media (max-height: 600px) {
   .talk-sheet .sheet-body:has(textarea:focus) :is(.quick, .floor-row, .floor > .aside) { display: none; }
 }
+@media (max-width: 429px) {
+  .talk b { font-stretch: 75%; }
+  .talk:has(.on-air) b > span { display: none; }
+  .talk-tool { min-width: 64px; padding: 0 6px; }
+}
+/* On one line, so that nothing moves under the finger that is pressing it. */
+@media (max-width: 389px) {
+  .talk-row .talk.on b { font-stretch: 66%; }
+}
 @media (max-width: 359px) {
   .talk { padding-right: var(--s2); }
   .talk b { font-stretch: 74%; font-size: 1.0625rem; }
-  .talk:has(.on-air) b > span { display: none; }
   .on-air { font-stretch: 82%; }
   .on-air .meter i:nth-child(-n + 3) { display: none; }
   .talk-mic { width: 34px; height: 34px; }
