@@ -216,6 +216,8 @@ class Net {
           state: m,
           link: 'open',
           replay: m.game.phase === 'ended' ? this.snap.replay : null,
+          // Sides are drawn again for the next round, so what one side said must not be there for the other.
+          lines: m.game.phase === 'lobby' && this.snap.lines.some((l) => l.to === 'team') ? this.snap.lines.filter((l) => l.to === 'all') : this.snap.lines,
         });
         break;
       case 'pos':
