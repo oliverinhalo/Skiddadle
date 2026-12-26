@@ -107,6 +107,8 @@ export class MapEngine {
   }
 
   destroy() {
+    // Screens tidy up after the map has gone, and must not draw on it.
+    this.ready = false;
     cancelAnimationFrame(this.frame);
     this.map.remove();
   }

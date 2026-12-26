@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type LatLng, lerpLatLng } from '../../shared/geo';
-import type { PublicPlayer, StateMsg, Track } from '../../shared/protocol';
+import { POINTS, type PublicPlayer, type StateMsg, type Track } from '../../shared/protocol';
 import { zoneStateAt } from '../../shared/zone';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { net, useNet } from '../net';
@@ -160,6 +160,20 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         </div>
         <button type="button" className="button poster-button" disabled={!replay} onClick={makePoster}><Icon name="share" /> Share the result</button>
       </> : <p className="aside latecomer">You joined after this game, so its map stays private. You are in for the next one.</p>}
+      {game.rounds > 1 && !game.practice && (
+        <section>
+          <h2>After {game.rounds} rounds</h2>
+          <ol className="table">
+            {[...players].filter((p) => p.online || p.points).sort((a, b) => b.points - a.points).map((p, _, all) => (
+              <li key={p.id} className={p.id === you.id ? 'mine' : ''}>
+                {/* Level players share a place. */}
+                <i>{all.findIndex((q) => q.points === p.points) + 1}</i><b>{p.name}</b><span>{p.points}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="aside">{POINTS.away} points for getting away, {POINTS.catch} for each catch.</p>
+        </section>
+      )}
       <section>
         <h2>Runners</h2>
         <ul className="players scores">{runners.map(row)}</ul>

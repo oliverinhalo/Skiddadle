@@ -215,7 +215,9 @@ export class GameRoom extends DurableObject<Env> {
   private greet(ws: WebSocket, m: ClientMsg, now: number) {
     const game = this.game!;
     if (m.t === 'resume') {
-      const p = game.d.players.find((q) => !q.bot && q.token === m.token);
+      const known = () => game.d.players.find((q) => !q.bot && q.token === m.token);
+      if (!known()) this.apply(() => void game.comeBack(m.token, now), ws);
+      const p = known();
       if (!p) {
         this.send(ws, { t: 'bye', why: 'gone' });
         return ws.close(4004, 'gone');
@@ -290,6 +292,10 @@ export class GameRoom extends DurableObject<Env> {
     if (game.clearTracks) {
       game.clearTracks = false;
       this.ctx.storage.sql.exec('DELETE FROM track');
+    }
+    if (game.shiftTracks) {
+      this.ctx.storage.sql.exec('UPDATE track SET at = at + ?', game.shiftTracks);
+      game.shiftTracks = 0;
     }
     for (const k of game.tracks.splice(0)) {
       this.ctx.storage.sql.exec('INSERT INTO track VALUES (?, ?, ?, ?)', k.id, k.at, k.lat, k.lng);

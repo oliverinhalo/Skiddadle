@@ -445,3 +445,158 @@ it('carries on a game saved before the last update', () => {
   expect(game.d.drop).toBeNull();
   expect(game.d.settings).toMatchObject({ drops: false, duration: 10 });
 });
+
+describe('pausing', () => {
+  const pause = () => send(ada, { t: 'pause' });
+  const carryOn = () => send(ada, { t: 'carryOn' });
+
+  it('stops the clock, the pings and the zone, then carries on where it was', () => {
+    begin({ shrinks: 2 });
+    wait(40);
+    const left = game.d.endsAt - now;
+    const ping = game.d.nextPing - now;
+    const closes = view(bob).game.live!.start - now;
+    pause();
+    wait(300);
+    expect(game.d.phase).toBe('active');
+    expect(view(ada).pings[bob.id]).toBeUndefined();
+    carryOn();
+    expect(game.d.endsAt - now).toBe(left);
+    expect(game.d.nextPing - now).toBe(ping);
+    expect(view(bob).game.live!.start - now).toBe(closes);
+    expect(game.shiftTracks).toBe(300_000);
+    expect(kinds(bob)).toEqual(expect.arrayContaining(['paused', 'resumed']));
+  });
+
+  it('allows no catches or power-ups, and does not count time outside', () => {
+    begin();
+    wait(31);
+    go(bob, at(900));
+    wait(5);
+    pause();
+    wait(60);
+    expect(bob.exposed).toBe(false);
+    expect(() => send(ada, { t: 'catch', tag: bob.tag })).toThrow(/paused/);
+    expect(() => send(bob, { t: 'ghost' })).toThrow(/paused/);
+    carryOn();
+    wait(10);
+    expect(bob.exposed).toBe(false);
+    wait(10);
+    expect(bob.exposed).toBe(true);
+  });
+
+  it('lets anyone playing ask for help, and shows everyone where they are', () => {
+    begin();
+    wait(31);
+    expect(view(ada).live[bob.id]).toBeUndefined();
+    expect(() => send(bob, { t: 'pause' })).toThrow(Refused);
+    send(bob, { t: 'pause', help: true });
+    expect(view(ada).live[bob.id]).toBeDefined();
+    expect(view(ada).live[cat.id]).toBeUndefined();
+    expect(() => send(bob, { t: 'carryOn' })).toThrow(Refused);
+    send(bob, { t: 'ok' });
+    expect(view(ada).live[bob.id]).toBeUndefined();
+    expect(game.d.pause).not.toBeNull();
+    carryOn();
+    expect(game.d.pause).toBeNull();
+  });
+
+  it('finds someone who was already out, but gives strangers no such button', () => {
+    begin();
+    wait(31);
+    send(ada, { t: 'catch', tag: bob.tag });
+    expect(bob.role).toBe('out');
+    const dan = game.join('Dan', undefined, now);
+    send(dan, { t: 'pause', help: true });
+    expect(game.d.pause).toBeNull();
+    send(bob, { t: 'pause', help: true });
+    now += 1000;
+    go(bob, at(150));
+    expect(view(cat).live[bob.id]).toEqual([expect.closeTo(at(150).lat, 5), expect.closeTo(at(150).lng, 5), 5]);
+    expect(view(dan).live).toEqual({});
+  });
+
+  it('keeps the times of catches right when the game ends during a pause', () => {
+    begin();
+    wait(40);
+    send(ada, { t: 'catch', tag: bob.tag });
+    const lasted = bob.caughtAt! - game.d.startedAt;
+    wait(20);
+    pause();
+    wait(100);
+    game.leave(cat.id, now);
+    expect(game.d.phase).toBe('ended');
+    expect(bob.caughtAt! - game.d.startedAt).toBe(lasted);
+    expect(game.d.endedAt - game.d.startedAt).toBe(60_000);
+    expect(cat.caughtAt! - game.d.startedAt).toBe(60_000);
+  });
+
+  it('gives up after an hour', () => {
+    begin();
+    wait(31);
+    pause();
+    now += 3600_000;
+    game.advance(now);
+    expect(game.d.phase).toBe('ended');
+  });
+});
+
+describe('playing several rounds', () => {
+  const auto = () => {
+    send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+    for (const p of game.d.players) send(ada, { t: 'pin', id: p.id, pin: 'auto' });
+    send(ada, { t: 'settings', patch: { headStart: 0, infection: false } });
+  };
+
+  it('gives everyone a turn as hunter before anyone hunts twice', () => {
+    auto();
+    const hunted: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      send(ada, { t: 'start' });
+      hunted.push(game.d.players.find((p) => p.role === 'hunter')!.name);
+      send(ada, { t: 'end' });
+      send(ada, { t: 'again' });
+    }
+    expect(new Set(hunted.slice(0, 3)).size).toBe(3);
+    expect(new Set(hunted.slice(3)).size).toBe(3);
+  });
+
+  it('adds up points: three for getting away, one for each catch', () => {
+    begin();
+    wait(31);
+    send(ada, { t: 'catch', tag: bob.tag });
+    send(ada, { t: 'end' });
+    const points = () => Object.fromEntries(view(ada).players.map((p) => [p.name, p.points]));
+    expect(points()).toEqual({ Ada: 1, Bob: 0, Cat: 3 });
+    send(ada, { t: 'again' });
+    expect(points()).toEqual({ Ada: 1, Bob: 0, Cat: 3 });
+    expect(view(ada).game.rounds).toBe(1);
+  });
+
+  it('lets a phone that was asleep back in with its name and points, but not someone who left', () => {
+    begin();
+    wait(31);
+    send(ada, { t: 'end' });
+    game.setOnline(cat.id, false, now);
+    game.leave(bob.id, now);
+    send(ada, { t: 'again' });
+    expect(game.d.players.map((p) => p.name)).toEqual(['Ada']);
+    const back = game.comeBack(cat.token, now)!;
+    expect(back).toMatchObject({ id: cat.id, name: 'Cat', points: 3, role: 'runner' });
+    expect(game.comeBack(cat.token, now)).toBeNull();
+    expect(game.comeBack(bob.token, now)).toBeNull();
+  });
+
+  it('carries on a game saved before any of this existed', () => {
+    begin();
+    const old = JSON.parse(JSON.stringify(game.d));
+    for (const key of ['pause', 'rounds', 'away']) delete old[key];
+    for (const p of old.players) for (const key of ['points', 'hunts']) delete p[key];
+    const again = new Game(old, seeded(1));
+    now += 31_000;
+    again.advance(now);
+    again.handle(ada.id, { t: 'end' }, now);
+    expect(again.d.rounds).toBe(1);
+    expect(again.player(bob.id)!.points).toBe(3);
+  });
+});

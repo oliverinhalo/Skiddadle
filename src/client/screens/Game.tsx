@@ -21,6 +21,7 @@ export function Game({ state }: { state: StateMsg }) {
   const [map, setMap] = useState<MapEngine | null>(null);
   const { game, you } = state;
   const running = game.phase === 'hiding' || game.phase === 'active';
+  const helping = !!game.pause?.help.includes(you.id);
 
   useEffect(() => {
     const engine = new MapEngine(box.current!, theme);
@@ -48,9 +49,9 @@ export function Game({ state }: { state: StateMsg }) {
       const spot = offset(mid, 60, Math.random() * 360);
       locator.beginWalk(insideBase(game.zone, spot) ? spot : mid);
     }
-    locator.share(running && you.role !== 'out');
+    locator.share(running && (you.role !== 'out' || helping));
     void keepAwake(running);
-  }, [running, you.role]);
+  }, [running, you.role, helping]);
   // A browser stops sharing location when the phone locks. Say so, or nobody would know why they were caught.
   useEffect(() => {
     if (!running || native || game.practice || you.role === 'out') return;
@@ -115,6 +116,16 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'released':
       play('go');
       return say(s.you.role === 'hunter' ? 'Go! The hunt is on.' : 'The hunters are loose!', 'hunter');
+    case 'paused':
+      play('alert');
+      // The panel says the same to anyone looking at the screen.
+      return mine(e.id) ? undefined : notify(e.help ? `${name(e.id)} needs help. The game has stopped.` : 'The host paused the game');
+    case 'resumed':
+      play('go');
+      return say('The game is back on');
+    case 'ok':
+      play('back');
+      return say(mine(e.id) ? 'Glad you are OK' : `${name(e.id)} is OK`);
     case 'pinged':
       play('ping');
       return s.you.role === 'runner'

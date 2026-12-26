@@ -33,7 +33,12 @@ export interface PublicPlayer {
   caughtAt: number | null;
   caughtBy: string | null;
   caughtHow: CatchHow | null;
+  /** Across every round of this game so far. */
+  points: number;
 }
+
+/** What a round is worth. */
+export const POINTS = { away: 3, catch: 1 };
 
 export type CatchHow = 'tag' | 'zone' | 'left' | 'host';
 
@@ -54,6 +59,13 @@ export interface Drop extends LatLng {
   /** When it landed, and when it goes again. */
   at: number;
   until: number;
+}
+
+/** The clock is stopped. Everyone who played can see the people who need help. */
+export interface Pause {
+  at: number;
+  by: string;
+  help: string[];
 }
 
 export type PowerUp = 'ghost' | 'decoy' | 'scan';
@@ -80,6 +92,9 @@ export interface GameView {
   nextPing: number;
   drop: Drop | null;
   winner: Side | null;
+  pause: Pause | null;
+  /** Rounds finished with this code. */
+  rounds: number;
 }
 
 export interface StateMsg {
@@ -100,6 +115,9 @@ export type GameEvent =
   | { kind: 'joined' | 'left' | 'late' | 'host' | 'ghosted' | 'exposed'; id: string }
   | { kind: 'started' | 'released' | 'pinged' | 'closing' | 'outside' | 'back' }
   | { kind: 'zone'; stage: number }
+  | { kind: 'paused'; id: string; help: boolean }
+  | { kind: 'resumed' }
+  | { kind: 'ok'; id: string }
   | { kind: 'scan'; id: string }
   | { kind: 'dropped' }
   /** The other side learns that it went, but not who has it or what was inside. */
@@ -142,6 +160,9 @@ export type ClientMsg =
   | { t: 'start' }
   | { t: 'end' }
   | { t: 'again' }
+  | { t: 'pause'; help?: boolean }
+  | { t: 'ok' }
+  | { t: 'carryOn' }
   | { t: 'catch'; tag?: string }
   | { t: 'caught' }
   | { t: 'ghost' }

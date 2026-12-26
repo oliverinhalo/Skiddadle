@@ -141,6 +141,99 @@ async function friends() {
   await bob.locator('.waiting-line').waitFor();
 }
 
+/** Two phones, two rounds: stop for someone who needs help, keep score, and set up the same game again. */
+async function rounds() {
+  const ada = await phone('rounds-ada');
+  await ada.goto(SITE);
+  await ada.press('Start a game');
+  await ada.getByLabel('Your name').fill('Ada');
+  await ada.press('Make the game');
+  await ada.locator('.big-code').waitFor();
+  const code = new URL(ada.url()).pathname.slice(1);
+  const bob = await phone('rounds-bob', { at: metres(90, 40), colorScheme: 'dark' });
+  await bob.goto(`${SITE}/${code}`);
+  await bob.getByLabel('Your name').fill('Bob');
+  await bob.press('Join game');
+  await bob.locator('.waiting-line').waitFor();
+
+  await ada.locator('.zone-card').click();
+  await ada.press('Use this zone');
+  await ada.getByText(/^Zone set/).waitFor();
+  await ada.getByRole('button', { name: /^Ada plays/ }).click();
+  await ada.press('Start the game');
+  await ada.locator('.reveal').waitFor();
+  await bob.locator('.reveal').waitFor({ state: 'detached' });
+
+  await bob.press('Menu');
+  await bob.getByRole('button', { name: 'Hold if you need help' }).hover();
+  await bob.mouse.down();
+  await bob.getByText('Everyone can see you').waitFor();
+  await bob.mouse.up();
+  await ada.getByRole('button', { name: /^Bob needs help .* away$/ }).waitFor();
+  await ada.locator('.pip-runner.exposed b').waitFor();
+  const stopped = await ada.locator('.clock b').textContent();
+  await ada.waitForTimeout(2200);
+  assert.equal(await ada.locator('.clock b').textContent(), stopped, 'the clock ran during a pause');
+  await ada.screenshot({ path: `${SHOTS}/help-host.png` });
+  await bob.screenshot({ path: `${SHOTS}/help-runner.png` });
+  await bob.press('I am OK now');
+  await bob.getByText('Ada will start the clock again', { exact: false }).waitFor();
+  await ada.screenshot({ path: `${SHOTS}/paused.png` });
+  await ada.press('Carry on');
+  await bob.locator('.paused').waitFor({ state: 'detached' });
+  await ada.locator('.pip-runner').first().waitFor({ state: 'detached' });
+
+  for (let round = 1; round <= 2; round++) {
+    await ada.press('Menu');
+    await ada.press('End game');
+    await ada.press('End it for everyone');
+    await ada.getByRole('heading', { name: 'Runners win' }).waitFor();
+    if (round === 2) break;
+    await ada.press('Play again');
+    await bob.getByText(/3 points/).waitFor();
+    await ada.press('Start the game');
+    await ada.locator('.side-chip').waitFor();
+    await ada.locator('.reveal').waitFor({ state: 'detached' });
+  }
+  await bob.getByRole('heading', { name: 'After 2 rounds' }).waitFor();
+  assert.deepEqual(await bob.locator('.table li').allTextContents(), ['1Bob6', '2Ada0']);
+  await bob.waitForTimeout(600);
+  await bob.screenshot({ path: `${SHOTS}/rounds.png` });
+
+  await ada.press('Leave');
+  await ada.press('Start a game');
+  await ada.locator('.big-code').waitFor();
+  await ada.getByRole('button', { name: /^Same as last time/ }).waitFor();
+  await ada.screenshot({ path: `${SHOTS}/last-time.png` });
+  await ada.press(/^Same as last time/);
+  await ada.getByText(/^Zone set/).waitFor();
+}
+
+/** A screen that breaks mid-game brings itself back once, then stops and offers a way in. */
+async function recovery() {
+  const page = await phone('recovery');
+  await page.goto(SITE);
+  await page.press('Play against bots');
+  await page.getByText(/^Zone set/).waitFor();
+  await page.press('Start the game');
+  await page.locator('.side-chip').waitFor();
+  // Every screen formats its clocks with this, so breaking it breaks the screen.
+  const sabotage = () => page.evaluate(() => {
+    String.prototype.padStart = () => { throw new Error('sabotage'); };
+  });
+  let loads = 0;
+  page.on('load', () => loads++);
+  await sabotage();
+  await page.waitForEvent('load');
+  await page.locator('.side-chip').waitFor();
+  assert.equal(loads, 1);
+  await sabotage();
+  await page.getByRole('heading', { name: 'Something went wrong' }).waitFor();
+  await page.screenshot({ path: `${SHOTS}/recovery.png` });
+  await page.press('Get back in');
+  await page.locator('.side-chip').waitFor();
+}
+
 /** One phone against bots, until the first supply drop has landed. */
 async function practice() {
   const solo = await phone('solo', { colorScheme: 'dark' });
@@ -187,6 +280,9 @@ async function layouts() {
     await page.locator('.side-chip').waitFor();
     await page.locator('.reveal').waitFor({ state: 'detached' });
     await fits('game');
+    await page.press('Menu');
+    await fits('menu');
+    await page.press('Close');
     await page.screenshot({ path: `${SHOTS}/game-${viewport.width}.png` });
   }
 }
@@ -234,7 +330,7 @@ try {
   assert.match(html, /og:title" content="Join game BCDFG on Skiddadle"/);
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
-  const runs = { friends, practice, layouts, updates };
+  const runs = { friends, rounds, recovery, practice, layouts, updates };
   const only = process.argv[2];
   await Promise.all(Object.entries(runs).filter(([name]) => !only || name === only).map(async ([name, run]) => {
     const from = Date.now();

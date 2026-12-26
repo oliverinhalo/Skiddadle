@@ -53,6 +53,9 @@ class Phone {
       }
     };
   }
+  hangUp() {
+    this.ws.close();
+  }
   send(m: ClientMsg) {
     this.ws.send(JSON.stringify(m));
   }
@@ -154,6 +157,16 @@ it('plays a game without leaking a runner, and survives a crash', async () => {
   stranger.send({ t: 'replay' });
   await sleep(500);
   expect(stranger.log.some((m) => m.t === 'replay')).toBe(false);
+
+  // Bob's phone is asleep when the next round is set up, and still gets back in.
+  bob2.hangUp();
+  await again.until(() => !again.state!.players.find((p) => p.id === bob.id)!.online, 'Bob asleep');
+  again.send({ t: 'again' });
+  await again.until(() => again.state!.game.phase === 'lobby', 'the lobby');
+  expect(again.state!.players.some((p) => p.id === bob.id)).toBe(false);
+  const bob3 = new Phone(code, { t: 'resume', token: bob.token });
+  await bob3.until(() => bob3.state, 'Bob awake');
+  expect(bob3.id).toBe(bob.id);
 }, 60_000);
 
 it('keeps one connection per player, and closes the door on kicked ones', async () => {
