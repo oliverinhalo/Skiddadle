@@ -8,6 +8,7 @@ import type { MapEngine } from '../map/engine';
 import { net } from '../net';
 import { isIOS, joinLink, native, shareGame, store } from '../platform';
 import { metres, minutes, seconds } from '../ui/format';
+import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
 import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, toast, useClearance } from '../ui/kit';
 import { toggleTheme, useTheme } from '../ui/theme';
@@ -302,8 +303,8 @@ function Players({ state }: { state: StateMsg }) {
   );
 }
 
-function Rules({ settings: s, zone, playerCount }: { settings: Settings; zone: Zone | null; playerCount: number }) {
-  const set = (patch: Partial<Settings>) => net.send({ t: 'settings', patch });
+function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone | null; playerCount: number }) {
+  const [s, set] = useSettings(settings);
   const [more, setMore] = useState(false);
   const hunt = huntersFor(s, playerCount);
   const hunters = `${hunt} hunter${hunt === 1 ? '' : 's'}`;
