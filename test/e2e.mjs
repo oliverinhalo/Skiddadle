@@ -309,6 +309,16 @@ async function practice() {
   await solo.goto(SITE);
   await solo.press('Play against bots');
   await solo.getByText(/^Zone set/).waitFor();
+  // Going back closes whatever is on top, then goes up a page. It never drops anyone out by surprise.
+  const sheet = (name) => solo.getByRole('heading', { name, exact: true });
+  await solo.goBack();
+  await sheet('Leave this game?').waitFor();
+  await solo.goBack();
+  await sheet('Leave this game?').waitFor({ state: 'detached' });
+  await solo.locator('.zone-card').click();
+  await solo.getByText('Use this zone').waitFor();
+  await solo.goBack();
+  await solo.getByText(/^Zone set/).waitFor();
   // The last circle is drawn to size, and grows with the rule.
   const wide = async () => Number((await solo.locator('.ghost-tag').textContent()).match(/\d+/)[0]);
   const before = await wide();
@@ -319,11 +329,19 @@ async function practice() {
   await solo.press('Start the game');
   await solo.locator('.side-chip.side-hunter').waitFor();
   assert.equal(await solo.locator('.ghost-tag').count(), 0, 'the preview stays out of the game');
+  await solo.goBack();
+  await sheet('Menu').waitFor();
+  await solo.goBack();
+  await sheet('Menu').waitFor({ state: 'detached' });
   await solo.locator('.targets li').first().waitFor({ timeout: 50_000 });
   await solo.press('Menu');
   await solo.press('End game');
   await solo.press('End it for everyone');
   await solo.getByRole('heading', { name: 'Runners win' }).waitFor();
+  await solo.goBack();
+  await sheet('Leave this game?').waitFor();
+  await solo.press('Leave game');
+  await solo.getByRole('button', { name: 'Play against bots' }).waitFor();
 }
 
 /** The smallest phone we support, and a laptop: nothing may spill sideways. */

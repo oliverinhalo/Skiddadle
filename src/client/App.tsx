@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { cleanCode, isCode } from '../shared/protocol';
+import { goBack } from './back';
 import { locator } from './location';
 import { net, useNet } from './net';
 import { native } from './platform';
@@ -21,7 +22,13 @@ export function App() {
   useEffect(() => {
     const go = () => net.visit(codeIn(location.pathname.slice(1)));
     go();
-    window.addEventListener('popstate', go);
+    // In a browser, going back means the same as in the app. It has left the address already, so put that back.
+    const popped = () => {
+      if (!net.get().state || !goBack()) return go();
+      const { code } = net.get();
+      if (code) history.pushState(null, '', `/${code}`);
+    };
+    window.addEventListener('popstate', popped);
     const idle = setTimeout(loadGame, 1500);
     const offError = net.onError((msg) => toast(msg, 'warn'));
     let offBack = () => {};
@@ -32,10 +39,10 @@ export function App() {
           const code = codeIn(new URL(url).pathname.slice(1));
           if (code) net.visit(code);
         });
-        // Android's back gesture should not drop anyone out of a running game.
+        // Close what is open, then go up a page. Only the first screen leads out of the app.
         const back = await Shell.addListener('backButton', () => {
-          const { code, state } = net.get();
-          if (code && !state) net.visit(null);
+          if (goBack()) return;
+          if (net.get().code) net.visit(null);
           else void Shell.minimizeApp();
         });
         offBack = () => {
@@ -45,7 +52,7 @@ export function App() {
       });
     }
     return () => {
-      window.removeEventListener('popstate', go);
+      window.removeEventListener('popstate', popped);
       clearTimeout(idle);
       offError();
       offBack();

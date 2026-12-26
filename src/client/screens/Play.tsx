@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { type Ping, type PublicPlayer, type Role, SAYINGS, type Saying, type StateMsg } from '../../shared/protocol';
 import { circleAt, edgeDistance } from '../../shared/zone';
+import { useBack } from '../back';
 import { Facing, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
 import { type Sound, buzzOn, canBuzz, notify, play, setBuzz, setSound, soundOn } from '../fx';
 import { locator, useMe } from '../location';
@@ -42,6 +43,9 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   /** What the next tap on the map puts there. */
   const [placing, setPlacing] = useState<'decoy' | 'mark' | null>(null);
   const [pocket, setPocket] = useState(false);
+  // Never straight out of a running game. Leaving is in the menu.
+  useBack(() => setOpen('menu'));
+  useBack(() => setPlacing(null), !!placing);
   const [walked, setWalked] = useState(false);
 
   const hiding = game.phase === 'hiding';
@@ -563,6 +567,8 @@ function Pocket({ role, left, hiding, outside, nearest, me, now, map, onOpen }: 
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useDialog(ref);
+  // Easily done by accident in a pocket, so it does nothing.
+  useBack(() => {});
   useEffect(() => {
     map.asleep = true;
     return () => {
