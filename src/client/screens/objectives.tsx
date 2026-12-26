@@ -58,10 +58,10 @@ export function Modes({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
   return <>
     <div className="modes">
       <button type="button" aria-pressed={goals > 0} onClick={() => set({ objectives: goals ? 0 : Math.min(5, most) })}>
-        <b>Objectives</b><small>Spots for runners to reach</small>
+        <b>Objectives</b><small>Places runners must reach</small>
       </button>
       <button type="button" aria-pressed={s.compassOnly} onClick={() => set({ compassOnly: !s.compassOnly })}>
-        <b>Compass only</b><small>No spots for hunters</small>
+        <b>Compass only</b><small>Hunters only get directions</small>
       </button>
     </div>
     {goals > 0 && (
