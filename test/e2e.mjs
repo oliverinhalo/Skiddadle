@@ -491,6 +491,7 @@ async function rescue() {
   await ada.press('Catch a runner');
   await type(again);
   await ada.locator('.problem').getByText(/^Bob was only just set free\. Wait \d+ seconds?\.$/).waitFor();
+  assert.equal(await ada.locator('.toast', { hasText: 'only just set free' }).count(), 0, 'the same problem was told twice');
   await ada.press('Close');
   // The map comes back by itself, because by then the hunters matter more. The code is still there.
   await bob.locator('.free-screen').waitFor({ state: 'detached', timeout: 6000 });
@@ -792,8 +793,8 @@ async function layouts() {
 async function updates() {
   const page = await phone('updates');
   await page.clock.install();
-  let loads = 0;
-  page.on('load', () => loads++);
+  let opened = 0;
+  page.on('request', (r) => r.isNavigationRequest() && opened++);
   await page.goto(SITE);
   await page.route('**/version.json', (route) => route.fulfill({ json: { build: 'newer' } }));
 
@@ -801,17 +802,21 @@ async function updates() {
   await page.getByText(/^Zone set/).waitFor();
   await page.press('Start the game');
   await page.locator('.side-chip').waitFor();
+  const asked = page.waitForResponse('**/version.json');
   await page.clock.fastForward('06:00');
+  await asked;
+  await page.clock.fastForward('00:30');
   await page.waitForTimeout(1500);
-  assert.equal(loads, 1, 'the page reloaded during a game');
+  assert.equal(opened, 1, 'the page reloaded during a game');
 
   await page.press('Menu');
   await page.press('Leave game');
   await page.press('Yes, leave');
   await page.getByRole('button', { name: 'Start a game' }).waitFor();
+  // Our service worker gives a busy server 3 seconds before it shows the page it kept.
+  const moved = page.waitForEvent('load', { timeout: 10_000 });
   await page.clock.fastForward('00:30');
-  await page.waitForTimeout(1500);
-  assert.equal(loads, 2, 'the page did not move to the new version');
+  await moved.catch(() => assert.fail('the page did not move to the new version'));
 }
 
 let failed = false;
