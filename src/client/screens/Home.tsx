@@ -260,6 +260,8 @@ function Help({ onClose }: { onClose: () => void }) {
         <li><span><b>Hunt.</b> Every few minutes a ping shows hunters where each runner is at that moment. Runners see the hunters live.</span></li>
         <li><span><b>Close in.</b> The zone keeps shrinking. Stay outside too long and hunters see you live.</span></li>
         <li><span><b>Grab supply drops.</b> They land in the zone, and the first player there gets a power-up.</span></li>
+        <li><span><b>Stick together.</b> Hold the button to talk to your side, or write if you need to keep quiet. The other side gets none of it.</span></li>
+        <li><span><b>Follow the compass.</b> It points to the nearest player or objective, and turns with your phone.</span></li>
         <li><span><b>Catch.</b> Touch a runner, then type the 4 digits on their screen. If anyone is still free when time is up, the runners win.</span></li>
         <li><span><b>Mix it up.</b> The host can add objectives for the runners to reach in time, or give the hunters only a compass to go by.</span></li>
       </ol>

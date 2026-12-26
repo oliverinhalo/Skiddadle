@@ -58,7 +58,8 @@ const net = {
 vi.mock('../../src/client/net', () => ({ net }));
 vi.mock('../../src/client/fx', () => ({ play() {}, speaker: () => ctx }));
 vi.mock('../../src/client/voice', () => ({ speakUnder() {} }));
-vi.mock('../../src/client/platform', () => ({ store: { get: (_: string, d: unknown) => d, set() {} } }));
+const app = vi.hoisted(() => ({ old: false }));
+vi.mock('../../src/client/platform', () => ({ store: { get: (_: string, d: unknown) => d, set() {} }, get tooOldToTalk() { return app.old; } }));
 vi.mock('react', () => ({}));
 
 /** The microphone hears someone for a while. Pieces of 1024 samples come every 21 ms. */
@@ -226,6 +227,17 @@ describe('talking', () => {
     await speak(61_000);
     expect(told()).toEqual([true, false]);
     expect(cuts).toEqual(['long']);
+  });
+
+  it('asks for the new app where the old one has no way to use a microphone', async () => {
+    app.old = true;
+    const { radio, troubles } = await start();
+    radio.press('team');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(troubles).toEqual(['old']);
+    expect(tracks).toEqual([]);
+    expect(radio.get().to).toBeNull();
+    app.old = false;
   });
 
   it('says why when the microphone is refused, and can be pressed again', async () => {
