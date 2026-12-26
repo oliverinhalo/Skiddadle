@@ -28,7 +28,8 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const now = useClock(500);
   const panel = useRef<HTMLDivElement>(null);
   const hud = useRef<HTMLDivElement>(null);
-  const [follow, setFollow] = useState(false);
+  /** Off, keeping me in the middle, or also turning the map to face the way I am going. */
+  const [follow, setFollow] = useState<false | 'centre' | 'ahead'>(false);
   const [open, setOpen] = useState<'menu' | 'catch' | 'caught' | 'say' | null>(null);
   const [placing, setPlacing] = useState(false);
   const [walked, setWalked] = useState(false);
@@ -106,7 +107,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   }, [map, pings]);
 
   useEffect(() => {
-    if (follow && me) map.goTo(me);
+    if (follow && me) map.goTo(me, undefined, { bearing: follow === 'ahead' ? (me.heading ?? undefined) : undefined });
   }, [follow, me?.lat, me?.lng]);
   useEffect(() => {
     map.onPan = () => setFollow(false);
@@ -201,10 +202,15 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
 
       <div className="map-tools">
         <IconButton icon="frame" label="Show the whole zone" onClick={() => { setFollow(false); map.fitZone({ pitch: PITCH }); }} />
-        <IconButton icon="target" label="Follow me" className={follow ? 'on' : ''} onClick={() => {
-          setFollow(true);
-          if (me) map.goTo(me, 16.5);
-        }} />
+        <IconButton icon={follow === 'ahead' ? 'arrow' : 'target'} className={follow ? 'on' : ''}
+          label={!follow ? 'Follow me' : follow === 'centre' ? 'Turn the map as I move' : 'Keep north at the top'}
+          onClick={() => {
+            const next = follow === 'centre' ? 'ahead' : 'centre';
+            setFollow(next);
+            if (!me) return;
+            if (next === 'ahead') toast(me.heading === null ? 'The map will turn once you start moving' : 'The map turns as you move');
+            map.goTo(me, follow ? undefined : 16.5, { bearing: next === 'ahead' ? (me.heading ?? undefined) : 0 });
+          }} />
         {you.role !== 'out' && team > 0 && <IconButton icon="say" label="Call to your team" onClick={() => setOpen('say')} />}
       </div>
 
@@ -229,10 +235,13 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           <HunterPanel state={state} me={me} now={now} targets={runners} hiding={hiding} bearingOf={map.map.getBearing()}
             onPick={(at) => { setFollow(false); map.goTo(at, 16.5); }} onCatch={() => setOpen('catch')} />
         ) : (
-          <p className="watching">You are out of this one. Watch the hunt from here{players.find((p) => p.id === you.id)?.startRole === 'out' ? ', or ask the host to give you a side' : ''}.</p>
+          <p className="watching">{players.find((p) => p.id === you.id)?.startRole === 'out'
+            ? 'This game started without you. Ask the host to give you a side and the map comes alive.'
+            : 'You are out of this one. Watch the hunt from here.'}</p>
         )}
       </div>
 
+      {deadline - now < 11_500 && <LastSeconds at={deadline} />}
       <RoleReveal role={you.role} startedAt={game.startedAt} now={now} />
       {open === 'say' && you.role !== 'out' && <SaySheet role={you.role} onClose={() => setOpen(null)} />}
       {open === 'menu' && <Menu state={state} onClose={() => setOpen(null)} />}
@@ -397,6 +406,17 @@ function SaySheet({ role, onClose }: { role: 'hunter' | 'runner'; onClose: () =>
       <p className="aside">Only {role === 'hunter' ? 'the other hunters' : 'the other runners'} hear this.</p>
     </Sheet>
   );
+}
+
+/** The last ten seconds of the head start, and of the game, fill the map. */
+function LastSeconds({ at }: { at: number }) {
+  const now = useClock(100); // So that the beeps are even.
+  const n = Math.ceil((at - now) / 1000);
+  const on = n > 0 && n <= 10;
+  useEffect(() => {
+    if (on) play('tick');
+  }, [n, on]);
+  return on ? <div className="last-seconds" aria-hidden="true"><b key={n}>{n}</b></div> : null;
 }
 
 const REVEAL = 4200;

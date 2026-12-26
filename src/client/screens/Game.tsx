@@ -6,7 +6,7 @@ import { notify, play } from '../fx';
 import { locator, useMe } from '../location';
 import { MapEngine } from '../map/engine';
 import { net, useNet } from '../net';
-import { SERVER, keepAwake } from '../platform';
+import { SERVER, keepAwake, native } from '../platform';
 import { toast } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { Lobby } from './Lobby';
@@ -51,6 +51,17 @@ export function Game({ state }: { state: StateMsg }) {
     locator.share(running && you.role !== 'out');
     void keepAwake(running);
   }, [running, you.role]);
+  // A browser stops sharing location when the phone locks. Say so, or nobody would know why they were caught.
+  useEffect(() => {
+    if (!running || native || game.practice || you.role === 'out') return;
+    let left = 0;
+    const turn = () => {
+      if (document.visibilityState === 'hidden') left = Date.now();
+      else if (left && Date.now() - left > 15_000) toast('Your location was paused while you were away. Keep this page open.', 'warn');
+    };
+    document.addEventListener('visibilitychange', turn);
+    return () => document.removeEventListener('visibilitychange', turn);
+  }, [running, game.practice, you.role]);
   useEffect(() => () => {
     locator.share(false);
     void keepAwake(false);

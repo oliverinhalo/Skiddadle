@@ -45,7 +45,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
         const near = locator.get().me ?? at;
         if (near) {
           setStart(near);
-          map.goTo(near, 14.5, true);
+          map.goTo(near, 14.5, { instant: true });
         }
         // Practice should be one tap from playing.
         if (game.practice && you.host) {

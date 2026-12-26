@@ -4,8 +4,11 @@ import type { PublicPlayer, StateMsg, Track } from '../../shared/protocol';
 import { zoneStateAt } from '../../shared/zone';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { net, useNet } from '../net';
+import { native } from '../platform';
 import { clock, metres } from '../ui/format';
-import { IconButton, useClearance } from '../ui/kit';
+import { Icon } from '../ui/icons';
+import { IconButton, Sheet, toast, useClearance } from '../ui/kit';
+import { drawPoster } from './poster';
 
 /** However long the game was, its replay takes about this long. */
 const REPLAY_SECONDS = 30;
@@ -88,6 +91,16 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     map.setTrails(trails);
   }, [map, replay, at]);
 
+  // The server sends the routes only to people who played.
+  const tookPart = players.find((p) => p.id === state.you.id)?.startRole !== 'out';
+  const [poster, setPoster] = useState<{ blob: Blob; url: string } | null>(null);
+  useEffect(() => () => void (poster && URL.revokeObjectURL(poster.url)), [poster]);
+  const makePoster = async () => {
+    const blob = replay && (await drawPoster(state, replay).catch(() => null));
+    if (blob) setPoster({ blob, url: URL.createObjectURL(blob) });
+    else toast('Could not make the picture. Try again.', 'warn');
+  };
+
   const survived = (p: PublicPlayer) => (p.caughtAt ?? game.endedAt) - game.startedAt;
   const { runners, hunters, badges } = useMemo(() => {
     const played = players.filter((p) => p.startRole !== 'out');
@@ -135,15 +148,18 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         <h1>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
         <p>{game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`}</p>
       </header>
-      <div className="replay">
-        <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause replay' : 'Play replay'} onClick={() => {
-          if (at >= 1) setAt(0);
-          setPlaying(!playing);
-        }} />
-        <input type="range" min={0} max={1000} value={Math.round(at * 1000)} aria-label="Replay position"
-          aria-valuetext={clock(at * span)} onChange={(e) => { setPlaying(false); setAt(Number(e.target.value) / 1000); }} />
-        <output>{clock(at * span)}</output>
-      </div>
+      {tookPart ? <>
+        <div className="replay">
+          <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause replay' : 'Play replay'} onClick={() => {
+            if (at >= 1) setAt(0);
+            setPlaying(!playing);
+          }} />
+          <input type="range" min={0} max={1000} value={Math.round(at * 1000)} aria-label="Replay position"
+            aria-valuetext={clock(at * span)} onChange={(e) => { setPlaying(false); setAt(Number(e.target.value) / 1000); }} />
+          <output>{clock(at * span)}</output>
+        </div>
+        <button type="button" className="button poster-button" disabled={!replay} onClick={makePoster}><Icon name="share" /> Share the result</button>
+      </> : <p className="aside latecomer">You joined after this game, so its map stays private. You are in for the next one.</p>}
       <section>
         <h2>Runners</h2>
         <ul className="players scores">{runners.map(row)}</ul>
@@ -156,6 +172,23 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
           : <p>Stay here to play again when the host is ready.</p>}
         <button type="button" className="button" onClick={() => net.leave()}>Leave</button>
       </footer>
+      {poster && <PosterSheet {...poster} onClose={() => setPoster(null)} />}
     </div>
+  );
+}
+
+function PosterSheet({ blob, url, onClose }: { blob: Blob; url: string; onClose: () => void }) {
+  const file = new File([blob], 'skiddadle.png', { type: 'image/png' });
+  const canShare = !!navigator.canShare?.({ files: [file] });
+  return (
+    <Sheet title="The whole chase" onClose={onClose} className="poster-sheet">
+      <img src={url} alt="Poster showing who won and everyone's route" />
+      <p className="aside">It shows the shape of the game, with no streets or place names.</p>
+      {canShare ? (
+        <button type="button" className="slab go" onClick={() => navigator.share({ files: [file] }).catch(() => {})}>Share <Icon name="share" size={28} /></button>
+      ) : native ? <p className="aside">Take a screenshot to share it from the app.</p> : (
+        <a className="slab go" href={url} download="skiddadle.png">Save the picture <Icon name="arrow" size={28} turn={180} /></a>
+      )}
+    </Sheet>
   );
 }

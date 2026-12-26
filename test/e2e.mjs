@@ -117,8 +117,11 @@ async function friends() {
   for (const digit of tag) await ada.locator('.keypad').getByRole('button', { name: digit, exact: true }).click();
   await bob.getByText(/You are out of this one/).waitFor();
 
-  // Losing the page mid-game puts you straight back in.
+  // Losing the page mid-game puts you straight back in, from the link or from the home page.
   await cat.reload();
+  await cat.locator('.side-chip.side-runner').waitFor();
+  await cat.goto(SITE);
+  await cat.press(`Back to game ${code}`);
   await cat.locator('.side-chip.side-runner').waitFor();
   await cat.press('Caught?');
   await cat.getByRole('button', { name: /Or hold/ }).hover();
@@ -128,6 +131,12 @@ async function friends() {
 
   for (const p of [ada, bob, cat]) await p.getByRole('heading', { name: 'Hunters win' }).waitFor();
   await ada.locator('.pip-hunter b').first().waitFor();
+  await ada.press('Share the result');
+  const poster = ada.getByAltText(/^Poster/);
+  await poster.waitFor();
+  assert.deepEqual(await poster.evaluate((img) => img.decode().then(() => [img.naturalWidth, img.naturalHeight])), [1080, 1350]);
+  await ada.screenshot({ path: `${SHOTS}/poster.png` });
+  await ada.press('Close');
   await ada.press('Play again');
   await bob.locator('.waiting-line').waitFor();
 }
@@ -220,6 +229,11 @@ try {
   assert.equal(links[0].target.package_name, 'app.skiddadle');
   const page = await fetch(`${SITE}/BCDFG`);
   assert.equal(page.headers.get('x-frame-options'), 'DENY');
+  // Chat apps show these beside a shared link.
+  const html = await page.text();
+  assert.match(html, /og:title" content="Join game BCDFG on Skiddadle"/);
+  assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
+  assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   const runs = { friends, practice, layouts, updates };
   const only = process.argv[2];
   await Promise.all(Object.entries(runs).filter(([name]) => !only || name === only).map(async ([name, run]) => {

@@ -147,6 +147,13 @@ it('plays a game without leaking a runner, and survives a crash', async () => {
   await again.until(() => again.log.some((m) => m.t === 'replay'), 'replay');
   const replay = again.log.find((m) => m.t === 'replay')!;
   expect(Object.keys(replay.replay.tracks)).toEqual(expect.arrayContaining([ada.id, bob.id, cat.id]));
+
+  // Someone who only found the code gets the result, but nobody's route.
+  const stranger = new Phone(code, { t: 'join', name: 'Eve' });
+  await stranger.until(() => stranger.state, 'stranger in');
+  stranger.send({ t: 'replay' });
+  await sleep(500);
+  expect(stranger.log.some((m) => m.t === 'replay')).toBe(false);
 }, 60_000);
 
 it('keeps one connection per player, and closes the door on kicked ones', async () => {
@@ -168,3 +175,12 @@ it('keeps one connection per player, and closes the door on kicked ones', async 
   await back.until(() => back.closed, 'refusal');
   expect(ada.state!.players).toHaveLength(1);
 });
+
+it('turns away one address that keeps guessing codes', async () => {
+  const guess = () => fetch(`${URL}/api/games/ZZZZZ`, { headers: { 'cf-connecting-ip': '203.0.113.9' } }).then((r) => r.status);
+  const answers = new Set<number>();
+  // The limit counts whole minutes, so two rounds cover starting at the end of one.
+  for (let i = 0; i < 14 && !answers.has(429); i++) for (const s of await Promise.all(Array.from({ length: 50 }, guess))) answers.add(s);
+  expect(answers).toContain(429);
+  expect(answers).toContain(404);
+}, 60_000);

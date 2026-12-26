@@ -8,11 +8,17 @@
     "binding": "ASSETS",
     // Links like /ABCDE open the app, which reads the code from the address.
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    // Pages go through the Worker so that shared links can carry a preview. Files do not.
+    "run_worker_first": ["/*", "!/assets/*", "!/*.png", "!/*.svg", "!/*.json", "!/*.webmanifest"]
   },
   "durable_objects": {
     "bindings": [{ "name": "GAMES", "class_name": "GameRoom" }]
   },
+  // Stops one address from making games, searching, or guessing game codes without end.
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "7001", "simple": { "limit": 40, "period": 60 } },
+    { "name": "DOOR", "namespace_id": "7002", "simple": { "limit": 300, "period": 60 } }
+  ],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameRoom"] }],
   "observability": { "enabled": true }
 }
