@@ -68,6 +68,8 @@ export interface LivePlugin {
 }
 export const Live = registerPlugin<LivePlugin>('Live');
 export const hasLive = native && Capacitor.isPluginAvailable('Live');
+/** Apps from before the live view never asked for the microphone, so nothing in the phone's settings can allow it. */
+export const tooOldToTalk = native && !hasLive;
 
 /** An iPhone showing the website in a browser, rather than from its own icon. */
 export const iPhoneBrowser =

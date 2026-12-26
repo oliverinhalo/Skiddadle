@@ -50,11 +50,17 @@ class Net {
   private retryTimer = 0;
   private heardAt = 0;
   private skew = -Infinity;
+  /** Games left behind that may not know it yet, by code, with the key this phone had there. */
+  private left = store.get<Record<string, string>>('left', {});
+  private parting = false;
   /** Kept out of React: these move many times a second and only the map cares. */
   live: LivePositions = {};
 
   constructor() {
-    setInterval(() => this.beat(), 5000);
+    setInterval(() => {
+      this.beat();
+      void this.sayGoodbyes();
+    }, 5000);
     const wake = () => document.visibilityState === 'visible' && this.check();
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', () => this.check());
@@ -160,8 +166,32 @@ class Net {
 
   leave() {
     this.send({ t: 'leave' });
-    if (this.snap.code) this.remember(this.snap.code, null);
+    const { code } = this.snap;
+    const token = code && this.token(code);
+    if (token) {
+      this.setLeft({ ...this.left, [code]: token });
+      this.remember(code, null);
+    }
     this.visit(null);
+    void this.sayGoodbyes();
+  }
+
+  private setLeft(left: Record<string, string>) {
+    this.left = left;
+    store.set('left', left);
+  }
+
+  /** The line may have been dead when someone left, so say it once more by another way, until the server answers. */
+  private async sayGoodbyes() {
+    if (this.parting) return;
+    this.parting = true;
+    for (const [code, token] of Object.entries(this.left)) {
+      const res = await fetch(`${SERVER}/api/games/${code}/leave`, { method: 'POST', headers: { authorization: `Bearer ${token}` } }).catch(() => null);
+      if (!res || res.status === 429 || res.status >= 500) continue;
+      const { [code]: said, ...rest } = this.left;
+      if (said === token) this.setLeft(rest);
+    }
+    this.parting = false;
   }
 
   dismissBye() {

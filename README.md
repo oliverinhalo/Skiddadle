@@ -4,7 +4,7 @@
 
 Real-world hide and seek on a live map. One person starts a game and shares a five-letter code. Friends join from any phone, the host draws the zone, and the hunt is on.
 
-![Home, lobby, hunter, runner at night, and results](docs/screens.png)
+![Home, a hunter's map, a runner's compass at night, talking to everyone, and results](docs/screens.png)
 
 - **Runners** see the hunters live, and try to outlast the clock.
 - **Hunters** get a frozen snapshot of every runner at each ping, and nothing in between.
@@ -20,7 +20,7 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Outside the app**, the Android app shrinks to a small floating map when you leave it, and the game counts down on the lock screen. The iPhone app does the same on the lock screen and in the Dynamic Island.
 - **Pocket screen** turns the phone black with just the clock and the nearest player, so nothing is pressed by accident.
 - **Pause and help**: the host can pause everything. Anyone playing can hold **Hold if you need help** in the menu, which stops the game and shows everyone where they are.
-- **Rounds**: play again with the same code and points add up: 3 for getting away, 1 for each catch. Random hunters are picked from whoever has hunted least.
+- **Rounds**: play again with the same code and points add up: 3 for getting away, 1 for each catch and 1 for each objective. Random hunters are picked from whoever has hunted least.
 - **Afterwards**, watch the whole game replay on the map, jump to the first catch or the closest shave, and share a poster of the chase with no streets or place names on it.
 
 The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.

@@ -140,6 +140,14 @@ it('plays a game without leaking a runner, and survives a crash', async () => {
   expect(ada.state!.pings[bob.id][0]).toMatchObject({ lat: 51.50111, lng: -0.10222 });
   expect(ada.state!.live).toEqual({});
 
+  // The path of someone who left with no signal, once they have some again.
+  const leave = (token: string) => fetch(`${URL}/api/games/${code}/leave`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+  expect((await leave('wrong')).status).toBe(401);
+  expect((await leave(cat.token)).status).toBe(200);
+  await cat.until(() => cat.closed, 'close');
+  await ada.until(() => ada.state!.players.find((p) => p.id === cat.id)!.role === 'out', 'Cat out');
+  expect((await leave(cat.token)).status).toBe(401);
+
   await down();
   await up();
   const again = new Phone(code, { t: 'resume', token: ada.token });
