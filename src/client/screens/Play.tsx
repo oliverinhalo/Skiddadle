@@ -7,13 +7,14 @@ import { locator, useMe } from '../location';
 import type { MapEngine, Pip, Trail } from '../map/engine';
 import { Nearness } from '../near';
 import { net } from '../net';
-import { isIOS } from '../platform';
+import { isIOS, native } from '../platform';
 import { clock, metres, useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { Digits, HoldButton, IconButton, Segmented, Sheet, toast, useClearance } from '../ui/kit';
+import { Digits, HoldButton, IconButton, Segmented, Sheet, Toasts, toast, untoast, useClearance, useDialog } from '../ui/kit';
+import { placeNames } from '../ui/labels';
 import { statusBarOn, toggleTheme, useTheme } from '../ui/theme';
 
-const PITCH = 48;
+const PITCH = 30;
 
 interface Target {
   p: PublicPlayer;
@@ -50,14 +51,19 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   useLayoutEffect(() => {
     map.setZone(game.zone, game.live, pause ? () => pause.at : undefined);
   }, [map, state]);
-  // The map, tools and messages all sit below the scoreboard, whatever it is showing.
+  // Messages sit below the scoreboard and the map tools above the panel, however tall those are just now.
   useLayoutEffect(() => {
     const root = document.documentElement.style;
-    const watch = new ResizeObserver(() => root.setProperty('--hud', `${hud.current?.offsetHeight ?? 0}px`));
+    const watch = new ResizeObserver(() => {
+      root.setProperty('--hud', `${hud.current?.offsetHeight ?? 0}px`);
+      root.setProperty('--deck', `${panel.current?.offsetHeight ?? 0}px`);
+    });
     watch.observe(hud.current!);
+    watch.observe(panel.current!);
     return () => {
       watch.disconnect();
       root.removeProperty('--hud');
+      root.removeProperty('--deck');
     };
   }, []);
   useEffect(() => {
@@ -94,13 +100,15 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   useEffect(() => {
     const fade = (at: number) => Math.max(0.35, 1 - (now - at) / (game.settings.pingEvery * 1500));
+    // The list below the map says how old each ping is. On the map, only one that missed its turn does.
+    const old = (at: number) => now - at > game.settings.pingEvery * 1000 + 5000;
     const pips: Pip[] = [];
     for (const t of targets) {
       const side = t.p.role === 'hunter' ? 'hunter' : 'runner';
       pips.push(
         t.live
           ? { id: t.p.id, kind: side, side, label: t.p.name, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], ...t.at }
-          : { id: t.p.id, kind: 'ping', side, label: t.p.name, note: clock(now - t.when), fresh: fade(t.when), pulse: t.when, ...t.at },
+          : { id: t.p.id, kind: 'ping', side, label: t.p.name, note: old(t.when) ? clock(now - t.when) : undefined, fresh: fade(t.when), pulse: t.when, ...t.at },
       );
     }
     if (you.lastPing) {
@@ -118,6 +126,9 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     }
     map.setPips(pips);
   }, [map, state, me, now]);
+  useEffect(() => {
+    if (!pocket) placeNames(map.map.getContainer(), runner ? 'hunter' : 'runner');
+  }, [map, state, now, pocket, runner]);
 
   useEffect(() => {
     map.setTrails(
@@ -215,24 +226,31 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const home = me && you.outsideSince !== null ? circleAt(zone, now).c : null;
   const left = players.filter((p) => p.role === 'runner').length;
   const deadline = hiding ? game.hideUntil : game.endsAt;
+  const nameOf = (id: string) => byId.get(id)?.name ?? 'Someone';
+  // Said once, without the numbers beside it that change every second.
+  const urgent = pause
+    ? pause.help.length ? pause.help.map((id) => (id === you.id ? 'The game has stopped and your friends can see where you are.' : `${nameOf(id)} needs help.`)).join(' ') : 'Paused'
+    : you.outsideSince !== null ? 'You are outside the zone. Get back in.'
+    : gps === 'denied' ? 'Location is blocked' : '';
 
   return (
     <>
+      <p className="unseen" role="alert">{urgent}</p>
       <div className={`vignette ${you.outsideSince !== null ? 'out' : danger === 2 ? 'near' : ''}`} />
       <div className="hud" ref={hud}>
         <div className={`score side-${you.role}`}>
           <div className="board">
-            <div className={`clock ${deadline - now < 60_000 ? 'soon' : ''} ${pause ? 'held' : ''}`}>
-              <b><Digits>{clock(deadline - now)}</Digits></b>
+            <div className={`clock ${deadline - now < 60_000 ? 'soon' : ''} ${deadline - now > 3600_000 ? 'long' : ''} ${pause ? 'held' : ''}`}>
+              <b><Digits label={hiding ? 'Head start' : 'Time left'}>{clock(deadline - now)}</Digits></b>
             </div>
-            <div>
-              <span className={`side-chip side-${you.role}`}>{you.role === 'hunter' ? 'Hunter' : runner ? 'Runner' : 'Watching'}</span>
+            <div className="side">
+              <h1 className={`side-chip side-${you.role}`}>{you.role === 'hunter' ? 'Hunter' : runner ? 'Runner' : 'Watching'}</h1>
               <small>{pause ? 'Paused' : hiding ? 'Head start' : `${left} runner${left === 1 ? '' : 's'} left`}</small>
             </div>
             <div>
-              <Fact label="Ping" soon={game.nextPing - now < 10_000}><Digits>{clock(game.nextPing - now)}</Digits></Fact>
+              <Fact label="Ping" soon={game.nextPing - now < 10_000}><Digits label="Next ping in">{clock(game.nextPing - now)}</Digits></Fact>
               {zone.stages > 0 && (
-                now < zone.start ? <Fact label="Closes" soon={zone.start - now < 10_000}><Digits>{clock(zone.start - now)}</Digits></Fact>
+                now < zone.start ? <Fact label="Zone" soon={zone.start - now < 10_000}><Digits label="Closes in">{clock(zone.start - now)}</Digits></Fact>
                   : now < zone.end ? <Fact label="Zone" soon>closing</Fact>
                   : <Fact label="Zone">final</Fact>
               )}
@@ -242,7 +260,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           <i className="bar" style={{ transform: `scaleX(${Math.max(0, Math.min(1, (game.nextPing - now) / (game.settings.pingEvery * 1000)))})` }} />
         </div>
         {you.outsideSince !== null && (
-          <div className="alarm" role="alert">
+          <div className="alarm">
             {me && home && <Icon name="arrow" size={24} turn={bearing(me, home) - map.map.getBearing()} />}
             <span>
               <b>Get back in the zone</b>
@@ -253,10 +271,12 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           </div>
         )}
         {gps !== 'ok' && you.role !== 'out' && !game.practice && (
-          <button type="button" className="alarm gps" onClick={() => locator.start()}>
+          <button type="button" className="alarm gps" onClick={() => (gps === 'denied' && native ? locator.openSettings() : locator.start())}>
             <Icon name="target" size={22} />
             <span><b>{gps === 'denied' ? 'Location is blocked' : gps === 'asking' ? 'Finding you' : 'Your location is off'}</b>
-              <small>{gps === 'asking' ? 'Step into the open if this takes a while' : 'Tap to turn it on. The game needs it.'}</small></span>
+              <small>{gps === 'asking' ? 'Step into the open if this takes a while'
+                : gps === 'denied' ? (native ? 'Tap to allow it in your phone settings' : 'Allow it for this page in your browser settings')
+                : 'Tap to turn it on. The game needs it.'}</small></span>
           </button>
         )}
       </div>
@@ -281,24 +301,26 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           <PausePanel state={state} me={me} bearingOf={map.map.getBearing()} onPick={(at) => { setFollow(false); map.goTo(at, 16.5); }} />
         ) : <>
         {game.practice && !walked && !placing && you.role !== 'out' && <p className="armed">Tap the map to walk there.</p>}
-        {game.drop && !placing && you.role !== 'out' && (
+        {!placing && you.role !== 'out' && (game.drop || spot) && <div className="lines">
+        {game.drop && (
           <button type="button" className="drop-line" onClick={() => { setFollow(false); map.goTo(game.drop!, 16.5); }}>
             <Icon name="crate" /> <span>Supply drop</span>
             {me && <b><Icon name="arrow" size={18} turn={bearing(me, game.drop) - map.map.getBearing()} /> {metres(distance(me, game.drop))}</b>}
             <small>{clock(game.drop.until - now)}</small>
           </button>
         )}
-        {spot && !placing && (
+        {spot && (
           <button type="button" className={`drop-line mark-line side-${you.role}`} onClick={() => { setFollow(false); map.goTo(spot, 16.5); }}>
             <Icon name="flag" /> <span>{byId.get(marker!)?.name}’s mark</span>
             {me && <b><Icon name="arrow" size={18} turn={bearing(me, spot) - map.map.getBearing()} /> {metres(distance(me, spot))}</b>}
             <small>{clock(spot.until - now)}</small>
           </button>
         )}
+        </div>}
         {placing ? (
           <div className="placing">
             <span>{placing === 'mark'
-              ? <><b>Tap the map to mark a spot</b><small>Only your side will see it.</small></>
+              ? <><b>Tap the map to mark a spot</b><small>Only your team will see it.</small></>
               : <><b>Tap the map to place your decoy</b><small>Hunters will see you there at the next ping.</small></>}</span>
             <button type="button" className="button" onClick={() => setPlacing(null)}>Cancel</button>
           </div>
@@ -327,9 +349,9 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       {open === 'catch' && <CatchSheet state={state} onClose={() => setOpen(null)} />}
       {open === 'caught' && runner && (
         <Sheet title="Been caught?" onClose={() => setOpen(null)} className="tag-sheet">
-          <p className="aside">Show this to the hunter who tagged you.</p>
+          <p className="aside">Show this to the hunter who caught you.</p>
           <p className="tag-code">{you.tag}</p>
-          <HoldButton className="danger" onHeld={() => { net.send({ t: 'caught' }); setOpen(null); }}>Or hold to say you are caught</HoldButton>
+          <HoldButton className="slab course" onHeld={() => { net.send({ t: 'caught' }); setOpen(null); }}>Or hold to say you are caught</HoldButton>
         </Sheet>
       )}
     </>
@@ -353,7 +375,7 @@ function PausePanel({ state, me, bearingOf, onPick }: {
   const others = pause.help.filter((id) => id !== you.id);
   return (
     <div className={`paused ${pause.help.length ? 'help' : ''}`}>
-      <div role="alert">
+      <div className="calling">
         {helping && <p><b>Everyone can see you</b> The game has stopped and your friends know where you are. If someone is hurt, call the emergency services first.</p>}
         {others.map((id) => {
           const l = net.live[id];
@@ -389,11 +411,11 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDec
       <div className={`readout danger-${danger}`}>
         <div>
           <small>{nearest && !nearest.live ? `Hunter, ${clock(now - nearest.when)} ago` : 'Nearest hunter'}</small>
-          <b style={me && nearest ? looming(distance(me, nearest.at)) : undefined}>{me && nearest ? <><Icon name="arrow" size={20} turn={bearing(me, nearest.at) - bearingOf} /> {metres(distance(me, nearest.at))}</> : 'Unknown'}</b>
+          <b className={me && nearest ? '' : 'unknown'} style={me && nearest ? looming(distance(me, nearest.at)) : undefined}>{me && nearest ? <><Icon name="arrow" size={22} turn={bearing(me, nearest.at) - bearingOf} /> {metres(distance(me, nearest.at))}</> : 'Unknown'}</b>
         </div>
         <div>
           <small>{edge !== null && edge < 0 ? 'Outside zone by' : 'Zone edge'}</small>
-          <b>{edge === null ? 'Unknown' : metres(Math.abs(edge))}</b>
+          <b className={edge === null ? 'unknown' : ''}>{edge === null ? 'Unknown' : metres(Math.abs(edge))}</b>
         </div>
       </div>
       {you.armed && (
@@ -417,8 +439,8 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
   const { you, game } = state;
   return (
     <>
-      {hiding ? <p className="empty"><b>Stay put.</b> Runners are getting away. You are released in {clock(game.hideUntil - now)}.</p>
-        : !targets.length ? <p className="empty"><b>No positions yet.</b> Head for the middle. The first ping lands in {clock(game.nextPing - now)}.</p>
+      {hiding ? <p className="empty"><b>Stay put.</b> The runners are getting away. You can go when the clock reaches zero.</p>
+        : !targets.length ? <p className="empty"><b>Nobody on the map yet.</b> Head for the middle and wait for the first ping.</p>
         : (
           <ul className="targets">
             {targets.map((t) => (
@@ -438,7 +460,7 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
         )}
         <button type="button" className="button primary" disabled={hiding}
           onClick={() => (game.practice ? net.send({ t: 'catch' }) : onCatch())}>
-          <Icon name="hand" /> {game.practice ? 'Tag nearest runner' : 'Catch a runner'}
+          <Icon name="hand" /> {game.practice ? 'Catch the nearest runner' : 'Catch a runner'}
         </button>
       </div>
     </>
@@ -468,6 +490,7 @@ function CatchSheet({ state, onClose }: { state: StateMsg; onClose: () => void }
   useEffect(() => net.onError((msg) => {
     setTag('');
     setProblem(msg);
+    untoast(msg);
     play('back');
   }), []);
   const press = (d: string) => {
@@ -489,9 +512,9 @@ function CatchSheet({ state, onClose }: { state: StateMsg; onClose: () => void }
     return () => window.removeEventListener('keydown', key);
   });
   return (
-    <Sheet title="Tagged someone?" onClose={onClose} className="tag-sheet">
+    <Sheet title="Caught someone?" onClose={onClose} className="tag-sheet">
       <p className="aside">Type the 4 digits on their screen. They tap “Caught?” to show them.</p>
-      <output className="tag-entry" aria-label="Tag code">
+      <output className="tag-entry" aria-label="Digits so far">
         {[0, 1, 2, 3].map((i) => <i key={i} className={i === tag.length ? 'next' : ''}>{tag[i]}</i>)}
       </output>
       {problem && <p className="problem" role="alert">{problem}</p>}
@@ -512,6 +535,8 @@ function Pocket({ role, left, hiding, outside, nearest, me, now, map, onOpen }: 
   role: 'hunter' | 'runner'; left: string; hiding: boolean; outside: boolean; nearest: Target | null;
   me: LatLng | null; now: number; map: MapEngine; onOpen: () => void;
 }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useDialog(ref);
   useEffect(() => {
     map.asleep = true;
     return () => {
@@ -519,15 +544,20 @@ function Pocket({ role, left, hiding, outside, nearest, me, now, map, onOpen }: 
     };
   }, [map]);
   return (
-    <div className={`pocket side-${role}`} role="dialog" aria-modal="true" aria-label="Pocket screen">
+    // Going back by accident must not open it, but a browser may insist.
+    <dialog ref={ref} className={`pocket side-${role}`} aria-label="Pocket screen" onCancel={(e) => e.preventDefault()} onClose={onOpen}>
       <p>{role === 'hunter' ? 'Hunter' : 'Runner'}</p>
       <b className="pocket-clock">{left}</b>
       {outside ? <p className="pocket-out">Get back in the zone</p>
         : me && nearest && !hiding ? (
-          <p>{role === 'runner' ? 'Hunter' : nearest.p.name} <b>{metres(distance(me, nearest.at))}</b>{!nearest.live && ` ${clock(now - nearest.when)} ago`}</p>
-        ) : <p>{hiding ? 'Head start' : 'Nobody in sight'}</p>}
+          <p className="pocket-near">
+            {role === 'runner' ? 'Nearest hunter' : nearest.p.name}{!nearest.live && `, ${clock(now - nearest.when)} ago`}
+            <b>{metres(distance(me, nearest.at))}</b>
+          </p>
+        ) : <p>{hiding ? 'Head start' : 'Nobody on the map yet'}</p>}
       <HoldButton onHeld={onOpen}>Hold to open</HoldButton>
-    </div>
+      <Toasts />
+    </dialog>
   );
 }
 
@@ -574,15 +604,20 @@ function RoleReveal({ role, startedAt, now }: { role: Role; startedAt: number; n
     const id = setTimeout(() => setShown(null), REVEAL);
     return () => clearTimeout(id);
   }, [role]);
-  if (!shown) return null;
-  const hunter = shown.role === 'hunter';
-  return (
-    <button type="button" className={`reveal side-${shown.role}`} onClick={() => setShown(null)}>
-      <small>{shown.turned ? 'Now you are a' : 'You are a'}</small>
-      <b>{hunter ? 'Hunter' : 'Runner'}</b>
-      <span>{hunter ? (shown.turned ? 'Go and get the rest of them.' : 'Wait for the signal, then catch them all.') : 'Get away, stay in the zone, outlast the clock.'}</span>
-    </button>
-  );
+  const hunter = shown?.role === 'hunter';
+  const lead = shown?.turned ? 'Now you are a' : 'You are a';
+  const what = hunter ? 'Hunter' : 'Runner';
+  const how = !hunter ? 'Get away, stay in the zone, outlast the clock.' : shown?.turned ? 'Go and get the rest of them.' : 'Wait for the signal, then catch them all.';
+  return <>
+    <p className="unseen" role="status">{shown && `${lead} ${what}. ${how}`}</p>
+    {shown && (
+      <button type="button" className={`reveal side-${shown.role}`} onClick={() => setShown(null)}>
+        <small>{lead}</small>
+        <b>{what}</b>
+        <span>{how}</span>
+      </button>
+    )}
+  </>;
 }
 
 function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
@@ -594,30 +629,28 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
   const [picked, setPicked] = useState<string | null>(null);
   const order: Record<Role, number> = { runner: 0, hunter: 1, out: 2 };
   return (
-    <Sheet title="Players" onClose={onClose}>
-      {you.host && <p className="hint">Tap a player to change their side or remove them.</p>}
-      <ul className="players in-game">
-        {[...players].sort((a, b) => order[a.role] - order[b.role]).map((p) => {
-          const about = p.bot ? 'Bot' : !p.online ? 'Offline' : p.lost ? 'Signal lost' : p.catches ? `${p.catches} caught` : '';
-          const row = <>
-            <i className={`mark ${p.role}`} />
-            <span className="who"><b>{p.name}{p.id === you.id && ' (you)'}</b>{about && <small>{about}</small>}</span>
-            <span className={`pin side-${p.role}`}>{p.role === 'out' ? 'Out' : p.role === 'hunter' ? 'Hunter' : 'Runner'}</span>
-          </>;
-          return (
-            <li key={p.id}>
-              {you.host ? <button type="button" className="player-row" aria-expanded={picked === p.id} onClick={() => setPicked(picked === p.id ? null : p.id)}>{row}</button> : row}
-              {picked === p.id && (
-                <div className="host-tools">
-                  <Segmented label={`Side for ${p.name}`} value={p.role} onChange={(role) => net.send({ t: 'role', id: p.id, role })}
-                    options={[{ value: 'runner', label: 'Runner' }, { value: 'hunter', label: 'Hunter' }, { value: 'out', label: 'Out' }]} />
-                  {p.id !== you.id && !p.bot && <button type="button" className="button quiet" onClick={() => net.send({ t: 'kick', id: p.id })}>Remove</button>}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+    <Sheet title="Menu" onClose={onClose}>
+      {/* First, because nobody should have to look for it. */}
+      {!game.practice && players.find((p) => p.id === you.id)?.startRole !== 'out' && !game.pause?.help.includes(you.id) && <>
+        <HoldButton className="help-button danger" onHeld={() => {
+          onClose();
+          if (!net.send({ t: 'pause', help: true })) toast('No signal, so nobody was told. Call someone.', 'warn');
+        }}>Hold if you need help</HoldButton>
+        <p className="aside">This stops the game and shows everyone playing where you are.</p>
+      </>}
+      <div className="menu-tools">
+        {you.host && !game.pause && (
+          <button type="button" className="button" onClick={() => { net.send({ t: 'pause' }); onClose(); }}>Pause</button>
+        )}
+        {you.host && (
+          <button type="button" className={`button ${sure === 'end' ? 'danger' : ''}`} onClick={() => (sure === 'end' ? net.send({ t: 'end' }) : setSure('end'))}>
+            {sure === 'end' ? 'End it for everyone' : 'End game'}
+          </button>
+        )}
+        <button type="button" className={`button ${sure === 'leave' ? 'danger' : ''}`} onClick={() => (sure === 'leave' ? net.leave() : setSure('leave'))}>
+          {sure === 'leave' ? 'Yes, leave' : 'Leave game'}
+        </button>
+      </div>
       <div className="menu-tools">
         <button type="button" className="button" onClick={() => { setSound(!sound); setSoundState(!sound); }}>
           <Icon name={sound ? 'sound' : 'mute'} /> {sound ? 'Sound on' : 'Sound off'}
@@ -628,30 +661,36 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
           </button>
         )}
         <button type="button" className="button" onClick={toggleTheme}>
-          <Icon name={theme === 'night' ? 'moon' : 'sun'} /> {theme === 'night' ? 'Night map' : 'Day map'}
+          <Icon name={theme === 'night' ? 'moon' : 'sun'} /> {theme === 'night' ? 'Night' : 'Day'}
         </button>
       </div>
-      {!game.practice && <p className="aside">Code to join: <b className="code">{game.code}</b></p>}
-      {!game.practice && players.find((p) => p.id === you.id)?.startRole !== 'out' && !game.pause?.help.includes(you.id) && <>
-        <HoldButton className="danger" onHeld={() => {
-          onClose();
-          if (!net.send({ t: 'pause', help: true })) toast('No signal, so nobody was told. Call someone.', 'warn');
-        }}>Hold if you need help</HoldButton>
-        <p className="aside">This stops the game and shows everyone playing where you are.</p>
-      </>}
-      <div className="menu-tools">
-        {you.host && !game.pause && (
-          <button type="button" className="button quiet" onClick={() => { net.send({ t: 'pause' }); onClose(); }}>Pause</button>
-        )}
-        {you.host && (
-          <button type="button" className={`button ${sure === 'end' ? 'danger' : 'quiet'}`} onClick={() => (sure === 'end' ? net.send({ t: 'end' }) : setSure('end'))}>
-            {sure === 'end' ? 'End it for everyone' : 'End game'}
-          </button>
-        )}
-        <button type="button" className={`button ${sure === 'leave' ? 'danger' : 'quiet'}`} onClick={() => (sure === 'leave' ? net.leave() : setSure('leave'))}>
-          {sure === 'leave' ? 'Yes, leave' : 'Leave game'}
-        </button>
-      </div>
+      <section>
+        <h2>Players <span className="count">{players.length}</span></h2>
+        {!game.practice && <p className="aside">To join, use the code <b className="code">{game.code}</b></p>}
+        {you.host && <p className="hint">Tap a player to change their side or remove them.</p>}
+        <ul className="players in-game">
+          {[...players].sort((a, b) => order[a.role] - order[b.role]).map((p) => {
+            const about = p.bot ? 'Bot' : !p.online ? 'Offline' : p.lost ? 'Signal lost' : p.catches ? `${p.catches} caught` : '';
+            const row = <>
+              <i className={`mark ${p.role}`} />
+              <span className="who"><b>{p.name}{p.id === you.id && ' (you)'}</b>{about && <small>{about}</small>}</span>
+              <span className={`pin side-${p.role}`}>{p.role === 'out' ? 'Out' : p.role === 'hunter' ? 'Hunter' : 'Runner'}</span>
+            </>;
+            return (
+              <li key={p.id}>
+                {you.host ? <button type="button" className="player-row" aria-expanded={picked === p.id} onClick={() => setPicked(picked === p.id ? null : p.id)}>{row}</button> : row}
+                {picked === p.id && (
+                  <div className="host-tools">
+                    <Segmented label={`Side for ${p.name}`} value={p.role} onChange={(role) => net.send({ t: 'role', id: p.id, role })}
+                      options={[{ value: 'runner', label: 'Runner' }, { value: 'hunter', label: 'Hunter' }, { value: 'out', label: 'Out' }]} />
+                    {p.id !== you.id && !p.bot && <button type="button" className="button quiet" onClick={() => net.send({ t: 'kick', id: p.id })}>Remove</button>}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
     </Sheet>
   );
 }
