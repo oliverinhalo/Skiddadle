@@ -475,7 +475,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           </button>
         )}
         </div>}
-        {!placing && !waiting && (friendFirst(friends[0], state, me) ? [rescueLine, goalLine] : [goalLine, rescueLine])}
+        {!placing && !waiting && !freeOn && (friendFirst(friends[0], state, me) ? [rescueLine, goalLine] : [goalLine, rescueLine])}
         {placing ? (
           <div className="placing">
             <span>{placing === 'mark'
@@ -598,7 +598,7 @@ function HunterPanel({ state, me, now, targets, hiding, talk, bearingOf, onPick,
     <>
       {hiding ? <p className="empty"><b>Stay put.</b> The runners are getting away. You can go when the clock reaches zero.</p>
         : game.settings.compassOnly ? <LeadReadout lead={you.lead} me={me} now={now} up={bearingOf} nextPing={game.nextPing} />
-        : !targets.length ? <p className="empty"><b>Nobody on the map yet.</b> Head for the middle and wait for the first ping.</p>
+        : !targets.length ? <p className="empty"><b>{game.waiting.length ? 'No free runner' : 'Nobody'} on the map yet.</b> Head for the middle and wait for the first ping.</p>
         : <>
           {last > 0 && <p className="caption">Last ping, {clock(now - last)} ago</p>}
           <ul className="targets">

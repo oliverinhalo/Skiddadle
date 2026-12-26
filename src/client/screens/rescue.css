@@ -15,6 +15,12 @@
   .goal-line ~ .goal-line { display: none; }
 }
 
+/* On a short phone the code and the way back to the map come before a big clock. */
+@media (max-height: 700px) and (max-width: 599px) {
+  .free-screen.free-screen { gap: var(--s2); padding-top: var(--s4); }
+  .free-screen p:not(:has(.free-code)) b { display: inline; font-size: inherit; }
+}
+
 /* Both take the place of the map, and are read at arm's length. */
 .caught-screen, .free-screen { position: absolute; z-index: 2; inset: var(--hud) 0 var(--deck); padding: var(--s5) var(--gap); display: grid; align-content: center; gap: var(--s4); background: var(--paper); overflow-y: auto; }
 .caught-screen h2, .free-screen h2 { font-size: var(--t-display); font-weight: 880; font-stretch: 78%; line-height: 0.95; text-wrap: balance; }

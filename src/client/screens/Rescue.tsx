@@ -66,7 +66,7 @@ export function FreeScreen({ until, now, tag, onClose }: { until: number; now: n
   return (
     <section className="free-screen" aria-label="You are free">
       <h2>You are free. Go!</h2>
-      <p>Nobody can catch you for<b>{clock(until - now)}</b></p>
+      <p>Nobody can catch you for <b>{clock(until - now)}</b></p>
       {tag && <p>Your new tag code<b className="free-code">{tag}</b></p>}
       <button type="button" className="slab" onClick={onClose}>Show the map <Icon name="arrow" size={22} turn={90} /></button>
     </section>
