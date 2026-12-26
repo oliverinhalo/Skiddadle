@@ -107,8 +107,9 @@ class Locator {
     try {
       const id = await Background.addWatcher(
         {
-          backgroundTitle: 'Skiddadle game on',
-          backgroundMessage: 'Your location is shared with the game until it ends.',
+          backgroundTitle: 'Skiddadle',
+          // It is up in the lobby too, where nobody is told yet.
+          backgroundMessage: 'Your location is only shared while you play.',
           requestPermissions: true,
           stale: false,
           distanceFilter: 0,
