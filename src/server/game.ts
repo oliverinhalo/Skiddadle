@@ -1089,6 +1089,8 @@ export class Game {
         endedAt: d.endedAt,
         nextPing: d.nextPing,
         drop: d.drop,
+        objectives: null,
+        floor: { speakers: [], asking: [] },
         winner: d.winner,
         pause: d.pause,
         rounds: d.rounds,
@@ -1102,6 +1104,7 @@ export class Game {
         armed: viewer.armed,
         lastPing: viewer.role === 'runner' ? (viewer.pings[0] ?? null) : null,
         outsideSince: viewer.outsideSince,
+        lead: null,
       },
       players: d.players.map((p): PublicPlayer => ({
         id: p.id,

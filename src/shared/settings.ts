@@ -26,6 +26,10 @@ export interface Settings {
   powerups: number;
   /** Supply drops land during the game, and the first player there gets a power-up. */
   drops: boolean;
+  /** Spots the runners must take before time is up, or the hunters win. 0 is a plain game. */
+  objectives: number;
+  /** Hunters get a direction and a distance at each ping, and no spot on the map. */
+  compassOnly: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -43,6 +47,8 @@ export const DEFAULTS: Settings = {
   penalty: 'reveal',
   powerups: 1,
   drops: true,
+  objectives: 0,
+  compassOnly: false,
 };
 
 export const RANGES = {
@@ -54,6 +60,7 @@ export const RANGES = {
   finalPct: [5, 80],
   grace: [5, 120],
   powerups: [0, 5],
+  objectives: [0, 12],
 } as const satisfies Partial<Record<keyof Settings, readonly [number, number]>>;
 
 export const PRESETS: { id: string; name: string; settings: Partial<Settings> }[] = [
