@@ -140,9 +140,9 @@ function announce(e: GameEvent, s: StateMsg) {
       return say(mine(e.id) ? 'Glad you are OK' : `${name(e.id)} is OK`);
     case 'pinged':
       play('ping');
-      return s.you.role === 'runner'
-        ? say('Pinged! Hunters just got your position.')
-        : say(s.game.settings.compassOnly ? 'A new direction is in' : 'New positions are in');
+      // With only a compass to go by, the needle is the news.
+      if (s.you.role === 'hunter' && s.game.settings.compassOnly) return;
+      return say(s.you.role === 'runner' ? 'Pinged! Hunters just got your position.' : 'New positions are in');
     case 'ghosted':
       play('slip');
       return say(mine(e.id) ? 'You slipped that ping' : `${name(e.id)} slipped that ping`, 'runner');

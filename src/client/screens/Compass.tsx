@@ -87,6 +87,7 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
             : <>{sensor === 'none' ? 'No compass here' : 'The compass is blocked'}, so the dial turns as you walk</>)
           : null}
       </p>
+      {state.you.lead && <p className="unseen" role="status">Nearest runner, {metres(state.you.lead.metres)} {wayWords(state.you.lead.bearing, null)}</p>}
       <div ref={dial} className={`dial ${lined ? 'lined' : ''}`}>
         <small className="scale" style={{ '--out': out(RING) } as React.CSSProperties} aria-hidden="true">{metres(RING)}</small>
         <div className="rose">
