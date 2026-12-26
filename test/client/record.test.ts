@@ -32,16 +32,16 @@ const route = (n: number, ...metres: number[]): Track => metres.map((m, i) => {
   const p = offset({ lat: 51.5, lng: -0.16 }, m, 90);
   return [n * 100 * MIN + i * 5000, p.lat, p.lng];
 });
-const replay = (tracks: Replay['tracks']) => ({ tracks }) as Replay;
+const replay = (tracks: Replay['tracks'], freed: Replay['freed'] = []) => ({ tracks, freed }) as unknown as Replay;
 
 beforeEach(() => saved.clear());
 
 describe('your record', () => {
   it('adds up games as a runner and as a hunter', () => {
     count(game(1, player('me', 'runner', { distance: 1200 })));
-    count(game(2, player('me', 'runner', { distance: 3400, caughtAt: 204 * MIN, caughtHow: 'tag', role: 'hunter', catches: 1 })));
+    count(game(2, player('me', 'runner', { distance: 3400, caughtAt: 204 * MIN, caughtHow: 'tag', role: 'hunter', catches: 1 })), replay({}));
     count(game(3, player('me', 'hunter', { distance: 800, catches: 2 }), { game: { winner: 'hunters' } }));
-    expect(readTally()).toMatchObject({ games: 3, won: 3, away: 1, catches: 3, total: 5400, far: 3400, free: 10 * MIN });
+    expect(readTally()).toMatchObject({ games: 3, won: 3, away: 1, catches: 3, total: 5400, far: 3400, free: 4 * MIN });
   });
 
   it('counts nobody as away when the hunters won, even if they were never caught', () => {
@@ -69,18 +69,19 @@ describe('your record', () => {
 
   it('says one best at most, never for a first game, and the same one after a reload', () => {
     const ran = (n: number, distance: number, long: number) => game(n, player('me', 'runner', { distance }), { long });
-    expect(count(ran(1, 1000, 10))).toBeNull();
-    expect(count(ran(2, 900, 8))).toBeNull();
-    expect(count(ran(3, 2000, 20))).toBe('far');
-    expect(count(ran(3, 2000, 20))).toBe('far');
-    expect(count(ran(4, 100, 30))).toBe('free');
+    const seen = (s: StateMsg) => [count(s), count(s, replay({})), count(s)];
+    expect(seen(ran(1, 1000, 10))).toEqual([null, null, null]);
+    expect(seen(ran(2, 900, 8))).toEqual([null, null, null]);
+    expect(seen(ran(3, 2000, 20))).toEqual(['far', 'far', 'far']);
+    // How long they were free is only known with the replay.
+    expect(seen(ran(4, 100, 30))).toEqual([null, 'free', 'free']);
     // An older game has had its say.
-    expect(count(ran(3, 2000, 20))).toBeNull();
+    expect(seen(ran(3, 2000, 20))).toEqual([null, null, null]);
   });
 
   it('does not call a first time as a runner a best', () => {
     count(game(1, player('me', 'hunter')));
-    expect(count(game(2, player('me', 'runner', { distance: 500 })))).toBeNull();
+    expect(count(game(2, player('me', 'runner', { distance: 500 })), replay({}))).toBeNull();
   });
 
   it('finds your own closest shave, not the one of the game, once the replay is here', () => {
@@ -110,6 +111,65 @@ describe('your record', () => {
     };
     expect(near([100, 5, 100, 100, 100, 100, 100, 100])).toBeNull();
     expect(near([100, 5, 100, 100, 100, 25, 100, 100])).toBeCloseTo(25, 0);
+  });
+
+  it('takes the longest stretch between catches when someone was set free', () => {
+    const freed = (n: number, ...times: [at: number, until: number][]) =>
+      times.map(([at, until]) => ({ id: 'me', by: 'h', at: (n * 100 + at) * MIN, until: (n * 100 + until) * MIN }));
+    const longest = (me: PublicPlayer, list: Replay['freed']) => {
+      saved.clear();
+      count(game(1, me), replay({}, list));
+      return readTally().free / MIN;
+    };
+    const away = player('me', 'runner');
+    const caught = player('me', 'runner', { role: 'out', caughtAt: 109 * MIN, caughtBy: 'h', caughtHow: 'tag' });
+    expect(longest(away, freed(1, [2, 4]))).toBe(6);
+    expect(longest(away, freed(1, [7, 8]))).toBe(7);
+    expect(longest(away, freed(1, [6, 9], [1, 2]))).toBe(4);
+    expect(longest(caught, freed(1, [2, 3]))).toBe(6);
+    // Not someone else's rescue, and nothing from an earlier round.
+    expect(longest(away, [{ id: 'r', by: 'h', at: 101 * MIN, until: 109 * MIN }])).toBe(10);
+    expect(longest(away, freed(0, [20, 30]))).toBe(10);
+    // Being the hunter is not being free.
+    expect(longest(player('me', 'hunter'), [])).toBe(0);
+  });
+
+  it('counts a game with a rescue once, as a getaway only if they were free at the end', () => {
+    const freed = [{ id: 'me', by: 'h', at: 102 * MIN, until: 104 * MIN }];
+    const away = game(1, player('me', 'runner'));
+    expect(count(away)).toBeNull();
+    // Nothing is said about time free until the rescue is known.
+    expect(readTally()).toMatchObject({ games: 1, won: 1, away: 1, free: 0 });
+    count(away, replay({}, freed));
+    count(away, replay({}, freed));
+    expect(readTally()).toMatchObject({ games: 1, won: 1, away: 1, free: 6 * MIN });
+
+    // Set free once, caught again, and still waiting when a friend got them the win.
+    const waiting = player('me', 'runner', { role: 'out', caughtAt: 208 * MIN, caughtBy: 'h', caughtHow: 'tag' });
+    expect(count(game(2, waiting), replay({}, [{ id: 'me', by: 'h', at: 201 * MIN, until: 203 * MIN }]))).toBeNull();
+    expect(readTally()).toMatchObject({ games: 2, won: 2, away: 1, free: 6 * MIN });
+
+    // As long a game as any, but in two short halves.
+    expect(count(game(3, player('me', 'runner')), replay({}, [{ id: 'me', by: 'h', at: 305 * MIN, until: 306 * MIN }]))).toBeNull();
+    expect(count(game(4, player('me', 'runner')), replay({}))).toBe('free');
+    expect(readTally()).toMatchObject({ games: 4, away: 3, free: 10 * MIN });
+  });
+
+  it('does not call a catch that was undone a close shave', () => {
+    const others = [player('h', 'hunter'), player('r', 'runner')];
+    const h = route(1, ...Array.from({ length: 30 }, () => 0));
+    // Caught at 50 seconds, set free at 75, and off again.
+    const start = [100, 100, 100, 100, 100, 100, 100, 30, 20, 10, 2, 2, 2, 2, 2, 10];
+    const freed = [{ id: 'me', by: 'h', at: 100 * MIN + 50_000, until: 100 * MIN + 75_000 }];
+    const near = (list: Replay['freed'], ...after: number[]) => {
+      saved.clear();
+      count(game(1, player('me', 'runner'), { others }), replay({ h, r: route(1, 100, 100, 1, 100), me: route(1, ...start, ...after) }, list));
+      return readTally().near;
+    };
+    expect(near(freed, 30, 50, 80, 100, 100)).toBeNull();
+    expect(near(freed, 30, 50, 80, 100, 25, 100)).toBeCloseTo(25, 0);
+    // It would have been one, had nobody caught them.
+    expect(near([], 30, 50, 80, 100, 100)).toBeCloseTo(2, 0);
   });
 
   it('starts again when cleared, without counting an old game twice', () => {

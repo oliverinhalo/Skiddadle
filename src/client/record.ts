@@ -13,7 +13,7 @@ export interface Tally {
   /** Metres, in all and in one game. */
   total: number;
   far: number;
-  /** The longest anyone here stayed free as a runner, in milliseconds. */
+  /** The longest anyone here went without being caught as a runner, in milliseconds. */
   free: number;
   /** The nearest a hunter came without catching them, in metres. */
   near: number | null;
@@ -60,9 +60,21 @@ function closest(me: PublicPlayer, game: GameView, players: PublicPlayer[], repl
   return all.find((m) => m.kind === 'shave')?.metres ?? null;
 }
 
+/** The longest stretch without being caught. Somebody set free starts again from there. */
+function longestFree(me: PublicPlayer, game: GameView, { freed }: Replay): number {
+  if (me.startRole !== 'runner') return 0;
+  let from = game.startedAt, longest = 0;
+  for (const f of (freed ?? []).filter((f) => f.id === me.id).sort((a, b) => a.at - b.at)) {
+    longest = Math.max(longest, f.at - from);
+    from = Math.max(from, f.until);
+  }
+  return Math.max(longest, (me.caughtAt ?? game.endedAt) - from);
+}
+
 /**
  * Counts a finished game, once, however often its results are shown. Its replay comes a moment later, or not
- * until the next visit, and is looked at once too. Gives back the best it beat, if any.
+ * until the next visit, and is looked at once too: only the replay knows who was set free, and how near anyone
+ * came. Gives back the best it beat, if any.
  */
 export function countGame({ game, you, players }: StateMsg, replay: Replay | null): Best | null {
   const me = players.find((p) => p.id === you.id);
@@ -71,24 +83,25 @@ export function countGame({ game, you, players }: StateMsg, replay: Replay | nul
   const id = `${game.code} ${game.endedAt}`;
   const t = readTally();
   // Only something to beat can be beaten, so a first game is never a best.
-  const beats = (now: number, before: number) => t.games > 0 && before > 0 && now > before;
+  const beats = (now: number, before: number) => t.games > 1 && before > 0 && now > before;
 
   if (!t.seen.includes(id)) {
     const ran = me.startRole === 'runner';
-    const free = ran ? (me.caughtAt ?? game.endedAt) - game.startedAt : 0;
-    t.last = { id, best: beats(me.distance, t.far) ? 'far' : beats(free, t.free) ? 'free' : null, replayed: false };
     t.seen = [...t.seen, id].slice(-SEEN);
     t.games++;
+    t.last = { id, best: beats(me.distance, t.far) ? 'far' : null, replayed: false };
     if (game.winner === (ran ? 'runners' : 'hunters')) t.won++;
     if (ran && me.caughtAt === null && game.winner === 'runners') t.away++;
     t.catches += me.catches;
     t.total += me.distance;
     t.far = Math.max(t.far, me.distance);
-    t.free = Math.max(t.free, free);
     store.set('record', t);
   }
   if (t.last?.id !== id) return null;
   if (replay && !t.last.replayed) {
+    const free = longestFree(me, game, replay);
+    if (beats(free, t.free)) t.last.best ??= 'free';
+    t.free = Math.max(t.free, free);
     const near = closest(me, game, players, replay);
     if (near !== null) {
       if (t.games > 1 && t.near !== null && near < t.near) t.last.best ??= 'near';
