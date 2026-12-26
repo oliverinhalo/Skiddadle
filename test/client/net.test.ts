@@ -61,8 +61,15 @@ async function inGame() {
   return net;
 }
 
+const ask = vi.fn(async (_url: string, _init: object) => {
+  if (signal !== 'good') throw new TypeError('Failed to fetch');
+  return { status: 200 };
+});
+
 beforeEach(() => {
   vi.resetModules();
+  ask.mockClear();
+  vi.stubGlobal('fetch', ask);
   vi.useFakeTimers();
   signal = 'good';
   sockets = [];
@@ -128,5 +135,35 @@ describe('losing signal', () => {
     await vi.advanceTimersByTimeAsync(21_000);
     expect(net.get().link).toBe('lost');
     expect(sockets.length).toBe(2);
+  });
+});
+
+describe('leaving', () => {
+  const said = ['https://game.test/api/games/BCDFG/leave', { method: 'POST', headers: { authorization: 'Bearer secret' } }];
+
+  it('is told once, and then forgotten', async () => {
+    const net = await inGame();
+    net.leave();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(net.get().code).toBeNull();
+    expect(ask.mock.calls).toEqual([said]);
+    expect(store).toMatchObject({ left: {}, games: {} });
+  });
+
+  it('is told as soon as there is signal again, even after the app was closed', async () => {
+    const net = await inGame();
+    signal = 'hangs';
+    net.leave();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(store).toMatchObject({ left: { BCDFG: 'secret' }, games: {} });
+
+    vi.resetModules();
+    vi.clearAllTimers();
+    await import('../../src/client/net');
+    ask.mockClear();
+    signal = 'good';
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(ask.mock.calls).toEqual([said]);
+    expect(store).toMatchObject({ left: {} });
   });
 });
