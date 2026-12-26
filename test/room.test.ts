@@ -67,6 +67,25 @@ it('plays a big game on a small part of the free plan', async () => {
   }
 }, 30_000);
 
+it('answers whoever made a change at once, so quick taps all count', async () => {
+  await begin(3);
+  const [ada, bob] = phones;
+  await ada.say({ t: 'end' });
+  await ada.say({ t: 'again' });
+  await sleep(1);
+  // Each tap goes one step on from what the screen shows, which is what the server last said.
+  const from = ada.state.game.settings.pingEvery;
+  const states = bob.count('state');
+  for (let i = 0; i < 6; i++) {
+    await ada.say({ t: 'settings', patch: { pingEvery: ada.state.game.settings.pingEvery + 10 } });
+    await vi.advanceTimersByTimeAsync(50);
+  }
+  expect(ada.state.game.settings.pingEvery).toBe(from + 60);
+  await sleep(1);
+  expect(bob.state.game.settings.pingEvery).toBe(from + 60);
+  expect(bob.count('state') - states).toBeLessThanOrEqual(3);
+});
+
 it('does not let one person tapping fast swamp everyone else', async () => {
   await begin(3);
   await sleep(5);
