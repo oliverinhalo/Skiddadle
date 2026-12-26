@@ -428,7 +428,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             </span>
           </div>
         )}
-        {safe && seenFree && <div className="free-band"><span>Nobody can catch you{!game.practice && <small>Your new tag code is {you.tag}</small>}</span><b>{clock(you.safeUntil! - now)}</b></div>}
+        {safe && seenFree && <div className="free-band"><span>Nobody can catch you{!game.practice && <small>New tag code {you.tag}</small>}</span><b>{clock(you.safeUntil! - now)}</b></div>}
         {gps !== 'ok' && (you.role !== 'out' || waiting) && !game.practice && (
           <button type="button" className="alarm gps" onClick={() => (gps === 'denied' && native ? locator.openSettings() : locator.start())}>
             <Icon name="target" size={22} />
