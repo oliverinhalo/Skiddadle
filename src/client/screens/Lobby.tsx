@@ -8,7 +8,7 @@ import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { net } from '../net';
 import { isIOS, joinLink, native, shareGame } from '../platform';
-import { metres, minutes, seconds } from '../ui/format';
+import { minutes, seconds, wide } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
 import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, toast, useClearance } from '../ui/kit';
@@ -29,8 +29,8 @@ const SIZES = [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80];
 const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 /** How wide the last circle will be: the same sum as the game does, before anything is random. */
-const finalWide = (z: Zone, pct: number) => metres(2 * finalRadius(z, pct));
-const wide = (z: Zone) => metres(zoneWidth(z));
+const finalWide = (z: Zone, pct: number) => wide(2 * finalRadius(z, pct));
+const across = (z: Zone) => wide(zoneWidth(z));
 
 export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
@@ -139,7 +139,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
               <button type="button" className="zone-card" onClick={() => setEditing(true)}>
                 <Icon name="pin" />
                 <span>
-                  <b>Zone set, {wide(game.zone)} wide</b>
+                  <b>Zone set, {across(game.zone)} wide</b>
                   <small>{game.settings.shrinks ? `Shrinks to ${finalWide(game.zone, game.settings.finalPct)}` : 'Tap to change it'}</small>
                 </span>
                 <Icon name="chevron" turn={-90} />
@@ -153,7 +153,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
                 <Icon name="undo" />
                 <span>
                   <b>Same as last time</b>
-                  <small>{last.name ?? `${wide(last.zone)} wide`}, {minutes(last.settings.duration)}{last.settings.hunters ? `, ${last.settings.hunters} hunter${last.settings.hunters === 1 ? '' : 's'}` : ''}</small>
+                  <small>{last.name ?? `${across(last.zone)} wide`}, {minutes(last.settings.duration)}{last.settings.hunters ? `, ${last.settings.hunters} hunter${last.settings.hunters === 1 ? '' : 's'}` : ''}</small>
                 </span>
                 <Icon name="chevron" turn={-90} />
               </button>
@@ -373,7 +373,7 @@ function RulesSummary({ s, zone, playerCount }: { s: Settings; zone: Zone | null
         <div><dt>Head start</dt><dd>{s.headStart ? seconds(s.headStart) : 'None'}</dd></div>
       </dl>
       <ul className="facts">
-        <li>{zone && `The zone is ${wide(zone)} wide. `}{s.shrinks ? `It shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.` : 'It stays the same size.'}</li>
+        <li>{zone && `The zone is ${across(zone)} wide. `}{s.shrinks ? `It shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.` : 'It stays the same size.'}</li>
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
         <li>{s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.'}</li>
         {s.objectives > 0 && <li>{mustReach(objectivesFor(s))}</li>}

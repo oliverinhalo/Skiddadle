@@ -7,7 +7,7 @@ import { play } from '../fx';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { findPlaces } from '../places';
-import { metres } from '../ui/format';
+import { wide } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Segmented, useClearance } from '../ui/kit';
 import { type Named, type SavedZone, nameFor, notePlace, savedZones, zoneWidth } from '../zones';
@@ -104,13 +104,13 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
           options={[{ value: 'circle', label: 'Circle' }, { value: 'polygon', label: 'Tap out a shape' }]} />
         <div className="editor-tip">
           <span>{mode === 'circle' ? 'Tap the map to move the circle' : points.length < 3 ? 'Tap the map to add corners' : 'Drag corners to adjust, or tap to add more'}</span>
-          {mode === 'circle' ? <b aria-hidden="true">{metres(size)}</b>
-            : <output>{points.length < 3 ? `${points.length} of 3 corners` : !problem && `${metres(size)} wide`}</output>}
+          {mode === 'circle' ? <b aria-hidden="true">{wide(size)}</b>
+            : <output>{points.length < 3 ? `${points.length} of 3 corners` : !problem && `${wide(size)} wide`}</output>}
         </div>
         {mode === 'circle' ? (
             <label className="slider">
               <span className="unseen">Size</span>
-              <input type="range" min={0} max={1000} aria-valuetext={`${metres(size)} wide`}
+              <input type="range" min={0} max={1000} aria-valuetext={`${wide(size)} wide`}
                 value={Math.round(((Math.log(circle.radius) - MIN) / (MAX - MIN)) * 1000)}
                 onChange={(e) => {
                   const r = Math.exp(MIN + (Number(e.target.value) / 1000) * (MAX - MIN));
@@ -154,6 +154,7 @@ function PlaceSearch({ map, title, onPick, onReuse }: {
   const [listed, setListed] = useState(false);
   const [placed, setPlaced] = useState('');
   const toggle = useRef<HTMLButtonElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
   // Removing the last one takes the list and its button away, so start again at the top.
   const had = useRef(zones.length);
   useEffect(() => {
@@ -196,7 +197,7 @@ function PlaceSearch({ map, title, onPick, onReuse }: {
           <Icon name="search" size={20} />
           <input type="search" aria-label="Find a place" placeholder={zones.length ? 'Find a place' : 'Find a park, street or town'} value={query}
             enterKeyHint="search" autoComplete="off" onChange={(e) => { setQuery(e.target.value); clear(); }} />
-          {query ? <button type="submit">Search</button> : zones.length > 0 && (
+          {query ? <button ref={again} type="submit">Search</button> : zones.length > 0 && (
             <button ref={toggle} type="button" className="zones-button" aria-expanded={listed} aria-controls="your-zones" onClick={() => setListed(!listed)}>Your zones</button>
           )}
         </div>
@@ -205,7 +206,14 @@ function PlaceSearch({ map, title, onPick, onReuse }: {
         <div className="place-results" role="status">
           {note && <p>{note}</p>}
           {found?.map((p, i) => (
-            <button key={i} type="button" onClick={() => { setQuery(p.name); clear(); onPick(p); }}>
+            <button key={i} type="button" onClick={() => {
+              setQuery(p.name);
+              clear();
+              // The list goes away with the button that was pressed. Not the search box, which would bring up the keyboard.
+              again.current?.focus();
+              setPlaced(`${p.name} is on the map.`);
+              onPick(p);
+            }}>
               <b>{p.name}</b>{p.where && <small>{p.where}</small>}
             </button>
           ))}

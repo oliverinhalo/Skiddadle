@@ -12,7 +12,7 @@ import { type LatLng, distance, lerpLatLng, offset } from '../../shared/geo';
 import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } from '../../shared/zone';
 import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
-import { metres } from '../ui/format';
+import { wide } from '../ui/format';
 import { type Theme, mapStyle } from './style';
 
 setWorkerUrl(workerUrl);
@@ -256,7 +256,7 @@ export class MapEngine {
     const el = document.createElement('div');
     el.className = 'ghost-tag';
     el.innerHTML = '<span></span>';
-    el.firstElementChild!.textContent = `Ends about ${metres(ghost!.r * 2)} wide`;
+    el.firstElementChild!.textContent = `Ends about ${wide(ghost!.r * 2)} wide`;
     const foot = edge.reduce((a, b) => (b[1] < a[1] ? b : a));
     this.ghostTag = new Marker({ element: el, anchor: 'top' }).setLngLat([ghost!.c.lng, foot[1]]).addTo(this.map);
   }
