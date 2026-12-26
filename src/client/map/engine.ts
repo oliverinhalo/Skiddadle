@@ -15,6 +15,8 @@ import { metres } from '../ui/format';
 import { type Theme, mapStyle } from './style';
 
 setWorkerUrl(workerUrl);
+// This file is loaded while the home screen is idle. The map's other half can come then too.
+void fetch(workerUrl, { priority: 'low' }).catch(() => {});
 
 export interface Pip extends LatLng {
   id: string;
