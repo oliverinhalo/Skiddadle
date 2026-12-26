@@ -550,7 +550,7 @@ function Floor({ state }: { state: StateMsg }) {
 export function RadioTools() {
   const { on, tap } = useRadio();
   return (
-    <div className="menu-tools stacked">
+    <div className="menu-tools stacked radio-tools">
       <button type="button" className="button" onClick={() => {
         radio.setOn(!on);
         if (!on) toast('Voices come out loud. Use earphones if you are hiding.');
