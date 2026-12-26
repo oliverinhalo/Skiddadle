@@ -42,7 +42,8 @@ export function objectiveVerdict(game: Pick<GameView, 'objectives' | 'winner' | 
   const o = game.objectives;
   if (!o?.total) return null;
   const left = o.total - o.taken;
-  if (game.winner === 'runners') return left ? null : `All ${o.total} objectives taken in ${clock(game.endedAt - game.startedAt)}`;
+  const took = clock(game.endedAt - game.startedAt);
+  if (game.winner === 'runners') return left ? null : o.total === 1 ? `Objective taken in ${took}` : `All ${o.total} objectives taken in ${took}`;
   if (!left || !players.some((p) => p.startRole === 'runner' && p.caughtAt === null)) return null;
-  return `Time ran out with ${left} of ${o.total} objectives left`;
+  return `Time ran out with ${left} of ${o.total} objective${o.total === 1 ? '' : 's'} left`;
 }

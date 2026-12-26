@@ -179,7 +179,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     map.asleep = false;
   }, [map]);
   useEffect(() => {
-    if (follow === 'ahead' && sensor === 'none') toast('No compass here, so the map turns as you walk');
+    if (follow === 'ahead' && (sensor === 'none' || sensor === 'blocked')) toast('No compass here, so the map turns as you walk');
   }, [sensor]);
   useEffect(() => {
     map.onPan = () => setFollow(false);

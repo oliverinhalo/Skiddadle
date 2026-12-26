@@ -11,8 +11,8 @@ import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import './compass.css';
 
-/** The scale: rings at these distances, in metres. */
-const RINGS = [50, 200];
+/** A ring to judge the rest by, this many metres out. */
+const RING = 100;
 /** How far from the middle things sit, on a dial 100 across from the middle to the rim. */
 const [INNER, OUTER] = [50, 77];
 const out = (m: number) => INNER + (OUTER - INNER) * reach(m);
@@ -82,15 +82,15 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
           : sensor === 'on' ? (poor
             ? <b>Unsure of north. Swing your phone in a figure of eight.</b>
             : facing !== null && <>You are facing {wayWords(facing, null)}</>)
-          : sensor === 'none' ? (facing === null
-            ? <b>No compass here. Walk a few steps to turn the dial.</b>
-            : <>No compass here, so the dial turns as you walk</>)
+          : sensor === 'none' || sensor === 'blocked' ? (facing === null
+            ? <b>{sensor === 'none' ? 'No compass here' : 'The compass is blocked'}. Walk a few steps to turn the dial.</b>
+            : <>{sensor === 'none' ? 'No compass here' : 'The compass is blocked'}, so the dial turns as you walk</>)
           : null}
       </p>
       <div ref={dial} className={`dial ${lined ? 'lined' : ''}`}>
+        <small className="scale" style={{ '--out': out(RING) } as React.CSSProperties} aria-hidden="true">{metres(RING)}</small>
         <div className="rose">
           <Rose />
-          {main && <Needle sight={main} />}
           {/* Drawn from the least important up, so that what matters most is on top. */}
           {[...sights].reverse().filter((s) => s.kind !== 'zone').map((s) => (
             <button key={s.id} type="button" className={`sight sight-${s.kind} ${s.old ? 'old' : ''} ${s === main ? 'main' : ''}`}
@@ -100,8 +100,8 @@ export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | nu
               <b>{s.kind === 'control' ? s.number : s.kind === 'hunter' || s.kind === 'runner' ? [...s.name][0]?.toUpperCase() : ''}</b>
             </button>
           ))}
+          {main && <Needle sight={main} />}
         </div>
-        {RINGS.map((m) => <small key={m} className="scale" style={{ '--out': out(m) } as React.CSSProperties} aria-hidden="true">{metres(m)}</small>)}
         <i className="ahead" />
         <div className="reading">
           {main ? <>
@@ -124,7 +124,7 @@ function Needle({ sight }: { sight: Sight }) {
   const way = useShortWay(sight.way);
   return (
     <svg className={`needle needle-${sight.kind}`} viewBox="-100 -100 200 200" aria-hidden="true" style={{ transform: `rotate(${way}deg)` }}>
-      <path d="M-13 -36L0 -86L13 -36z" />
+      <path d="M-16 -34L0 -86L16 -34z" />
     </svg>
   );
 }
@@ -139,7 +139,7 @@ function Rose() {
       {TICKS.filter((d) => d % 90).map((d) => <path key={d} className={d % 30 ? '' : 'long'} transform={`rotate(${d})`} d={d % 30 ? 'M0 -86V-90' : 'M0 -86V-96'} />)}
       <g className="lines">
         {[-54, -36, -18, 18, 36, 54].map((x) => <path key={x} d={`M${x} ${Math.sqrt(84 ** 2 - x ** 2)}V${-Math.sqrt(84 ** 2 - x ** 2)}`} />)}
-        {RINGS.map((m) => <circle key={m} r={out(m)} />)}
+        <circle r={out(RING)} />
       </g>
       {['N', 'E', 'S', 'W'].map((l, i) => (
         <g key={l} transform={`rotate(${i * 90}) translate(0 -92)`}><text className={l === 'N' ? 'north' : ''} style={{ '--at': `${i * 90}deg` } as React.CSSProperties}>{l}</text></g>

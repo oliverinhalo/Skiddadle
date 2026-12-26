@@ -1,8 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { type Reading, Steady, headingOf, wrap } from './heading';
+import { isIOS } from './platform';
 
-/** `ask` is an iPhone that wants a tap first. `none` is a phone without a compass, or one that said no. */
-export type CompassState = 'off' | 'waiting' | 'ask' | 'on' | 'none';
+/** `ask` is an iPhone that wants a tap first. `none` is a phone without a compass. */
+export type CompassState = 'off' | 'waiting' | 'ask' | 'on' | 'none' | 'blocked';
 
 interface Snapshot {
   state: CompassState;
@@ -93,11 +94,11 @@ class Compass {
     window.addEventListener(EVENT, this.feel);
   }
 
-  /** The iPhone's question. It only comes up for a tap, and refuses quietly without one. */
+  /** iPhones put this to the player, but only after a tap. Other phones answer for themselves. */
   private async ask(): Promise<boolean> {
     try {
       this.allowed = (await Sensor!.requestPermission!()) === 'granted';
-      if (!this.allowed) this.update('none');
+      if (!this.allowed) this.update('blocked');
     } catch {
       this.update('ask');
     }
@@ -142,7 +143,7 @@ class Compass {
 
   /** A quick look, for something about to be said: listens for a moment and stops again. */
   async glance(): Promise<number | null> {
-    if (!this.allowed || this.snap.state === 'none') return null;
+    if (!Sensor || this.snap.state === 'none' || (!this.allowed && isIOS)) return null;
     if (this.snap.state === 'on') return this.trusted;
     const stop = this.use();
     await new Promise((done) => setTimeout(done, 300));

@@ -14,7 +14,7 @@
 .card .lines { stroke: var(--line); stroke-width: 0.6; }
 .card text { fill: #fff; stroke: none; font-size: 13px; font-weight: 850; font-stretch: 84%; text-anchor: middle; dominant-baseline: central; }
 .card .north { fill: var(--sun); }
-.needle { fill: var(--course); stroke: var(--paper); stroke-width: 1.5; transition: transform 0.45s var(--out); }
+.needle { fill: var(--course); stroke: var(--paper); stroke-width: 2; pointer-events: none; transition: transform 0.45s var(--out); }
 .needle-hunter, .needle-lead, .side-hunter .needle-mark { fill: var(--hunter); }
 .needle-runner, .side-runner .needle-mark { fill: var(--runner); }
 /* A new direction swings in, and settles like a real one. */
@@ -28,12 +28,11 @@
 .scale { position: absolute; left: 50%; top: 50%; padding: 0 4px; background: var(--paper); line-height: 1.1; transform: translate(-50%, -50%) rotate(135deg) translateY(calc(var(--unit) * var(--out) * -1)) rotate(-135deg); }
 .sight { --c: var(--ink); --on: var(--paper); position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; display: grid; place-items: center; transform: rotate(var(--to)) translateY(calc(var(--unit) * var(--out) * -1)) rotate(calc(var(--way) - var(--to))); }
 .sight b { width: 26px; height: 26px; display: grid; place-items: center; background: var(--c); color: var(--on); box-shadow: 0 0 0 2px var(--paper); font-size: 14px; font-weight: 820; line-height: 1; }
-.sight.main b { width: 32px; height: 32px; font-size: 17px; }
+/* The needle takes the place of whatever it points at. */
+.sight.main b { visibility: hidden; }
 .sight-hunter { --c: var(--hunter); --on: var(--on-hunter); }
 .sight-runner b { border-radius: 50%; }
 .sight.old b { background: var(--paper); color: var(--c); border: 4px solid var(--c); font-size: 13px; }
-.sight-lead { --c: var(--ink); }
-.sight-lead b { border-radius: 50%; }
 .sight-drop b { width: 20px; height: 20px; border: 3px solid var(--course); background: linear-gradient(to top, var(--course) 50%, var(--paper) 50%); transform: rotate(45deg); }
 .side-hunter .sight-mark { --c: var(--hunter); }
 .sight-mark b { background: linear-gradient(45deg, transparent 41%, var(--c) 41% 59%, transparent 59%), linear-gradient(-45deg, transparent 41%, var(--c) 41% 59%, transparent 59%); box-shadow: none; }
