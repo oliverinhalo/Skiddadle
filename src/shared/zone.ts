@@ -59,6 +59,11 @@ export function zoneArea(z: Zone): number {
   return ringArea(z.points.map((p) => toXY(p, z.points[0])));
 }
 
+/** Radius of the last circle, once the zone has finished shrinking. */
+export function finalRadius(z: Zone, finalPct: number): number {
+  return Math.max(15, (Math.sqrt(zoneArea(z) / Math.PI) * finalPct) / 100);
+}
+
 const validPoint = (p: unknown): p is LatLng => {
   const q = p as LatLng | null;
   return (
@@ -102,7 +107,6 @@ export function planZone(
   random: () => number,
 ): ZonePlan {
   const center = zoneCenter(base);
-  const equivalent = Math.sqrt(zoneArea(base) / Math.PI);
   const reach =
     base.type === 'circle' ? base.radius : Math.max(...base.points.map((p) => distance(p, center)));
   const circles: Circle[] = [{ c: center, r: reach }];
@@ -110,7 +114,7 @@ export function planZone(
   const n = opts.stages;
   if (!n) return { base, circles, windows };
 
-  const last = Math.max(15, (equivalent * opts.finalPct) / 100);
+  const last = finalRadius(base, opts.finalPct);
   // The final segment has no shrink, so there is always a showdown at the smallest size.
   const segment = (endAt - startAt) / (n + 1);
   for (let i = 0; i < n; i++) {

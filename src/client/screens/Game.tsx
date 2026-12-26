@@ -104,8 +104,11 @@ function announce(e: GameEvent, s: StateMsg) {
   };
   switch (e.kind) {
     case 'joined':
-      return s.game.phase === 'lobby' ? toast(`${name(e.id)} joined`) : undefined;
+      if (s.game.phase !== 'lobby') return;
+      play('join');
+      return toast(`${name(e.id)} joined`);
     case 'left':
+      play('leave');
       return toast(`${name(e.id)} left`);
     case 'late':
       return toast(`${name(e.id)} joined late. Give them a side in the menu.`);
@@ -132,8 +135,10 @@ function announce(e: GameEvent, s: StateMsg) {
         ? say('Pinged! Hunters just got your position.')
         : say('New positions are in');
     case 'ghosted':
+      play('slip');
       return say(mine(e.id) ? 'You slipped that ping' : `${name(e.id)} slipped that ping`, 'runner');
     case 'scan':
+      play('scan');
       return toast(mine(e.id) ? 'Scan sent' : `${name(e.id)} used a scan`, 'hunter');
     case 'dropped':
       play('drop');
@@ -147,6 +152,9 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'said':
       play('said');
       return say(`${name(e.id)}: ${CALLS[e.what]}`, s.you.role === 'hunter' ? 'hunter' : 'runner');
+    case 'marked':
+      play('said');
+      return say(`${name(e.id)} marked a spot`, s.you.role === 'hunter' ? 'hunter' : 'runner');
     case 'zone':
       return e.stage > 1 ? toast('The next zone is on the map') : undefined;
     case 'closing':
@@ -165,7 +173,7 @@ function announce(e: GameEvent, s: StateMsg) {
         'warn',
       );
     case 'caught': {
-      play('caught');
+      play(mine(e.by) ? 'gotcha' : 'caught');
       const who = mine(e.id) ? 'You were' : `${name(e.id)} was`;
       if (e.how === 'left') return;
       if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');

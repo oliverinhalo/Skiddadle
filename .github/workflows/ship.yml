@@ -98,7 +98,7 @@ jobs:
           | iPhone | None needed | Open $SITE in Safari, then **Share > Add to Home Screen** |
           | iPhone, for experts | **skiddadle-iphone-unsigned.ipa** | It will not open by itself. Sign it with your own Apple account, using a tool such as Sideloadly or AltStore |
 
-          The apps show the live website, so they stay up to date without a new download.
+          The apps show the live website, so they stay up to date. When the Android app itself changes, it updates itself too (version 1.0.4 and older need this download once).
           EOF
           # A second try of the same run replaces the files instead of failing.
           if gh release view "$TAG" >/dev/null 2>&1; then

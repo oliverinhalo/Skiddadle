@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type LatLng, lerpLatLng } from '../../shared/geo';
-import { POINTS, type PublicPlayer, type StateMsg, type Track } from '../../shared/protocol';
+import { POINTS, type PublicPlayer, type StateMsg } from '../../shared/protocol';
 import { zoneStateAt } from '../../shared/zone';
 import type { MapEngine, Pip, Trail } from '../map/engine';
+import { type Moment, momentsOf, placeAt } from '../moments';
 import { net, useNet } from '../net';
 import { native } from '../platform';
 import { clock, metres } from '../ui/format';
@@ -12,19 +12,6 @@ import { drawPoster } from './poster';
 
 /** However long the game was, its replay takes about this long. */
 const REPLAY_SECONDS = 30;
-
-function placeAt(track: Track, t: number): LatLng | null {
-  if (!track.length || t < track[0][0]) return null;
-  let lo = 0, hi = track.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (track[mid][0] <= t) lo = mid;
-    else hi = mid - 1;
-  }
-  const a = track[lo], b = track[lo + 1];
-  const from = { lat: a[1], lng: a[2] };
-  return b ? lerpLatLng(from, { lat: b[1], lng: b[2] }, (t - a[0]) / (b[0] - a[0])) : from;
-}
 
 export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
@@ -101,6 +88,16 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
     else toast('Could not make the picture. Try again.', 'warn');
   };
 
+  const moments = useMemo(() => (replay ? momentsOf(game, players, replay) : []), [replay]);
+  /** Plays the run-up to a moment, close enough to see it happen. */
+  const watch = (m: Moment) => {
+    panel.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    setAt(Math.max(0, (m.at - game.startedAt) / span - 0.06));
+    setPlaying(true);
+    if (m.place) map.goTo(m.place, 17);
+  };
+  const called = (id: string | null) => players.find((p) => p.id === id)?.name ?? 'someone';
+
   const survived = (p: PublicPlayer) => (p.caughtAt ?? game.endedAt) - game.startedAt;
   const { runners, hunters, badges } = useMemo(() => {
     const played = players.filter((p) => p.startRole !== 'out');
@@ -152,12 +149,27 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         <div className="replay">
           <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause replay' : 'Play replay'} onClick={() => {
             if (at >= 1) setAt(0);
+            if (!playing) map.fitZone({ pitch: 30 });
             setPlaying(!playing);
           }} />
+          <div className="scrub">
+          <span className="ticks" aria-hidden="true">{moments.map((m) => <i key={m.kind} style={{ left: `${((m.at - game.startedAt) / span) * 100}%` }} />)}</span>
           <input type="range" min={0} max={1000} value={Math.round(at * 1000)} aria-label="Replay position"
             aria-valuetext={clock(at * span)} onChange={(e) => { setPlaying(false); setAt(Number(e.target.value) / 1000); }} />
+          </div>
           <output>{clock(at * span)}</output>
         </div>
+        {moments.length > 0 && (
+          <div className="moments">
+            {moments.map((m) => (
+              <button key={m.kind} type="button" onClick={() => watch(m)}>
+                <small>{m.kind === 'shave' ? 'Closest shave' : m.kind === 'first' ? 'First caught' : 'Last caught'}, {clock(m.at - game.startedAt)}</small>
+                <b>{called(m.runner)}</b>
+                <small>{m.kind === 'shave' ? `${metres(m.metres!)} from ${called(m.hunter)}` : m.hunter ? `by ${called(m.hunter)}` : players.find((p) => p.id === m.runner)?.caughtHow === 'zone' ? 'by the zone' : 'gave up'}</small>
+              </button>
+            ))}
+          </div>
+        )}
         <button type="button" className="button poster-button" disabled={!replay} onClick={makePoster}><Icon name="share" /> Share the result</button>
       </> : <p className="aside latecomer">You joined after this game, so its map stays private. You are in for the next one.</p>}
       {game.rounds > 1 && !game.practice && (
@@ -199,9 +211,9 @@ function PosterSheet({ blob, url, onClose }: { blob: Blob; url: string; onClose:
       <img src={url} alt="Poster showing who won and everyone's route" />
       <p className="aside">It shows the shape of the game, with no streets or place names.</p>
       {canShare ? (
-        <button type="button" className="slab go" onClick={() => navigator.share({ files: [file] }).catch(() => {})}>Share <Icon name="share" size={28} /></button>
+        <button type="button" className="slab go" onClick={() => navigator.share({ files: [file] }).catch(() => {})}>Share <Icon name="share" size={22} /></button>
       ) : native ? <p className="aside">Take a screenshot to share it from the app.</p> : (
-        <a className="slab go" href={url} download="skiddadle.png">Save the picture <Icon name="arrow" size={28} turn={180} /></a>
+        <a className="slab go" href={url} download="skiddadle.png">Save the picture <Icon name="arrow" size={22} turn={180} /></a>
       )}
     </Sheet>
   );

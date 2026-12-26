@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
 import type { ClientMsg, GameEvent } from '../src/shared/protocol';
-import type { Settings } from '../src/shared/settings';
+import { DEFAULTS, type Settings, huntersFor } from '../src/shared/settings';
 
 const CENTER = { lat: 51.5073, lng: -0.1657 };
 const at = (metres: number, bearing = 90) => offset(CENTER, metres, bearing);
@@ -444,6 +444,63 @@ it('carries on a game saved before the last update', () => {
   expect(game.d.phase).toBe('active');
   expect(game.d.drop).toBeNull();
   expect(game.d.settings).toMatchObject({ drops: false, duration: 10 });
+});
+
+describe('marking a spot', () => {
+  beforeEach(() => begin());
+
+  it('shows it to the same side only, with news of it', () => {
+    game.outbox = [];
+    send(bob, { t: 'mark', at: at(120) });
+    expect(view(cat).marks[bob.id]).toMatchObject({ lat: expect.closeTo(at(120).lat, 5) });
+    expect(view(bob).marks[bob.id]).toBeTruthy();
+    expect(view(ada).marks).toEqual({});
+    expect(kinds(cat)).toEqual(['marked']);
+    expect(kinds(ada)).toEqual([]);
+    expect(kinds(bob)).toEqual([]);
+  });
+
+  it('goes after a while, when taken back, and when its owner is caught', () => {
+    send(bob, { t: 'mark', at: at(120) });
+    wait(179);
+    expect(view(cat).marks[bob.id]).toBeTruthy();
+    wait(1);
+    expect(view(cat).marks).toEqual({});
+    send(bob, { t: 'mark', at: at(120) });
+    send(bob, { t: 'mark', at: null });
+    expect(view(cat).marks).toEqual({});
+    wait(2);
+    send(bob, { t: 'mark', at: at(120) });
+    send(bob, { t: 'caught' });
+    expect(view(cat).marks).toEqual({});
+  });
+
+  it('keeps its time through a pause, and refuses nonsense and floods', () => {
+    send(bob, { t: 'mark', at: at(120) });
+    send(bob, { t: 'mark', at: at(10) });
+    expect(distance(view(cat).marks[bob.id], at(120))).toBeLessThan(1);
+    wait(5);
+    send(bob, { t: 'mark', at: { lat: NaN, lng: 0 } });
+    send(bob, { t: 'mark', at: { lat: 'x', lng: 0 } as unknown as LatLng });
+    send(ada, { t: 'pause' });
+    expect(() => send(bob, { t: 'mark', at: at(1) })).toThrow(/paused/);
+    const left = view(cat).marks[bob.id].until - now;
+    wait(100);
+    send(ada, { t: 'carryOn' });
+    expect(view(cat).marks[bob.id].until - now).toBe(left);
+  });
+});
+
+describe('number of hunters', () => {
+  it('suits the size of the group unless the host picks a number', () => {
+    expect([2, 3, 5, 7, 8, 12, 13, 50].map((n) => huntersFor(DEFAULTS, n))).toEqual([1, 1, 1, 1, 2, 2, 3, 10]);
+    expect(huntersFor({ ...DEFAULTS, hunters: 4 }, 10)).toBe(4);
+    expect(huntersFor({ ...DEFAULTS, hunters: 4 }, 3)).toBe(2);
+    for (let i = 0; i < 9; i++) game.join(`P${i}`, undefined, now);
+    send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+    send(ada, { t: 'start' });
+    expect(game.d.players.filter((p) => p.role === 'hunter')).toHaveLength(2);
+  });
 });
 
 describe('pausing', () => {

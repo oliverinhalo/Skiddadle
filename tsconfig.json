@@ -13,7 +13,8 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
     "types": ["vite/client", "geojson"]
   },
-  "include": ["src/client", "src/shared", "vite.config.ts", "capacitor.config.ts"]
+  "include": ["src/client", "src/shared", "test/client", "vite.config.ts", "capacitor.config.ts"]
 }

@@ -9,6 +9,7 @@ import {
   type Gps,
   type LivePositions,
   MAX_PLAYERS,
+  type Mark,
   NAME_LENGTH,
   POINTS,
   type Pause,
@@ -22,7 +23,7 @@ import {
   type Side,
   type StateMsg,
 } from '../shared/protocol';
-import { DEFAULTS, type Settings, mergeSettings } from '../shared/settings';
+import { DEFAULTS, type Settings, huntersFor, mergeSettings } from '../shared/settings';
 import {
   type Zone,
   type ZonePlan,
@@ -43,6 +44,7 @@ const KEEP_IDLE = 24 * 3600_000;
 const TAG_TRIES = 5;
 const TAG_LOCK = 30_000;
 const SAY_EVERY = 1500;
+const MARK_LASTS = 180_000;
 /** A game nobody comes back to should not wait for ever. */
 const PAUSE_LIMIT = 3600_000;
 
@@ -81,6 +83,7 @@ export interface Player {
   misses: number;
   lockedUntil: number;
   saidAt: number;
+  mark: Mark | null;
   /** Bots only. */
   target: LatLng | null;
   points: number;
@@ -161,6 +164,7 @@ export class Game {
       d.away = [];
       for (const p of d.players) p.points = p.hunts = 0;
     }
+    for (const p of d.players) p.mark ??= null;
   }
 
   static create(code: string, hostKey: string, practice: boolean, now: number): GameData {
@@ -273,6 +277,7 @@ export class Game {
       misses: 0,
       lockedUntil: 0,
       saidAt: 0,
+      mark: null,
       target: null,
       points: 0,
       hunts: 0,
@@ -480,6 +485,21 @@ export class Game {
         const what: Saying = m.what;
         return this.tell({ kind: 'said', id, what }, (q) => q.role === p.role && q.id !== id);
       }
+      case 'mark': {
+        playing();
+        if (!this.running || p.role === 'out') return;
+        const { at } = m;
+        if (at === null) {
+          p.mark = null;
+          break;
+        }
+        if (!at || !Number.isFinite(at.lat) || !Number.isFinite(at.lng) || Math.abs(at.lat) > 85 || Math.abs(at.lng) > 180) return;
+        if (now - p.saidAt < SAY_EVERY) return;
+        p.saidAt = now;
+        p.mark = { lat: round(at.lat), lng: round(at.lng), at: now, until: now + MARK_LASTS };
+        this.tell({ kind: 'marked', id }, (q) => q.role === p.role && q.id !== id);
+        break;
+      }
       default:
         return;
     }
@@ -507,7 +527,7 @@ export class Game {
 
     const hunters = new Set(d.players.filter((p) => p.pin === 'hunter').map((p) => p.id));
     const pool = d.players.filter((p) => p.pin === 'auto');
-    const want = Math.min(d.settings.hunters, d.players.length - 1);
+    const want = huntersFor(d.settings, d.players.length);
     while (hunters.size < want && pool.length) {
       // Whoever has hunted least goes first, so nobody hunts twice before everyone has had a turn.
       const least = Math.min(...pool.map((p) => p.hunts));
@@ -604,6 +624,12 @@ export class Game {
     d.tickedAt = now;
     if (d.practice && dt > 0) this.moveBots(dt, now);
 
+    for (const p of d.players) {
+      if (!p.mark || now < p.mark.until) continue;
+      p.mark = null;
+      this.dirty = true;
+    }
+
     if (d.phase === 'hiding' && now >= d.hideUntil) {
       d.phase = 'active';
       this.tell({ kind: 'released' });
@@ -652,6 +678,7 @@ export class Game {
       if (p.outsideSince !== null) p.outsideSince += by;
       p.trackedAt += by;
       p.lockedUntil += by;
+      if (p.mark) p.mark = { ...p.mark, at: p.mark.at + by, until: p.mark.until + by };
       p.pings = p.pings.map((g) => ({ ...g, at: g.at + by }));
     }
     this.shiftTracks += by;
@@ -817,6 +844,7 @@ export class Game {
   private toSidelines(p: Player, role: Role) {
     p.role = role;
     p.tag = '';
+    p.mark = null;
     p.armed = null;
     p.decoyAt = null;
     p.pings = [];
@@ -1020,7 +1048,11 @@ export class Game {
   viewFor(viewer: Player, now: number): StateMsg {
     const { d } = this;
     const pings: StateMsg['pings'] = {};
+    const marks: StateMsg['marks'] = {};
     for (const p of d.players) if (this.canSeePings(viewer, p)) pings[p.id] = p.pings;
+    if (this.running && viewer.role !== 'out') {
+      for (const p of d.players) if (p.mark && p.role === viewer.role) marks[p.id] = p.mark;
+    }
     return {
       t: 'state',
       now,
@@ -1071,6 +1103,7 @@ export class Game {
         points: p.points,
       })),
       pings,
+      marks,
       live: this.liveFor(viewer),
     };
   }

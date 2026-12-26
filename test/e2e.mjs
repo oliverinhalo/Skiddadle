@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 
-const PORT = 8792;
+const PORT = Number(process.env.PORT ?? 8792);
 const SITE = `http://localhost:${PORT}`;
 const SHOTS = 'test-results';
 const MID = { latitude: 51.5073, longitude: -0.1657 };
@@ -43,12 +43,25 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
   await context.route('**/api/places?**', (route) => route.fulfill({
     json: { places: [{ name: 'Hyde Park', where: 'London', lat: 51.507, lng: -0.165, radius: 500 }] },
   }));
+  // Remembers every buzz, since there is no phone here to feel one.
+  await context.addInitScript(() => {
+    window.buzzes = [];
+    navigator.vibrate = (pattern) => !!window.buzzes.push([pattern].flat().join());
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   page.on('pageerror', (e) => broken.push(`${name}: ${e.message}`));
   pages.push([name, page]);
   return Object.assign(page, {
     stand: (east, north) => context.setGeolocation(metres(east, north)),
+    felt: (pattern) => page.waitForFunction((p) => window.buzzes.includes(p), pattern),
+    forget: () => page.evaluate(() => void (window.buzzes = [])),
+    hold: async (name) => {
+      await page.getByRole('button', { name }).hover();
+      await page.mouse.down();
+      await page.waitForTimeout(1200);
+      await page.mouse.up();
+    },
     press: (label, options) => page.getByRole('button', { name: label, ...options }).click(),
   });
 }
@@ -63,7 +76,7 @@ async function friends() {
   await ada.locator('.big-code').waitFor();
   const code = new URL(ada.url()).pathname.slice(1);
 
-  await ada.locator('.zone-card').click();
+  await ada.press('Draw the zone');
   await ada.getByLabel('Find a place').fill('hyde park');
   await ada.press('Search', { exact: true });
   await ada.getByRole('button', { name: /^Hyde Park/ }).click();
@@ -78,7 +91,7 @@ async function friends() {
 
   const cat = await phone('cat', { at: metres(-60, 40) });
   await cat.goto(SITE);
-  await cat.press('Join with a code');
+  await cat.press('Join a game');
   await cat.getByLabel('Game code').fill(code.toLowerCase());
   await cat.getByLabel('Your name').fill('Cat');
   await cat.press('Join', { exact: true });
@@ -106,7 +119,35 @@ async function friends() {
   assert.equal(await ada.locator('.pip-runner').count(), 0, 'the hunter saw a runner live');
   await bob.locator('.pip-hunter b').first().waitFor();
 
+  // Bob marks a spot from the menu and Cat by holding the map. Only runners see either.
+  await bob.press('Call to your team');
+  await bob.press('Mark a spot');
+  await bob.locator('.map').click({ position: { x: 150, y: 420 } });
+  await cat.getByRole('button', { name: /^Bob\u2019s mark/ }).waitFor();
+  await cat.screenshot({ path: `${SHOTS}/mark.png` });
+  await cat.mouse.move(120, 400);
+  await cat.mouse.down();
+  await cat.waitForTimeout(800);
+  await cat.mouse.up();
+  await bob.getByRole('button', { name: /^Cat\u2019s mark/ }).waitFor();
+  assert.equal(await ada.locator('.pip-mark, .mark-line').count(), 0, 'the hunter saw a runner\u2019s mark');
+
+  // One buzz with a hunter near, two when close, three when right there, and one more to say they are gone.
+  await bob.felt('240');
+  await bob.press('Pocket screen');
+  await bob.locator('.pocket').getByText('Hunter', { exact: false }).last().waitFor();
+  await bob.forget();
+  await bob.stand(35, 35);
+  await bob.felt('150,100,150');
+  await bob.stand(15, 15);
+  await bob.felt('100,60,100,60,180');
+  assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '150,100,150').length), 1, 'the same warning came twice');
+  await bob.screenshot({ path: `${SHOTS}/pocket.png` });
   await bob.stand(5000, 0);
+  await bob.felt('25');
+  await bob.locator('.pocket').getByText('Get back in the zone').waitFor();
+  await bob.hold('Hold to open');
+  await bob.locator('.pocket').waitFor({ state: 'detached' });
   await bob.getByText('Get back in the zone').waitFor();
   await bob.stand(60, 60);
   await bob.getByText('Get back in the zone').waitFor({ state: 'detached' });
@@ -130,6 +171,9 @@ async function friends() {
   await cat.mouse.up();
 
   for (const p of [ada, bob, cat]) await p.getByRole('heading', { name: 'Hunters win' }).waitFor();
+  await bob.getByRole('button', { name: /^First caught, .*Bob/ }).click();
+  await bob.waitForTimeout(900);
+  await bob.screenshot({ path: `${SHOTS}/moments.png` });
   await ada.locator('.pip-hunter b').first().waitFor();
   await ada.press('Share the result');
   const poster = ada.getByAltText(/^Poster/);
@@ -156,7 +200,7 @@ async function rounds() {
   await bob.press('Join game');
   await bob.locator('.waiting-line').waitFor();
 
-  await ada.locator('.zone-card').click();
+  await ada.press('Draw the zone');
   await ada.press('Use this zone');
   await ada.getByText(/^Zone set/).waitFor();
   await ada.getByRole('button', { name: /^Ada plays/ }).click();

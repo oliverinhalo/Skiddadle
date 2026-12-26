@@ -9,15 +9,16 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { type LatLng, distance, lerpLatLng, offset } from '../../shared/geo';
-import { type Zone, type ZoneState, baseRing, circleAt, zoneRing } from '../../shared/zone';
+import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } from '../../shared/zone';
 import { net } from '../net';
+import { metres } from '../ui/format';
 import { type Theme, mapStyle } from './style';
 
 setWorkerUrl(workerUrl);
 
 export interface Pip extends LatLng {
   id: string;
-  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop';
+  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop' | 'mark';
   /** Colour of the player the pip belongs to. */
   side: 'hunter' | 'runner';
   label?: string;
@@ -75,6 +76,10 @@ export class MapEngine {
   private corners: Marker[] = [];
   private padding = { top: 0, bottom: 0, left: 0, right: 0 };
   onTap: ((p: LatLng) => void) | null = null;
+  /** Called when a finger rests on one spot for a moment. */
+  onHold: ((p: LatLng) => void) | null = null;
+  /** Nobody can see the map, so do not spend battery moving things on it. */
+  asleep = false;
   /** Called when the player drags the map themselves. */
   onPan: (() => void) | null = null;
 
@@ -96,14 +101,39 @@ export class MapEngine {
       credit?.classList.remove('maplibregl-compact-show');
       credit?.removeAttribute('open');
     }, 3000));
-    this.map.on('click', (e) => this.onTap?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }));
+    this.map.on('click', (e) => !this.held && this.onTap?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }));
+    this.watchHolds(el);
     this.map.on('dragstart', () => this.onPan?.());
     this.map.on('rotate', () => this.turnHeadings());
     const loop = () => {
       this.frame = requestAnimationFrame(loop);
-      this.draw();
+      if (!this.asleep) this.draw();
     };
     loop();
+  }
+
+  private held = false;
+  private watchHolds(el: HTMLElement) {
+    let timer = 0;
+    let from = { x: 0, y: 0 };
+    const stop = () => clearTimeout(timer);
+    el.addEventListener('pointerdown', (e) => {
+      stop();
+      this.held = false;
+      // A second finger means they are zooming.
+      if (!e.isPrimary || e.button !== 0 || !this.onHold) return;
+      from = { x: e.clientX, y: e.clientY };
+      const box = el.getBoundingClientRect();
+      timer = window.setTimeout(() => {
+        this.held = true;
+        const at = this.map.unproject([from.x - box.left, from.y - box.top]);
+        this.onHold?.({ lat: at.lat, lng: at.lng });
+      }, 550);
+    });
+    el.addEventListener('pointermove', (e) => Math.hypot(e.clientX - from.x, e.clientY - from.y) > 9 && stop());
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(type, stop);
+    this.map.on('movestart', stop);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   destroy() {
@@ -122,19 +152,22 @@ export class MapEngine {
 
   private dress() {
     const { map, theme } = this;
-    for (const id of ['outside', 'edge', 'next', 'trails']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.02 });
+    for (const id of ['outside', 'edge', 'next', 'final', 'trails']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.02 });
     const under = map.getLayer('street-name') ? 'street-name' : undefined;
     // Out of bounds is simply off the map: it fades back to blank paper.
     map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': PAPER[theme], 'fill-opacity': theme === 'day' ? 0.8 : 0.78 } }, under);
     map.addLayer({ id: 'edge-case', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': PAPER[theme], 'line-width': 9 } });
     map.addLayer({ id: 'edge', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 4.5 } });
     map.addLayer({ id: 'next', type: 'line', source: 'next', layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 2.5, 'line-dasharray': [3, 2] } });
+    map.addLayer({ id: 'final-fill', type: 'fill', source: 'final', paint: { 'fill-color': COURSE[theme], 'fill-opacity': 0.14 } });
+    map.addLayer({ id: 'final', type: 'line', source: 'final', paint: { 'line-color': COURSE[theme], 'line-width': 2, 'line-dasharray': [3, 2] } });
     const colour = ['match', ['get', 'side'], 'hunter', SIDE.hunter[theme], SIDE.runner[theme]] as never;
     map.addLayer({ id: 'tracks', type: 'line', source: 'trails', filter: ['==', ['get', 'kind'], 'track'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': colour, 'line-width': 3, 'line-opacity': 0.65 } });
     map.addLayer({ id: 'ping-trail', type: 'line', source: 'trails', filter: ['==', ['get', 'kind'], 'pings'], layout: { 'line-cap': 'round' }, paint: { 'line-color': colour, 'line-width': 2.5, 'line-dasharray': [0.1, 2.2], 'line-opacity': 0.8 } });
     this.ready = true;
     this.zoneDrawn = '';
     this.drawTrails();
+    this.drawGhost();
   }
 
   // ---- zone --------------------------------------------------------------------
@@ -145,6 +178,29 @@ export class MapEngine {
     this.clock = clock;
     this.zoneDrawn = '';
   }
+
+  /** Before a game: how small the zone will be at the end. Where it ends up is a secret, so it sits in the middle. */
+  setGhost(circle: Circle | null) {
+    this.ghost = circle;
+    this.drawGhost();
+  }
+  private ghost: Circle | null = null;
+  private drawGhost() {
+    if (!this.ready) return;
+    const { base, ghost } = this;
+    const edge = base && ghost ? ring(zoneRing(base, ghost)) : [];
+    this.source('final').setData(edge.length > 3 ? polygon([edge]) : EMPTY);
+    this.ghostTag?.remove();
+    this.ghostTag = null;
+    if (edge.length < 4) return;
+    const el = document.createElement('div');
+    el.className = 'ghost-tag';
+    el.innerHTML = '<span></span>';
+    el.firstElementChild!.textContent = `Ends about ${metres(ghost!.r * 2)} wide`;
+    const foot = edge.reduce((a, b) => (b[1] < a[1] ? b : a));
+    this.ghostTag = new Marker({ element: el, anchor: 'top' }).setLngLat([ghost!.c.lng, foot[1]]).addTo(this.map);
+  }
+  private ghostTag: Marker | null = null;
 
   private drawZone() {
     const { base, live } = this;
@@ -254,7 +310,7 @@ export class MapEngine {
       const before = s.pip;
       if (before.lat !== pip.lat || before.lng !== pip.lng) {
         // Live players glide. A ping, or a leap no one could run, lands where it is.
-        const jump = pip.kind === 'ping' || pip.kind === 'drop' || distance(s.at, pip) > 150;
+        const jump = pip.kind === 'ping' || pip.kind === 'drop' || pip.kind === 'mark' || distance(s.at, pip) > 150;
         s.from = jump ? pip : s.at;
         s.since = t;
       }
@@ -266,7 +322,7 @@ export class MapEngine {
   private paintPip({ el, pip }: Shown, before: Pip | null) {
     const dot = el.children[3] as HTMLElement;
     const tag = el.children[4] as HTMLElement;
-    const initial = pip.kind === 'me' || pip.kind === 'drop' ? '' : [...(pip.label ?? '')][0]?.toUpperCase() ?? '';
+    const initial = pip.kind === 'me' || pip.kind === 'drop' || pip.kind === 'mark' ? '' : [...(pip.label ?? '')][0]?.toUpperCase() ?? '';
     if (dot.textContent !== initial) dot.textContent = initial;
     const text = [pip.label, pip.note].filter(Boolean).join(' · ');
     if (tag.textContent !== text) tag.textContent = text;
