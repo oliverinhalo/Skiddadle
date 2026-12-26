@@ -5,6 +5,7 @@ import { type LatLng, bearing, distance, offset } from '../shared/geo';
 import type { Gps } from '../shared/protocol';
 import { net } from './net';
 import { SERVER, native } from './platform';
+import { Stillness } from './still';
 
 const Background = registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation');
 
@@ -21,6 +22,8 @@ interface Snapshot {
 }
 
 const SEND_EVERY = 2000;
+/** Standing still, there is nothing new to say, only that we are still here. */
+const STILL_EVERY = 5000;
 /** Standing still can silence the GPS, so repeat the last fix to show we are still here. */
 const REPEAT_EVERY = 15_000;
 const WALK_SPEED = 4;
@@ -38,11 +41,19 @@ class Locator {
   private later = 0;
   private walkTo: LatLng | null = null;
   private walker = 0;
+  private stillness = new Stillness();
 
   constructor() {
     setInterval(() => {
       if (this.sharing && this.snap.me && Date.now() - this.sentAt > REPEAT_EVERY) this.push(true);
     }, 5000);
+    // Back after losing signal: say where we are now, not at the next fix.
+    let { link } = net.get();
+    net.subscribe(() => {
+      const before = link;
+      link = net.get().link;
+      if (link === 'open' && before === 'lost') this.push(true);
+    });
   }
 
   get = () => this.snap;
@@ -122,12 +133,17 @@ class Locator {
     this.stopWatch?.();
     this.stopWatch = null;
     this.endWalk();
+    this.stillness = new Stillness();
     this.update({ gps: 'none', me: null });
   }
 
   private fix(lat: number, lng: number, acc: number, heading: number | null) {
     const last = this.snap.me;
     const next = { lat, lng };
+    if (this.stillness.still(next, acc, Date.now()) && last && this.snap.gps === 'ok') {
+      if (Date.now() - this.sentAt >= STILL_EVERY) this.push(true);
+      return;
+    }
     let h = heading !== null && Number.isFinite(heading) ? heading : (last?.heading ?? null);
     if (heading === null && last && distance(last, next) > 4) h = bearing(last, next);
     this.update({ gps: 'ok', me: { lat, lng, acc, heading: h, at: Date.now() } });
@@ -151,9 +167,9 @@ class Locator {
       this.later = window.setTimeout(() => this.push(), wait);
       return;
     }
-    this.sentAt = now;
     const loc = { lat: me.lat, lng: me.lng, acc: me.acc };
     const sent = net.send({ t: 'loc', ...loc });
+    if (sent || native) this.sentAt = now;
     // Backgrounded Android can freeze the page's own networking, so go through the system's.
     if (native && (!sent || document.hidden)) {
       const { code } = net.get();
@@ -176,7 +192,8 @@ class Locator {
     clearInterval(this.walker);
     this.walkTo = null;
     this.update({ gps: 'ok', me: { ...at, acc: 4, heading: null, at: Date.now() } });
-    const step = 0.1;
+    // The map glides between steps, so a few a second look the same as many.
+    const step = 0.25;
     this.walker = window.setInterval(() => {
       const { me } = this.snap;
       if (!me || !this.walkTo) return;

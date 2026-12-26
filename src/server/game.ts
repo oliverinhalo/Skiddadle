@@ -305,7 +305,8 @@ export class Game {
     if (online) p.left = false;
     p.offlineAt = online ? 0 : now;
     // The host left while everyone else's phone was asleep.
-    if (online && (this.player(this.d.hostId)?.left ?? true)) this.passHost('');
+    const host = this.player(this.d.hostId);
+    if (online && (!host || host.left)) this.passHost('');
     this.changed(now);
   }
 

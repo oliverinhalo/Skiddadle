@@ -28,6 +28,9 @@ export function toast(text: string, tone: Toast['tone'] = 'plain') {
   setTimeout(() => setToasts(toasts.filter((t) => t.id !== id)), 4200);
 }
 
+/** Takes a message away early, for when it is being shown somewhere better. */
+export const untoast = (text: string) => setToasts(toasts.filter((t) => t.text !== text));
+
 export function Toasts() {
   const list = useSyncExternalStore((fn) => {
     toastSubs.add(fn);
@@ -40,9 +43,13 @@ export function Toasts() {
   );
 }
 
-/** A clock whose digits roll as they change. */
-export function Digits({ children }: { children: string }) {
-  return <span className="digits">{[...children].map((c, i) => <i key={`${children.length - i}${c}`}>{c}</i>)}</span>;
+/** A clock whose digits roll as they change. Screen readers can look at it, but are not told every second. */
+export function Digits({ label, children }: { label: string; children: string }) {
+  return (
+    <span className="digits" role="timer" aria-label={`${label} ${children}`}>
+      {[...children].map((c, i) => <i key={`${children.length - i}${c}`} aria-hidden="true">{c}</i>)}
+    </span>
+  );
 }
 
 // ---- controls --------------------------------------------------------------------
@@ -94,10 +101,9 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
   label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void;
 }) {
   return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
+    <div className="segmented" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={o.value === value}
-          onClick={() => onChange(o.value)}>
+        <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}
@@ -137,11 +143,23 @@ export function HoldButton({ children, onHeld, className = '' }: {
   return (
     <button type="button" className={`button hold ${holding ? 'holding' : ''} ${className}`}
       onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}
-      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && !e.repeat && start()} onKeyUp={stop}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && !e.repeat && start()} onKeyUp={stop} onBlur={stop}
       onContextMenu={(e) => e.preventDefault()}>
       <span>{children}</span>
     </button>
   );
+}
+
+/** Opens a dialog on top of everything, puts the keyboard and screen reader in it, and puts them back afterwards. */
+export function useDialog(ref: RefObject<HTMLDialogElement | null>) {
+  // A layout effect, because by the time others are tidied up the dialog has gone and cannot hand focus back.
+  useLayoutEffect(() => {
+    const d = ref.current!;
+    d.showModal();
+    // Somewhere to type if there is one, or the title, so that opening it reads out what it is.
+    (d.querySelector<HTMLElement>('input') ?? d.querySelector<HTMLElement>('h2'))?.focus();
+    return () => d.close();
+  }, []);
 }
 
 export function Sheet({ title, onClose, children, className = '' }: {
@@ -149,22 +167,19 @@ export function Sheet({ title, onClose, children, className = '' }: {
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
-    const d = ref.current!;
-    d.showModal();
-    return () => d.close();
-  }, []);
+  useDialog(ref);
   return (
     <dialog ref={ref} className={`sheet ${className}`} aria-labelledby={id}
-      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onCancel={(e) => { e.preventDefault(); if (e.target === ref.current) onClose(); }}
       onClick={(e) => e.target === ref.current && onClose()}>
       <div className="sheet-body">
         <header>
-          <h2 id={id}>{title}</h2>
+          <h2 id={id} tabIndex={-1}>{title}</h2>
           <IconButton icon="close" label="Close" onClick={onClose} />
         </header>
         {children}
       </div>
+      <Toasts />
     </dialog>
   );
 }
@@ -198,10 +213,12 @@ export function useClearance(map: MapEngine, panel: RefObject<HTMLElement | null
     const el = panel.current;
     if (!el) return;
     let first = true;
+    // Below the clock and battery on phones where the page goes under them.
+    const inset = parseFloat(getComputedStyle(el.parentElement!).paddingTop) || 0;
     const measure = () => {
       const r = el.getBoundingClientRect();
       map.setPadding(
-        wide.matches ? { left: r.right, top } : { bottom: Math.max(0, window.innerHeight - r.top), top },
+        wide.matches ? { left: r.right, top: 16 } : { bottom: Math.max(0, window.innerHeight - r.top), top: inset + top },
       );
       if (first) latest.current();
       first = false;
