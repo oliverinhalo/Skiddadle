@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
-import { PRESETS, RANGES, type Settings, huntersFor } from '../../shared/settings';
+import { PRESETS, RANGES, type Settings, huntersFor, objectivesFor } from '../../shared/settings';
 import { type Zone, checkZone, finalRadius, zoneArea, zoneCenter } from '../../shared/zone';
 import { useBack } from '../back';
 import { locator, useMe } from '../location';
@@ -15,6 +15,7 @@ import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, toast, useCleara
 import { toggleTheme, useTheme } from '../ui/theme';
 import { roughly } from './Game';
 import { NameForm } from './Home';
+import { COMPASS_ONLY, Modes, mustReach } from './objectives';
 import { TalkLine } from './Talk';
 import { ZoneEditor } from './ZoneEditor';
 
@@ -310,6 +311,7 @@ function Players({ state }: { state: StateMsg }) {
 function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone | null; playerCount: number }) {
   const [s, set] = useSettings(settings);
   const [more, setMore] = useState(false);
+  const goals = objectivesFor(s);
   const hunt = huntersFor(s, playerCount);
   const hunters = `${hunt} hunter${hunt === 1 ? '' : 's'}`;
   const active = PRESETS.find((p) => Object.entries(p.settings).every(([k, v]) => s[k as keyof Settings] === v));
@@ -323,7 +325,11 @@ function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone
           </button>
         ))}
       </div>
-      <p className="aside now">{hunters}, ping every {seconds(s.pingEvery)}{active ? '' : `, ${minutes(s.duration)}`}.</p>
+      <Modes s={s} set={set} />
+      <p className="aside now">
+        {hunters}, ping every {seconds(s.pingEvery)}{active ? '' : `, ${minutes(s.duration)}`}.
+        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}
+      </p>
       <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
         {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
       </button>
@@ -372,6 +378,8 @@ function RulesSummary({ s, zone, playerCount }: { s: Settings; zone: Zone | null
         <li>{zone && `The zone is ${wide(zone)} wide. `}{s.shrinks ? `It shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.` : 'It stays the same size.'}</li>
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
         <li>{s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.'}</li>
+        {s.objectives > 0 && <li>{mustReach(objectivesFor(s))}</li>}
+        {s.compassOnly && <li>Compass only. {COMPASS_ONLY}</li>}
         <li>{s.infection ? 'Caught runners become hunters.' : 'Caught runners sit out.'}</li>
         {s.drops && <li>Supply drops land in the zone. The first player there gets a power-up.</li>}
       </ul>

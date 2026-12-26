@@ -1,4 +1,5 @@
 import { type LatLng, bearing, distance } from '../shared/geo';
+import type { Lead } from '../shared/protocol';
 import type { Cue } from './near';
 import { metres } from './ui/format';
 
@@ -25,12 +26,13 @@ function far(m: number): string {
   return metres(round).replace(/ m$/, ' metres').replace(/ km$/, ' kilometres').replace(/ ft$/, ' feet').replace(/ mi$/, ' miles');
 }
 
-/** "70 metres, behind you", or a compass point when it is not clear which way they face. */
+/** "behind you", or a compass point when it is not clear which way they face. */
+export const wayWords = (to: number, facing: number | null) => (facing === null ? COMPASS[eighth(to)] : AROUND[eighth(to - facing)]);
+
+/** "70 metres, behind you". */
 export function whereabouts(me: LatLng, at: LatLng, facing: number | null): string {
   const m = distance(me, at);
-  if (m < 12) return 'right next to you';
-  const to = bearing(me, at);
-  return `${far(m)}, ${facing === null ? COMPASS[eighth(to)] : AROUND[eighth(to - facing)]}`;
+  return m < 12 ? 'right next to you' : `${far(m)}, ${wayWords(bearing(me, at), facing)}`;
 }
 
 export interface Foe {
@@ -52,8 +54,11 @@ export function pingCall(runners: Foe[], me: LatLng, facing: number | null): str
   return `${near.map((r) => `${r.name}, ${whereabouts(me, r.at, facing)}`).join('. ')}${more ? `. And ${more} more` : ''}`;
 }
 
+/** The same for a compass-only game, where all a hunter gets is a way to go. */
+export const leadCall = (lead: Lead, facing: number | null) => `Nearest runner, ${far(lead.metres)}, ${wayWords(lead.bearing, facing)}`;
+
 export const outsideCall = (me: LatLng, home: LatLng, facing: number | null) =>
-  `Outside the zone. Go ${facing === null ? COMPASS[eighth(bearing(me, home))] : AROUND[eighth(bearing(me, home) - facing)].replace('to your ', '').replace('behind you', 'back')}`;
+  `Outside the zone. Go ${wayWords(bearing(me, home), facing).replace('to your ', '').replace('behind you', 'back')}`;
 
 const TIMES = [30, 10, 5, 2, 1];
 /** As the clock passes each of these, and not when it starts below one. */

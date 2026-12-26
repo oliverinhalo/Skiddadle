@@ -1,6 +1,7 @@
 import { type LatLng, toXY } from '../../shared/geo';
 import type { Replay, StateMsg } from '../../shared/protocol';
 import { baseRing, zoneCenter, zoneRing } from '../../shared/zone';
+import { objectiveVerdict } from '../objectives';
 import { clock, metres } from '../ui/format';
 
 const W = 1080;
@@ -39,7 +40,7 @@ export async function drawPoster({ game, players }: StateMsg, replay: Replay): P
   const runners = players.filter((p) => p.startRole === 'runner');
   const free = runners.filter((p) => p.caughtAt === null).length;
   write(
-    hunters ? `All ${runners.length} caught in ${clock(game.endedAt - game.startedAt)}` : `${free} of ${runners.length} got away`,
+    objectiveVerdict(game, players) ?? (hunters ? `All ${runners.length} caught in ${clock(game.endedAt - game.startedAt)}` : `${free} of ${runners.length} got away`),
     EDGE, 250, 46, 600, on, W - EDGE * 2,
   );
 
