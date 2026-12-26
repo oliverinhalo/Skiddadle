@@ -13,6 +13,8 @@ import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSArray;
@@ -31,11 +33,13 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * What the website cannot do for itself: put a newer version of this app in place, and buzz in a pattern.
+ * What the website cannot do for itself: put a newer version of this app in place, buzz in a pattern, and talk.
  *
  * The website decides when to update. Android decides whether to allow it: an update is refused unless
  * it is this same app, signed with the same key, and newer. An app sold on Google Play may not update
@@ -47,6 +51,12 @@ public class ShellPlugin extends Plugin {
     private static final String RESULT = "app.skiddadle.INSTALL_RESULT";
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private volatile PluginCall installing;
+    private TextToSpeech voice;
+    private boolean voiceReady;
+    private String waiting;
+    /** The newest line asked for, and the newest one that has begun. */
+    private int asked;
+    private final AtomicInteger begun = new AtomicInteger();
 
     private final BroadcastReceiver results = new BroadcastReceiver() {
         @Override
@@ -64,6 +74,7 @@ public class ShellPlugin extends Plugin {
     protected void handleOnDestroy() {
         getContext().unregisterReceiver(results);
         work.shutdownNow();
+        if (voice != null) voice.shutdown();
     }
 
     @PluginMethod
@@ -193,6 +204,64 @@ public class ShellPlugin extends Plugin {
             vibrator.vibrate(VibrationEffect.createWaveform(timings, -1), use);
         }
         call.resolve();
+    }
+
+    /** Reads a line out loud. `now` cuts off the one before, and no text means stop. */
+    @PluginMethod
+    public void speak(PluginCall call) {
+        String text = call.getString("text", "");
+        boolean now = Boolean.TRUE.equals(call.getBoolean("now", false));
+        getBridge().executeOnMainThread(() -> {
+            if (voice != null && voiceReady) say(text, now);
+            else waiting = text;
+            // Starting the voice takes a moment, so it waits until it is first needed.
+            if (voice == null && !text.isEmpty()) voice = new TextToSpeech(getContext(), this::voiceStarted);
+            call.resolve();
+        });
+    }
+
+    private void voiceStarted(int status) {
+        getBridge().executeOnMainThread(() -> {
+            if (status != TextToSpeech.SUCCESS || voice == null) return;
+            voice.setLanguage(Locale.getDefault().getLanguage().equals("en") ? Locale.getDefault() : Locale.UK);
+            voice.setAudioAttributes(
+                new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            );
+            voice.setOnUtteranceProgressListener(
+                new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String line) {
+                        begun.set(Integer.parseInt(line));
+                    }
+
+                    @Override
+                    public void onDone(String line) {}
+
+                    @Override
+                    public void onError(String line) {
+                        begun.set(Integer.parseInt(line));
+                    }
+                }
+            );
+            voiceReady = true;
+            if (waiting != null) say(waiting, true);
+            waiting = null;
+        });
+    }
+
+    private void say(String text, boolean now) {
+        if (text.isEmpty()) {
+            voice.stop();
+            begun.set(asked);
+            return;
+        }
+        // With a line already waiting, this one would be old news by the time it was read.
+        if (!now && asked > begun.get()) return;
+        asked++;
+        voice.speak(text, now ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, String.valueOf(asked));
     }
 
     private boolean allowed() {

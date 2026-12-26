@@ -9,27 +9,28 @@ interface Effect {
   buzz: number[];
 }
 
+/** Phone speakers hardly play anything below 400 Hz, so whatever matters starts above it. */
 const SOUNDS = {
   tap: { type: 'triangle', notes: [[660, 0, 0.05, 0.12]], buzz: [8] },
-  ping: { type: 'sine', notes: [[1320, 0, 0.7, 0.3, 1180], [1320, 0.16, 0.6, 0.12, 1180]], buzz: [30, 60, 30] },
-  caught: { type: 'square', notes: [[520, 0, 0.12, 0.12], [390, 0.13, 0.12, 0.12], [260, 0.26, 0.3, 0.14, 200]], buzz: [120, 50, 200] },
+  ping: { type: 'sine', notes: [[1320, 0, 0.7, 0.42, 1180], [1320, 0.16, 0.6, 0.16, 1180]], buzz: [30, 60, 30] },
+  caught: { type: 'square', notes: [[659, 0, 0.12, 0.16], [494, 0.13, 0.12, 0.16], [392, 0.26, 0.32, 0.18, 294]], buzz: [120, 50, 200] },
   gotcha: { type: 'square', notes: [[523, 0, 0.09, 0.11], [784, 0.09, 0.09, 0.11], [1047, 0.18, 0.32, 0.13]], buzz: [50, 40, 50, 40, 220] },
-  alert: { type: 'sawtooth', notes: [[740, 0, 0.14, 0.14], [740, 0.22, 0.14, 0.14], [740, 0.44, 0.14, 0.14]], buzz: [200, 80, 200, 80, 200] },
+  alert: { type: 'sawtooth', notes: [[880, 0, 0.16, 0.32], [880, 0.22, 0.16, 0.32], [880, 0.44, 0.2, 0.32]], buzz: [200, 80, 200, 80, 200] },
   go: { type: 'triangle', notes: [[440, 0, 0.12, 0.25], [440, 0.18, 0.12, 0.25], [880, 0.36, 0.5, 0.3]], buzz: [60, 60, 60, 60, 250] },
-  beat: { type: 'sine', notes: [[62, 0, 0.12, 0.6, 45], [55, 0.17, 0.14, 0.45, 40]], buzz: [35, 90, 25] },
+  beat: { type: 'triangle', notes: [[620, 0, 0.13, 0.34, 90], [520, 0.18, 0.15, 0.27, 75]], buzz: [35, 90, 25] },
   // Someone is coming: one buzz when they are near, two when they are close, three when they are right here.
-  near1: { type: 'triangle', notes: [[294, 0, 0.32, 0.34, 311]], buzz: [240] },
-  near2: { type: 'triangle', notes: [[370, 0, 0.16, 0.34, 392], [370, 0.22, 0.2, 0.34, 392]], buzz: [150, 100, 150] },
-  near3: { type: 'triangle', notes: [[494, 0, 0.1, 0.36, 523], [494, 0.15, 0.1, 0.36, 523], [494, 0.3, 0.18, 0.38, 587]], buzz: [100, 60, 100, 60, 180] },
-  clear: { type: 'sine', notes: [[392, 0, 0.16, 0.16], [294, 0.15, 0.34, 0.16]], buzz: [25] },
-  edge: { type: 'square', notes: [[220, 0, 0.06, 0.12], [220, 0.13, 0.06, 0.12]], buzz: [45, 80, 45] },
+  near1: { type: 'triangle', notes: [[523, 0, 0.55, 0.62, 554]], buzz: [240] },
+  near2: { type: 'triangle', notes: [[622, 0, 0.18, 0.44, 659], [622, 0.24, 0.24, 0.44, 659]], buzz: [150, 100, 150] },
+  near3: { type: 'triangle', notes: [[784, 0, 0.12, 0.48, 831], [784, 0.16, 0.12, 0.48, 831], [784, 0.32, 0.24, 0.5, 988]], buzz: [100, 60, 100, 60, 180] },
+  clear: { type: 'sine', notes: [[784, 0, 0.18, 0.13], [587, 0.16, 0.36, 0.13]], buzz: [25] },
+  edge: { type: 'square', notes: [[466, 0, 0.09, 0.2], [466, 0.14, 0.09, 0.2]], buzz: [45, 80, 45] },
   win: { type: 'triangle', notes: [[523, 0, 0.14, 0.25], [659, 0.13, 0.14, 0.25], [784, 0.26, 0.14, 0.25], [1047, 0.39, 0.6, 0.3]], buzz: [50, 50, 50, 50, 300] },
-  lose: { type: 'triangle', notes: [[392, 0, 0.2, 0.22], [330, 0.2, 0.2, 0.22], [262, 0.4, 0.6, 0.24]], buzz: [300] },
+  lose: { type: 'triangle', notes: [[587, 0, 0.2, 0.26], [494, 0.2, 0.2, 0.26], [392, 0.4, 0.6, 0.3]], buzz: [300] },
   drop: { type: 'triangle', notes: [[1175, 0, 0.12, 0.2], [988, 0.1, 0.12, 0.2], [1319, 0.2, 0.4, 0.24]], buzz: [40, 40, 90] },
-  power: { type: 'sine', notes: [[330, 0, 0.26, 0.24, 990]], buzz: [15, 30, 40] },
+  power: { type: 'sine', notes: [[440, 0, 0.28, 0.3, 1320]], buzz: [15, 30, 40] },
   slip: { type: 'sine', notes: [[990, 0, 0.5, 0.2, 247]], buzz: [20, 40, 20, 40, 20] },
   scan: { type: 'sine', notes: [[500, 0, 0.42, 0.24, 1500], [1500, 0.45, 0.4, 0.16, 1480]], buzz: [20, 30, 40, 30, 80] },
-  tick: { type: 'square', notes: [[880, 0, 0.05, 0.1]], buzz: [18] },
+  tick: { type: 'square', notes: [[880, 0, 0.08, 0.3]], buzz: [18] },
   said: { type: 'sine', notes: [[784, 0, 0.08, 0.24], [1047, 0.09, 0.14, 0.24]], buzz: [35, 40, 35] },
   back: { type: 'triangle', notes: [[587, 0, 0.1, 0.2], [880, 0.1, 0.25, 0.22]], buzz: [30] },
   join: { type: 'sine', notes: [[440, 0, 0.09, 0.2, 660]], buzz: [14] },
@@ -95,6 +96,7 @@ function buzz(pattern: number[]) {
   }).catch(() => {});
 }
 
+/** `quiet` is softer, and does not buzz. */
 export function play(name: Sound, { quiet = false }: { quiet?: boolean } = {}) {
   const effect: Effect = SOUNDS[name];
   if (!quiet) buzz(effect.buzz);
@@ -107,7 +109,7 @@ export function play(name: Sound, { quiet = false }: { quiet?: boolean } = {}) {
     osc.frequency.setValueAtTime(freq, at);
     if (to) osc.frequency.exponentialRampToValueAtTime(to, at + length);
     gain.gain.setValueAtTime(0.0001, at);
-    gain.gain.exponentialRampToValueAtTime(volume, at + 0.01);
+    gain.gain.exponentialRampToValueAtTime(quiet ? volume / 2 : volume, at + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
     osc.connect(gain).connect(out);
     osc.start(at);

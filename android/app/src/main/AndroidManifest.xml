@@ -43,6 +43,13 @@
         </provider>
     </application>
 
+    <!-- Lets the app find the phone's own voice. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
