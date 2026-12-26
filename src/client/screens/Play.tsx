@@ -339,12 +339,15 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   // With no spots on the map, the compass is what a hunter plays by, so bring it up with the first direction.
   const led = useRef(false);
   useEffect(() => {
+    if (!lead || pause || now - lead.at > 15_000) return;
+    // On the compass the needle swings, and a message would only cover it.
+    if (led.current && !dialOn) toast('A new direction is in');
+    void tell((facing) => leadCall(lead, facing));
+  }, [lead?.at]);
+  useEffect(() => {
     if (lead && !led.current) setDial(true);
     led.current ||= !!lead;
   }, [!lead]);
-  useEffect(() => {
-    if (lead && !pause && now - lead.at < 15_000) void tell((facing) => leadCall(lead, facing));
-  }, [lead?.at]);
   // Said again every so often until they are back in.
   const lost = you.outsideSince !== null && !pause ? Math.floor(outsideFor / 12_000) : -1;
   useEffect(() => {
