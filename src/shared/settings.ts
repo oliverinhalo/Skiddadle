@@ -19,6 +19,8 @@ export interface Settings {
   runnersTogether: boolean;
   /** Caught runners switch sides rather than sit out. */
   infection: boolean;
+  /** Caught runners wait where they were caught, and a free runner can let them go. See `rescueOn`. */
+  rescue: boolean;
   /** Seconds outside the zone before the penalty lands. */
   grace: number;
   penalty: 'reveal' | 'out';
@@ -43,6 +45,7 @@ export const DEFAULTS: Settings = {
   huntersLive: true,
   runnersTogether: true,
   infection: true,
+  rescue: false,
   grace: 20,
   penalty: 'reveal',
   powerups: 1,
@@ -87,6 +90,9 @@ export const huntersFor = (s: Settings, players: number) =>
 
 /** At most one a minute, so that a short game with a lot of them can still be won. */
 export const objectivesFor = (s: Settings) => Math.min(s.objectives, s.duration);
+
+/** Nobody waits to be set free in a game where caught runners change sides. */
+export const rescueOn = (s: Settings) => s.rescue && !s.infection;
 
 /** Applies untrusted changes, dropping unknown keys and clamping the rest. */
 export function mergeSettings(current: Settings, patch: unknown): Settings {

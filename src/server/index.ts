@@ -262,7 +262,7 @@ export class GameRoom extends DurableObject<Env> {
     if (m.t === 'replay') {
       const { phase, plan } = this.game.d;
       const p = this.game.player(id);
-      if (phase === 'ended' && plan && p && this.game.tookPart(p)) this.send(ws, { t: 'replay', replay: { tracks: this.tracks(), plan } });
+      if (phase === 'ended' && plan && p && this.game.tookPart(p)) this.send(ws, { t: 'replay', replay: { tracks: this.tracks(), freed: this.game.freed(), plan } });
       return;
     }
     if (m.t === 'talk') return this.apply(() => (m.on === true ? this.startTalk(ws, id, m.to) : this.endTalk(id)), ws);
@@ -346,7 +346,7 @@ export class GameRoom extends DurableObject<Env> {
     let n = 0;
     while (taken.has(n)) n++;
     const timer = setTimeout(() => this.endTalk(id, true), VOICE.longest);
-    const talk: Talk = { ws, to, n, role: p.role, told: new Set(), timer };
+    const talk: Talk = { ws, to, n, role: this.game!.side(p), told: new Set(), timer };
     this.talks.set(id, talk);
     this.listeners(id, talk);
   }
@@ -369,7 +369,7 @@ export class GameRoom extends DurableObject<Env> {
     const game = this.game!;
     for (const [id, talk] of this.talks) {
       const p = game.player(id);
-      if (!p?.online || game.barred(p, talk.to) || (talk.to === 'team' && p.role !== talk.role)) this.endTalk(id, true);
+      if (!p?.online || game.barred(p, talk.to) || (talk.to === 'team' && game.side(p) !== talk.role)) this.endTalk(id, true);
     }
   }
 

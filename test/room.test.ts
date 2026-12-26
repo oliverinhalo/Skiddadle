@@ -408,3 +408,65 @@ it('tells runners how an objective is going without a flood', async () => {
   expect(counts()).toEqual([ada2 + 1, bob2 + 1]);
   expect(ada.state.game.objectives!.taken).toBe(1);
 });
+
+it('sends hunters nothing at all while a runner is being set free', async () => {
+  await begin(4, { headStart: 0, hunters: 1, rescue: true });
+  await sleep(1);
+  const [ada, bob, cat, dan] = phones;
+  const [place, far] = [offset(CENTER, 100, 0), offset(CENTER, 400, 180)];
+  const at = (p: Socket, spot: LatLng) => p.say({ t: 'loc', ...spot, acc: 5 });
+  for (const [p, spot] of [[ada, place], [bob, place], [cat, far], [dan, far]] as const) await at(p, spot);
+  await bob.say({ t: 'talk', to: 'team', on: true });
+  await ada.say({ t: 'catch', tag: bob.state.you.tag });
+  await sleep(1);
+
+  // Still one of the runners, so still talking to them.
+  await bob.sound(1, 2, 3, 4, 5);
+  expect([heard(cat).length, heard(dan).length, heard(ada).length]).toEqual([1, 1, 0]);
+  await cat.say({ t: 'talk', to: 'team', on: true });
+  await cat.sound(1, 2, 3, 4, 5);
+  expect([heard(bob).length, heard(ada).length]).toEqual([1, 0]);
+
+  // Anyone moving brings one update after each full state, here with nobody in it. Let that go by first.
+  await at(cat, far);
+  await sleep(1);
+  const got = () => phones.map((p) => p.got.length);
+  const before = got();
+  for (let s = 0; s < 9; s++) {
+    await at(cat, place);
+    await sleep(1);
+  }
+  const more = got().map((n, i) => n - before[i]);
+  expect(more[0]).toBe(0);
+  expect(bob.state.game.waiting).toMatchObject([{ id: bob.id, held: expect.closeTo(0.8, 1) }]);
+  expect(ada.state.game.waiting).toMatchObject([{ id: bob.id, held: 0 }]);
+  await at(cat, place);
+  await sleep(2);
+  const news = (p: Socket) => p.got.findLast((m) => m.t === 'event')?.e;
+  expect(news(ada)).toEqual({ kind: 'freed', id: bob.id, by: null });
+  expect(news(dan)).toEqual({ kind: 'freed', id: bob.id, by: cat.id });
+  expect(bob.state.you.role).toBe('runner');
+
+  await ada.say({ t: 'end' });
+  await dan.say({ t: 'replay' });
+  expect(replay(dan).freed).toMatchObject([{ id: bob.id, by: ada.id }]);
+  const [{ at: from, until }] = replay(dan).freed;
+  expect(until - from).toBeGreaterThanOrEqual(10_000);
+  expect(from).toBeGreaterThanOrEqual(ada.state.game.startedAt);
+});
+
+it('carries on with someone waiting to be set free after the server restarts', async () => {
+  await begin(3, { headStart: 0, hunters: 1, rescue: true });
+  await sleep(1);
+  const [ada, bob, cat] = phones;
+  const place = offset(CENTER, 100, 0);
+  await bob.say({ t: 'loc', ...place, acc: 5 });
+  await ada.say({ t: 'catch', tag: bob.state.you.tag });
+  await sleep(12);
+  await room.wake();
+  for (let s = 0; s < 11; s++) {
+    await cat.say({ t: 'loc', ...place, acc: 5 });
+    await sleep(1);
+  }
+  expect(bob.state.you.role).toBe('runner');
+});

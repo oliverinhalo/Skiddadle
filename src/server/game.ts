@@ -7,6 +7,7 @@ import {
   DROP_RANGE,
   type Drop,
   type Floor,
+  type Freed,
   type GameEvent,
   type Gps,
   LINES_KEPT,
@@ -27,13 +28,17 @@ import {
   type Pin,
   type Ping,
   type PublicPlayer,
+  RESCUE_HOLD,
+  RESCUE_RANGE,
+  RESCUE_SAFE,
   type Role,
   SAYINGS,
   type Saying,
   type Side,
   type StateMsg,
+  type Waiting,
 } from '../shared/protocol';
-import { DEFAULTS, type Settings, huntersFor, mergeSettings, objectivesFor } from '../shared/settings';
+import { DEFAULTS, type Settings, huntersFor, mergeSettings, objectivesFor, rescueOn } from '../shared/settings';
 import {
   type Zone,
   type ZonePlan,
@@ -61,6 +66,9 @@ const WRITE_BURST = 5 * WRITE_EVERY;
 const ASK_EVERY = 10_000;
 /** Phones that stand still repeat themselves every 20 seconds, and one that went quiet is not holding anything. */
 const HOLD_FRESH = 30_000;
+/** Runners hear that the same rescue has begun no more often than this. */
+const FREEING_EVERY = 30_000;
+const FREED_KEPT = 200;
 /** A game nobody comes back to should not wait for ever. */
 const PAUSE_LIMIT = 3600_000;
 
@@ -115,6 +123,11 @@ export interface Player {
   took: number;
   wroteAt: number;
   askedAt: number;
+  /** Caught, but not for good. `held` is in milliseconds, and `spot` is null until some phone knows where. */
+  wait: { spot: LatLng | null; held: number; toldAt: number } | null;
+  safeUntil: number;
+  /** Runners they were there to set free. */
+  rescues: number;
 }
 
 /** `held` is in milliseconds here. */
@@ -161,6 +174,8 @@ export interface GameData {
   floor: Floor;
   lines: Kept[];
   lineId: number;
+  /** Timed from the start of the round, like the routes. */
+  freed: Freed[];
 }
 
 export interface Outgoing {
@@ -214,10 +229,13 @@ export class Game {
     d.floor ??= { speakers: [], asking: [] };
     d.lines ??= [];
     d.lineId ??= 0;
+    d.freed ??= [];
     for (const p of d.players) {
       p.mark ??= null;
       p.lead ??= null;
       p.took ??= p.wroteAt ??= p.askedAt ??= 0;
+      p.wait ??= null;
+      p.safeUntil ??= p.rescues ??= 0;
     }
   }
 
@@ -254,6 +272,7 @@ export class Game {
       floor: { speakers: [], asking: [] },
       lines: [],
       lineId: 0,
+      freed: [],
     };
   }
 
@@ -267,6 +286,11 @@ export class Game {
 
   private having(role: Role) {
     return this.d.players.filter((p) => p.role === role);
+  }
+
+  /** Who they play for. Someone waiting to be set free is still one of the runners. */
+  side(p: Player): Role {
+    return p.wait ? 'runner' : p.role;
   }
 
   private tell(event: GameEvent, who: (p: Player) => boolean = () => true) {
@@ -343,6 +367,9 @@ export class Game {
       took: 0,
       wroteAt: 0,
       askedAt: 0,
+      wait: null,
+      safeUntil: 0,
+      rescues: 0,
     };
   }
 
@@ -385,6 +412,7 @@ export class Game {
       if (this.running) {
         if (p.role === 'runner') this.takeOut(p, null, 'left', now, 'out');
         else p.role = 'out';
+        p.wait = null;
       }
     }
     this.checkWin(now);
@@ -526,6 +554,7 @@ export class Game {
       case 'caught':
         playing();
         if (d.phase !== 'active' || p.role !== 'runner') return;
+        if (now < p.safeUntil) throw new Refused(`You cannot be caught for another ${secondsTo(p.safeUntil, now)}.`);
         this.takeOut(p, this.nearestHunter(p, 150), 'tag', now);
         break;
       case 'ghost':
@@ -555,15 +584,17 @@ export class Game {
         break;
       case 'say': {
         // Checked against the sender's own side, so a call can only be one of theirs.
-        if (!this.running || p.role === 'out' || typeof m.what !== 'string' || !Object.hasOwn(SAYINGS[p.role], m.what)) return;
+        const side = this.side(p);
+        if (!this.running || side === 'out' || typeof m.what !== 'string' || !Object.hasOwn(SAYINGS[side], m.what)) return;
         if (now - p.saidAt < SAY_EVERY) return;
         p.saidAt = now;
         const what: Saying = m.what;
-        return this.tell({ kind: 'said', id, what }, (q) => q.role === p.role && q.id !== id);
+        return this.tell({ kind: 'said', id, what }, (q) => this.side(q) === side && q.id !== id);
       }
       case 'mark': {
         playing();
-        if (!this.running || p.role === 'out') return;
+        const side = this.side(p);
+        if (!this.running || side === 'out') return;
         const { at } = m;
         if (at === null) {
           p.mark = null;
@@ -573,7 +604,7 @@ export class Game {
         if (now - p.saidAt < SAY_EVERY) return;
         p.saidAt = now;
         p.mark = { lat: round(at.lat), lng: round(at.lng), at: now, until: now + MARK_LASTS };
-        this.tell({ kind: 'marked', id }, (q) => q.role === p.role && q.id !== id);
+        this.tell({ kind: 'marked', id }, (q) => this.side(q) === side && q.id !== id);
         break;
       }
       case 'text':
@@ -625,7 +656,7 @@ export class Game {
   reaches(from: Player, to: Channel, q: Player): boolean {
     if (from.id === q.id || q.bot) return false;
     // Somebody who only has the code is on nobody's side.
-    return to === 'all' || (this.running && q.role === from.role && this.tookPart(q) === this.tookPart(from));
+    return to === 'all' || (this.running && this.side(q) === this.side(from) && this.tookPart(q) === this.tookPart(from));
   }
 
   /** True if they were on it. */
@@ -716,6 +747,7 @@ export class Game {
     const total = objectivesFor(s);
     d.objectives = total ? { total, taken: 0, made: 0, open: [] } : null;
     this.openObjectives(now);
+    d.freed = [];
     this.clearTracks = true;
     this.tracks = [];
     for (const p of d.players) {
@@ -821,6 +853,7 @@ export class Game {
     this.moveDrops(now);
     this.moveObjectives(dt * 1000, now);
     if (!this.running) return;
+    this.moveRescues(dt * 1000, now);
     this.checkEdges(now);
     this.checkWin(now);
   }
@@ -854,6 +887,8 @@ export class Game {
       if (p.outsideSince !== null) p.outsideSince += by;
       p.trackedAt += by;
       p.lockedUntil += by;
+      p.safeUntil += by;
+      if (p.wait) p.wait.toldAt += by;
       if (p.mark) p.mark = { ...p.mark, at: p.mark.at + by, until: p.mark.until + by };
       if (p.lead) p.lead = { ...p.lead, at: p.lead.at + by };
       p.pings = p.pings.map((g) => ({ ...g, at: g.at + by }));
@@ -913,9 +948,18 @@ export class Game {
     }
   }
 
-  private atObjective(p: Player, o: LatLng, now: number): boolean {
-    if (p.role !== 'runner' || !p.fix || now - p.fix.at > HOLD_FRESH) return false;
-    return distance(p.fix, o) <= OBJECTIVE_RANGE + Math.min(15, p.fix.acc / 2);
+  /** Free runners standing at a spot, as far as their phones can tell. */
+  private runnersAt(spot: LatLng, range: number, now: number): Player[] {
+    return this.having('runner').filter(
+      ({ fix }) => fix && now - fix.at <= HOLD_FRESH && distance(fix, spot) <= range + Math.min(15, fix.acc / 2),
+    );
+  }
+
+  /** Fills while anyone is there, and slowly empties while nobody is. True at each quarter, which is often enough to say. */
+  private hold(it: { held: number }, there: boolean, full: number, ms: number): boolean {
+    const quarter = Math.ceil((it.held / full) * 4);
+    it.held = there ? it.held + ms : Math.max(0, it.held - ms / 3);
+    return Math.ceil((it.held / full) * 4) !== quarter;
   }
 
   private moveObjectives(ms: number, now: number) {
@@ -923,9 +967,8 @@ export class Game {
     if (!o) return;
     const { to, base } = zoneStateAt(this.d.plan!, now);
     for (const spot of [...o.open]) {
-      const there = this.having('runner').filter((p) => this.atObjective(p, spot, now));
-      const quarter = Math.ceil((spot.held / OBJECTIVE_HOLD) * 4);
-      spot.held = there.length ? spot.held + ms : Math.max(0, spot.held - ms / 3);
+      const there = this.runnersAt(spot, OBJECTIVE_RANGE, now);
+      const news = this.hold(spot, !!there.length, OBJECTIVE_HOLD, ms);
       if (spot.held >= OBJECTIVE_HOLD) {
         this.take(spot, there, now);
         if (!this.running) return;
@@ -933,8 +976,8 @@ export class Game {
         // Never from under somebody's feet: they will have it in a moment.
         o.open = o.open.filter((q) => q !== spot);
         this.openObjectives(now, [spot]);
-      } else if (Math.ceil((spot.held / OBJECTIVE_HOLD) * 4) !== quarter) {
-        // Only runners know how it is going, and four times is often enough to say.
+      } else if (news) {
+        // Only runners know how it is going.
         for (const p of this.having('runner')) this.fresh.add(p.id);
       }
     }
@@ -951,6 +994,57 @@ export class Game {
     this.changed(now);
     if (left) this.openObjectives(now, [spot]);
     else this.end('runners', now);
+  }
+
+  // ---- setting people free ------------------------------------------------------
+
+  private moveRescues(ms: number, now: number) {
+    for (const p of this.d.players) {
+      const { wait } = p;
+      if (!wait?.spot) continue;
+      // Not while nobody can catch them, or two friends could set each other free for ever.
+      const there = this.runnersAt(wait.spot, RESCUE_RANGE, now).filter((q) => now >= q.safeUntil);
+      const begun = !wait.held && there.length;
+      const news = this.hold(wait, !!there.length, RESCUE_HOLD, ms);
+      if (wait.held >= RESCUE_HOLD) {
+        this.setFree(p, there, now);
+        continue;
+      }
+      // Hunters must not learn that anything is happening here, so not even an empty update goes to them.
+      if (news) for (const q of [p, ...this.having('runner')]) this.fresh.add(q.id);
+      if (!begun || now - wait.toldAt < FREEING_EVERY) continue;
+      wait.toldAt = now;
+      this.tell({ kind: 'freeing', id: p.id, by: there[0].id }, (q) => q.role === 'runner');
+      // A hunter may be looking over their shoulder.
+      this.tell({ kind: 'freeing', id: p.id, by: null }, (q) => q === p);
+    }
+  }
+
+  private setFree(p: Player, there: Player[], now: number) {
+    const { d } = this;
+    const by = there[0].id;
+    for (const q of there) q.rescues++;
+    d.freed = [...d.freed, { id: p.id, by: p.caughtBy, at: p.caughtAt! - d.startedAt, until: now - d.startedAt }].slice(-FREED_KEPT);
+    p.role = 'runner';
+    p.wait = p.caughtAt = p.caughtBy = p.caughtHow = null;
+    p.tag = this.freeTag();
+    p.safeUntil = now + RESCUE_SAFE;
+    this.tell({ kind: 'freed', id: p.id, by }, (q) => q.role === 'runner');
+    this.tell({ kind: 'freed', id: p.id, by: null }, (q) => q.role !== 'runner');
+    this.changed(now);
+  }
+
+  /** Where they were caught. The hunter was right there, so their phone will do if the runner's has gone quiet. */
+  private whereCaught({ fix }: Player, by: Player | null, now: number): LatLng | null {
+    const quiet = !fix || now - fix.at > HOLD_FRESH;
+    const at = quiet && by?.fix && by.fix.at > (fix?.at ?? 0) ? by.fix : fix;
+    return at && { lat: round(at.lat), lng: round(at.lng) };
+  }
+
+  /** Catches that were undone, for the replay. */
+  freed(): Freed[] {
+    const { startedAt, freed } = this.d;
+    return freed.map((f) => ({ ...f, at: f.at + startedAt, until: f.until + startedAt }));
   }
 
   private announceZone(now: number) {
@@ -1043,14 +1137,15 @@ export class Game {
     const { d } = this;
     if (d.phase !== 'active' || p.role !== 'hunter') return;
     if (tag === undefined) {
-      const bot = this.having('runner').find(
+      const near = this.having('runner').filter(
         (q) => q.bot && q.fix && p.fix && distance(q.fix, p.fix) <= BOT_TAG_RANGE,
       );
+      const bot = near.find((q) => now >= q.safeUntil) ?? near[0];
       if (!d.practice || !bot) throw new Refused('Nobody close enough. Keep moving.');
-      return this.takeOut(bot, p, 'tag', now);
+      return this.tagged(bot, p, now);
     }
     if (now < p.lockedUntil) {
-      throw new Refused(`Too many tries. Wait ${Math.ceil((p.lockedUntil - now) / 1000)} seconds.`);
+      throw new Refused(`Too many tries. Wait ${secondsTo(p.lockedUntil, now)}.`);
     }
     const q = this.having('runner').find((r) => r.tag === tag);
     if (!q) {
@@ -1059,7 +1154,12 @@ export class Game {
       throw new Refused('No runner has that tag code.');
     }
     p.misses = 0;
-    this.takeOut(q, p, 'tag', now);
+    this.tagged(q, p, now);
+  }
+
+  private tagged(q: Player, by: Player, now: number) {
+    if (now < q.safeUntil) throw new Refused(`${q.name} was only just set free. Wait ${secondsTo(q.safeUntil, now)}.`);
+    this.takeOut(q, by, 'tag', now);
   }
 
   private nearestHunter(p: Player, within: number): Player | null {
@@ -1082,8 +1182,14 @@ export class Game {
     p.caughtBy = by?.id ?? null;
     p.caughtHow = how;
     if (by) by.catches++;
+    const { powerups } = p;
     this.toSidelines(p, to);
-    this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how });
+    // Only a catch can be undone. Leaving, the zone and the host are for good.
+    if (how === 'tag' && rescueOn(this.d.settings)) {
+      p.wait = { spot: this.whereCaught(p, by, now), held: 0, toldAt: 0 };
+      p.powerups = powerups;
+    }
+    this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how, waiting: !!p.wait });
     this.checkWin(now);
     this.changed(now);
   }
@@ -1100,12 +1206,15 @@ export class Game {
     p.powerups = { ghost: 0, decoy: 0, scan: 0 };
     p.lead = null;
     p.target = null;
+    p.wait = null;
+    p.safeUntil = 0;
   }
 
   /** Host override: fixes mistakes and places late arrivals. */
   private assign(p: Player, role: Role, now: number) {
-    if (p.role === role) return;
-    if (p.role === 'runner') return this.takeOut(p, null, 'host', now, role);
+    const forGood = p.wait && role === 'out';
+    if (p.role === role && !forGood) return;
+    if (p.role === 'runner' || forGood) return this.takeOut(p, null, 'host', now, role);
     const neverPlayed = p.startRole === 'out';
     this.toSidelines(p, role);
     if (neverPlayed) p.startRole = role;
@@ -1136,7 +1245,9 @@ export class Game {
     for (const p of d.players) {
       p.exposed = false;
       p.outsideSince = null;
-      p.points += p.catches * POINTS.catch + p.took * POINTS.objective;
+      p.wait = null;
+      p.safeUntil = 0;
+      p.points += p.catches * POINTS.catch + p.took * POINTS.objective + p.rescues * POINTS.rescue;
       // Hiding until the end is not getting away if they left the objectives.
       if (winner === 'runners' && p.startRole === 'runner' && p.caughtAt === null) p.points += POINTS.away;
     }
@@ -1147,7 +1258,7 @@ export class Game {
   // ---- movement --------------------------------------------------------------
 
   private locate(p: Player, m: { lat: number; lng: number; acc: number }, now: number) {
-    if (!this.running || (p.role === 'out' && !this.needsHelp(p))) return;
+    if (!this.running || (p.role === 'out' && !p.wait && !this.needsHelp(p))) return;
     if (!Number.isFinite(m.lat) || !Number.isFinite(m.lng)) return;
     if (Math.abs(m.lat) > 85 || Math.abs(m.lng) > 180) return;
     const acc = Number.isFinite(m.acc) ? Math.max(1, Math.min(5000, m.acc)) : 50;
@@ -1162,6 +1273,13 @@ export class Game {
     if (p.gps !== 'ok') {
       p.gps = 'ok';
       this.dirty = true;
+    }
+    if (p.wait) {
+      // They stay where they were caught, whatever they do next. This only matters if nobody knew where that was.
+      if (p.wait.spot) return;
+      p.wait.spot = { lat: round(m.lat), lng: round(m.lng) };
+      this.dirty = true;
+      return;
     }
     if (!this.d.pause) this.record(p, now);
   }
@@ -1208,6 +1326,7 @@ export class Game {
 
   private moveBots(dt: number, now: number) {
     const hunters = this.having('hunter').filter((p) => p.fix);
+    const wanted = [...(this.d.objectives?.open ?? []), ...this.waitingSpots()];
     for (const b of this.d.players) {
       if (!b.bot || b.role === 'out' || !b.fix) continue;
       if (b.role === 'hunter' && this.d.phase === 'hiding') continue;
@@ -1219,8 +1338,8 @@ export class Game {
           speed = 2.9;
           const away = offset(b.fix, 40, bearing(threat.fix!, b.fix) + (this.random() - 0.5) * 60);
           b.target = insideZone(zoneStateAt(this.d.plan!, now), away, now) ? away : this.randomSpot(now);
-        } else if (this.d.objectives?.open.some((o) => distance(o, b.fix!) < 10)) {
-          // Stay put until it is theirs.
+        } else if (wanted.some((spot) => distance(spot, b.fix!) < 10)) {
+          // Stay put until it is theirs, or their friend is free.
           b.fix.at = now;
           b.target = null;
           this.record(b, now);
@@ -1232,7 +1351,7 @@ export class Game {
         }
       } else {
         // Bot hunters play fair: they chase pings and exposed runners, or what they could plainly see.
-        const seen = this.having('runner').filter((r) => r.fix && distance(r.fix, b.fix!) < 30);
+        const seen = this.having('runner').filter((r) => r.fix && now >= r.safeUntil && distance(r.fix, b.fix!) < 30);
         const near = (a: LatLng) => distance(a, b.fix!);
         if (seen.length) {
           const prey = seen.sort((x, y) => near(x.fix!) - near(y.fix!))[0];
@@ -1268,9 +1387,16 @@ export class Game {
   private lure(b: Player): LatLng | null {
     const { drop, objectives } = this.d;
     if (drop && this.random() < 0.3) return { lat: drop.lat, lng: drop.lng };
+    // Hunters keep an eye on the people they caught, unless they only have a compass.
+    const waiting = b.role === 'runner' || !this.d.settings.compassOnly ? this.waitingSpots() : [];
+    if (waiting.length && this.random() < (b.role === 'runner' ? 0.6 : 0.2)) return waiting[Math.floor(this.random() * waiting.length)];
     if (!objectives?.open.length || this.random() < (b.role === 'runner' ? 0.3 : 0.7)) return null;
     const { lat, lng } = objectives.open[Math.floor(this.random() * objectives.open.length)];
     return { lat, lng };
+  }
+
+  private waitingSpots(): LatLng[] {
+    return this.d.players.flatMap((p) => p.wait?.spot ?? []);
   }
 
   // ---- what each player may see ------------------------------------------------
@@ -1287,20 +1413,21 @@ export class Game {
   /**
    * The one place that decides who sees whom live. Hunters never get a runner here
    * unless that runner stayed outside the zone past the grace period, or asked for help.
+   * Nor does a caught one, even while waiting to be set free: a hunter may be looking at their phone.
    */
   private canSeeLive(viewer: Player, target: Player): boolean {
     if (!this.running || !this.tookPart(viewer) || viewer.id === target.id) return false;
     if (this.needsHelp(target)) return true;
     if (target.role === 'out') return false;
-    if (target.role === 'hunter') return viewer.role !== 'runner' || this.d.settings.huntersLive;
+    if (target.role === 'hunter') return this.side(viewer) !== 'runner' || this.d.settings.huntersLive;
     if (viewer.role === 'runner') return this.d.settings.runnersTogether;
     return target.exposed;
   }
 
   private canSeePings(viewer: Player, target: Player): boolean {
     if (!this.running || !this.tookPart(viewer) || viewer.id === target.id || !target.pings.length) return false;
-    if (target.role === 'runner') return viewer.role !== 'runner' && !this.d.settings.compassOnly;
-    return target.role === 'hunter' && viewer.role === 'runner' && !this.d.settings.huntersLive;
+    if (target.role === 'runner') return this.side(viewer) !== 'runner' && !this.d.settings.compassOnly;
+    return target.role === 'hunter' && this.side(viewer) === 'runner' && !this.d.settings.huntersLive;
   }
 
   liveFor(viewer: Player): LivePositions {
@@ -1317,8 +1444,18 @@ export class Game {
     const o = this.d.objectives;
     const runner = viewer.role === 'runner';
     if (!o || (this.d.phase === 'hiding' && !runner)) return null;
-    const open = o.open.map(({ held, ...spot }) => ({ ...spot, held: runner ? Math.round((held / OBJECTIVE_HOLD) * 100) / 100 : 0 }));
+    const open = o.open.map(({ held, ...spot }) => ({ ...spot, held: runner ? share(held, OBJECTIVE_HOLD) : 0 }));
     return { total: o.total, taken: o.taken, open };
+  }
+
+  /** Hunters caught them there, so they know the spots, but never that anyone has come to help. */
+  private waitingFor(viewer: Player): Waiting[] {
+    if (!this.tookPart(viewer) || (this.side(viewer) !== 'runner' && this.d.settings.compassOnly)) return [];
+    return this.d.players.flatMap((p) => {
+      if (!p.wait?.spot) return [];
+      const told = viewer.role === 'runner' || viewer === p;
+      return [{ id: p.id, ...p.wait.spot, held: told ? share(p.wait.held, RESCUE_HOLD) : 0 }];
+    });
   }
 
   private floorFor(viewer: Player): Floor {
@@ -1335,8 +1472,9 @@ export class Game {
     const pings: StateMsg['pings'] = {};
     const marks: StateMsg['marks'] = {};
     for (const p of d.players) if (this.canSeePings(viewer, p)) pings[p.id] = p.pings;
-    if (this.running && viewer.role !== 'out') {
-      for (const p of d.players) if (p.mark && p.role === viewer.role) marks[p.id] = p.mark;
+    const side = this.side(viewer);
+    if (this.running && side !== 'out') {
+      for (const p of d.players) if (p.mark && this.side(p) === side) marks[p.id] = p.mark;
     }
     return {
       t: 'state',
@@ -1356,6 +1494,7 @@ export class Game {
         nextPing: d.nextPing,
         drop: d.drop,
         objectives: this.objectivesFor(viewer),
+        waiting: this.waitingFor(viewer),
         floor: this.floorFor(viewer),
         winner: d.winner,
         pause: d.pause,
@@ -1371,6 +1510,7 @@ export class Game {
         lastPing: viewer.role === 'runner' ? (viewer.pings[0] ?? null) : null,
         outsideSince: viewer.outsideSince,
         lead: viewer.role === 'hunter' && d.settings.compassOnly ? viewer.lead : null,
+        safeUntil: viewer.safeUntil > (d.pause?.at ?? now) ? viewer.safeUntil : null,
       },
       players: d.players.map((p): PublicPlayer => ({
         id: p.id,
@@ -1385,6 +1525,7 @@ export class Game {
         exposed: p.exposed,
         catches: p.catches,
         distance: d.phase === 'ended' ? Math.round(p.distance) : 0,
+        waiting: !!p.wait,
         caughtAt: p.caughtAt,
         caughtBy: p.caughtBy,
         caughtHow: p.caughtHow,
@@ -1414,6 +1555,11 @@ export class Game {
 }
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
+const share = (held: number, full: number) => Math.round((held / full) * 100) / 100;
+const secondsTo = (at: number, now: number) => {
+  const s = Math.ceil((at - now) / 1000);
+  return s === 1 ? '1 second' : `${s} seconds`;
+};
 
 export function cleanName(name: unknown): string {
   const s = typeof name === 'string' ? name : '';
