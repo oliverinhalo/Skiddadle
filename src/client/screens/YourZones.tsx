@@ -2,13 +2,13 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { toXY } from '../../shared/geo';
 import type { Zone } from '../../shared/zone';
 import { useMe } from '../location';
-import { metres } from '../ui/format';
+import { metres, wide } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet } from '../ui/kit';
 import { type SavedZone, ZONE_NAME_LENGTH, forgetZone, renameZone, wayToZone, zoneWidth } from '../zones';
 import './zones.css';
 
-const across = (z: Zone) => metres(zoneWidth(z));
+const across = (z: Zone) => wide(zoneWidth(z));
 const plainName = (z: Zone) => `${across(z)} ${z.type === 'circle' ? 'circle' : 'shape'}`;
 const titleOf = (s: SavedZone) => s.name ?? plainName(s.zone);
 

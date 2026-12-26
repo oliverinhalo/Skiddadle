@@ -90,6 +90,7 @@ async function friends() {
   await ada.getByLabel('Find a place').fill('hyde park');
   await ada.press('Search', { exact: true });
   await ada.getByRole('button', { name: /^Hyde Park/ }).click();
+  assert.equal(await ada.evaluate(() => document.activeElement.textContent), 'Search', 'the keyboard lost its place after a search');
   await ada.press('Use this zone');
   await ada.getByText(/^Zone set/).waitFor();
 
@@ -898,8 +899,12 @@ try {
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   const runs = { friends, rounds, compass, rescue, recovery, practice, talk, layouts, updates };
-  const only = process.argv[2];
-  await Promise.all(Object.entries(runs).filter(([name]) => !only || name === only).map(async ([name, run]) => {
+  const only = process.argv.slice(2);
+  for (const name of only.filter((n) => !runs[n])) {
+    failed = true;
+    console.error(`FAIL ${name}: there is no such game. There are ${Object.keys(runs).join(', ')}.`);
+  }
+  await Promise.all(Object.entries(runs).filter(([name]) => !only.length || only.includes(name)).map(async ([name, run]) => {
     const from = Date.now();
     try {
       await run();

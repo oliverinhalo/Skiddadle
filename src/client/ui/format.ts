@@ -19,6 +19,12 @@ export function metres(m: number): string {
   return m < 995 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 9950 ? 1 : 0)} km`;
 }
 
+/** How wide a zone is. Nobody paces out a park to the metre. */
+export function wide(m: number): string {
+  const step = m < 100 ? 5 : 10;
+  return metres(Math.round(m / step) * step);
+}
+
 export function seconds(s: number): string {
   if (s < 60) return `${s} sec`;
   const m = Math.floor(s / 60);
