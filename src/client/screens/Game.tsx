@@ -3,6 +3,7 @@ import { type GameEvent, type PowerUp, SAYINGS, type StateMsg } from '../../shar
 import { insideBase, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
 import { notify, play } from '../fx';
+import { followGame } from '../live';
 import { locator, useMe } from '../location';
 import { MapEngine } from '../map/engine';
 import { net, useNet } from '../net';
@@ -11,6 +12,7 @@ import { toast } from '../ui/kit';
 import { useTheme } from '../ui/theme';
 import { speak } from '../voice';
 import { Lobby } from './Lobby';
+import { Mini } from './Mini';
 import { Play } from './Play';
 import { Results } from './Results';
 import { TalkNews } from './Talk';
@@ -34,6 +36,7 @@ export function Game({ state }: { state: StateMsg }) {
   }, []);
   useEffect(() => map?.setTheme(theme), [map, theme]);
   useEffect(() => net.onEvent(announce), []);
+  useEffect(followGame, []);
 
   // Location: asked for in the lobby, shared only while the game is running.
   useEffect(() => {
@@ -78,6 +81,7 @@ export function Game({ state }: { state: StateMsg }) {
           : game.phase === 'ended' ? <Results map={map} state={state} />
           : <Lobby map={map} state={state} />
       )}
+      {map && <Mini map={map} state={state} />}
       {!game.practice && <TalkNews state={state} />}
       {link === 'lost' && <div className="offline" role="alert">Reconnecting</div>}
     </main>

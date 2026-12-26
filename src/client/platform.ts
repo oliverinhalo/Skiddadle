@@ -43,13 +43,14 @@ export interface LiveView {
   detail: string;
   /** What the clock counts down to, and what it is called: "Time left" or "Head start". */
   clock: string;
+  startedAt: number;
   endsAt: number;
   /** The next ping, or 0 for none. */
   pingAt: number;
   /** Something is wrong right now, such as being outside the zone. */
   urgent: boolean;
-  /** Stands still while the game is paused. */
-  paused: boolean;
+  /** When the game was stopped, or 0 while it runs. The clock stands still at this moment. */
+  pausedAt: number;
 }
 
 /**
@@ -60,8 +61,8 @@ export interface LivePlugin {
   /** Starts it, or changes what it says. Times are this phone's own clock, in milliseconds. */
   show(view: LiveView): Promise<void>;
   end(): Promise<void>;
-  /** Whether leaving the app should shrink it to a small floating map. Android only. */
-  float(o: { on: boolean }): Promise<void>;
+  /** Whether leaving the app should shrink it to a small floating map. Android only. Java will not have a method called float. */
+  floating(o: { on: boolean }): Promise<void>;
   /** The app has become a small floating window, or stopped being one. */
   addListener(event: 'mini', fn: (e: { on: boolean }) => void): Promise<PluginListenerHandle>;
 }

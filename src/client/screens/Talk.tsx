@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { type Channel, LINE_LENGTH, type Line, type Role, SAYINGS, type StateMsg } from '../../shared/protocol';
 import { notify, play } from '../fx';
+import { useMini } from '../live';
 import { locator } from '../location';
 import { net, useNet } from '../net';
 import { isIOS, native, store } from '../platform';
@@ -118,6 +119,11 @@ export function TalkNews({ state }: { state: StateMsg }) {
       radio.stop();
     };
   }, []);
+  // As a small floating window there is no button to let go of. Others can still be heard.
+  const mini = useMini();
+  useEffect(() => {
+    if (mini) radio.stop();
+  }, [mini]);
   return trouble && <TroubleSheet why={trouble} onClose={() => setTrouble(null)} />;
 }
 

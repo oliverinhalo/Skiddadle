@@ -130,6 +130,11 @@ public class ShellPlugin extends Plugin {
     /** Puts a downloaded version in place. If it works, Android closes the app, so this never answers. */
     @PluginMethod
     public void install(PluginCall call) {
+        // The website never asks during a game. If it ever did, this would end the game for this player.
+        if (LivePlugin.playing) {
+            call.reject("A game is on.", "PLAYING");
+            return;
+        }
         Integer version = call.getInt("version");
         work.execute(() -> {
             File file = version == null ? null : update(version);
