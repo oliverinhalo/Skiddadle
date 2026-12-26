@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
 import { type ClientMsg, type GameEvent, LINES_KEPT, OBJECTIVES_OPEN } from '../src/shared/protocol';
-import { DEFAULTS, type Settings, huntersFor, objectivesFor } from '../src/shared/settings';
+import { DEFAULTS, type Settings, huntersFor, objectivesFor, rescueOn } from '../src/shared/settings';
 import { insideBase } from '../src/shared/zone';
 
 const CENTER = { lat: 51.5073, lng: -0.1657 };
@@ -1194,4 +1194,457 @@ it('carries on a game saved before talk, objectives and compasses', () => {
   wait(600);
   expect(game.d.winner).toBe('runners');
   expect(game.player(bob.id)!.points).toBe(3);
+});
+
+describe('rescue', () => {
+  let dan: Player;
+  /** Somewhere far from everyone, so that only the people a test moves matter. */
+  const far = at(400, 180);
+  const spot = at(100);
+  /** Ada catches Bob at `spot`. Cat and Dan are still free, and far away. */
+  function catchBob(patch: Partial<Settings> = {}) {
+    dan = game.join('Dan', undefined, now);
+    begin({ rescue: true, ...patch });
+    wait(31);
+    go(cat, far);
+    go(dan, far);
+    go(bob, spot);
+    send(ada, { t: 'catch', tag: bob.tag });
+    // Phones say where they are at most twice a second.
+    wait(1);
+  }
+  function stand(p: Player, to: LatLng, seconds: number, acc?: number) {
+    for (let i = 0; i < seconds; i++) {
+      go(p, to, acc);
+      wait(1);
+    }
+  }
+  const held = (p: Player) => view(p).game.waiting.map((w) => w.held);
+  const about = (p: Player) => view(ada).players.find((q) => q.id === p.id)!;
+
+  it('is off unless asked for, and means nothing when caught runners change sides', () => {
+    expect(rescueOn(DEFAULTS)).toBe(false);
+    expect(rescueOn({ ...DEFAULTS, rescue: true })).toBe(false);
+    expect(rescueOn({ ...DEFAULTS, rescue: true, infection: false })).toBe(true);
+    catchBob({ rescue: false });
+    expect(bob.wait).toBeNull();
+    stand(cat, spot, 15);
+    expect(bob.role).toBe('out');
+    expect(view(cat).game.waiting).toEqual([]);
+  });
+
+  it('turns caught runners into hunters as ever if that is on too', () => {
+    catchBob({ infection: true });
+    expect(bob).toMatchObject({ role: 'hunter', wait: null });
+    expect(events(cat)).toContainEqual({ kind: 'caught', id: bob.id, by: ada.id, how: 'tag', waiting: false });
+  });
+
+  it('leaves a caught runner waiting, and a free one can set them free', () => {
+    const old = (catchBob(), events(bob), bob.tag);
+    expect(old).toBe('');
+    expect(events(cat)).toContainEqual({ kind: 'caught', id: bob.id, by: ada.id, how: 'tag', waiting: true });
+    expect(about(bob)).toMatchObject({ role: 'out', waiting: true, caughtBy: ada.id, catches: 0 });
+    for (const p of [ada, bob, cat, dan]) expect(view(p).game.waiting).toMatchObject([{ id: bob.id, held: 0 }]);
+    expect(distance(view(cat).game.waiting[0], spot)).toBeLessThan(1);
+
+    stand(cat, at(110), 9);
+    expect(held(cat)).toEqual([0.9]);
+    expect(bob.role).toBe('out');
+    stand(cat, at(110), 1);
+    expect(about(bob)).toMatchObject({ role: 'runner', waiting: false, caughtAt: null, caughtBy: null, caughtHow: null });
+    expect(view(cat).game.waiting).toEqual([]);
+    expect(bob.tag).toMatch(/^\d{4}$/);
+    expect(view(bob).you).toMatchObject({ role: 'runner', tag: bob.tag, safeUntil: now + 20_000 });
+    expect(about(ada).catches).toBe(1);
+  });
+
+  it('never lets a hunter tell that anyone has come to help', () => {
+    /** Everything the hunters, and people who are out for good, are told each second while Cat is in one place or another. */
+    const told = (where: LatLng) => {
+      now = 1_700_000_000_000;
+      game = new Game(Game.create('BCDFG', 'key', false, now), seeded(7));
+      ada = game.join('Ada', 'key', now);
+      bob = game.join('Bob', undefined, now);
+      cat = game.join('Cat', undefined, now);
+      const names = new Map<string, string>();
+      const eve = game.join('Eve', undefined, now);
+      const fay = game.join('Fay', undefined, now);
+      send(ada, { t: 'pin', id: eve.id, pin: 'hunter' });
+      catchBob({ hunters: 2, objectives: 3 });
+      send(ada, { t: 'role', id: fay.id, role: 'out' });
+      const late = game.join('Late', undefined, now);
+      for (const p of game.d.players) names.set(p.id, p.name);
+      game.outbox = [];
+      const all: string[] = [];
+      for (let i = 0; i < 9; i++) {
+        game.fresh.clear();
+        game.dirty = false;
+        stand(cat, where, 1);
+        all.push(JSON.stringify([game.dirty, ...[ada, eve, fay, late].map((p) => [view(p), events(p), game.fresh.has(p.id)])]));
+      }
+      const cats = [held(cat), kinds(cat)];
+      return { cats, all: all.map((t) => [...names].reduce((u, [id, name]) => u.replaceAll(id, name), t)) };
+    };
+    const there = told(spot);
+    const away = told(far);
+    expect(there.cats).toEqual([[0.9], ['freeing']]);
+    expect(away.cats).toEqual([[0], []]);
+    expect(there.all).toEqual(away.all);
+    expect(there.all.join()).not.toContain('freeing');
+  });
+
+  it('tells hunters that it happened, but not who did it', () => {
+    catchBob();
+    stand(cat, spot, 10);
+    expect(events(cat).slice(-2)).toEqual([{ kind: 'freeing', id: bob.id, by: cat.id }, { kind: 'freed', id: bob.id, by: cat.id }]);
+    // Someone may be looking over Bob's shoulder while he waits.
+    expect(events(bob).slice(-2)).toEqual([{ kind: 'freeing', id: bob.id, by: null }, { kind: 'freed', id: bob.id, by: cat.id }]);
+    expect(events(ada).at(-1)).toEqual({ kind: 'freed', id: bob.id, by: null });
+    expect(kinds(ada)).not.toContain('freeing');
+    expect(about(cat).points).toBe(0);
+  });
+
+  it('gives a caught runner no more than their own side may know, and not where the free ones are', () => {
+    catchBob({ huntersLive: false });
+    send(ada, { t: 'role', id: dan.id, role: 'out' });
+    stand(cat, spot, 5);
+    expect(view(bob).live).toEqual({});
+    expect(Object.keys(view(cat).live)).toEqual([]);
+    expect(held(bob)).toEqual([0.5]);
+    expect(held(dan)).toEqual([0]);
+    go(cat, far);
+    wait(55);
+    // Pings of hunters, like any runner here, and none of Cat. Dan is out for good, and sees what hunters see.
+    expect(Object.keys(view(bob).pings)).toEqual([ada.id]);
+    expect(Object.keys(view(dan).pings)).toEqual([cat.id]);
+    expect(view(bob).you.lastPing).toBeNull();
+    expect(view(ada).pings[bob.id]).toBeUndefined();
+
+    // Two people waiting are told about themselves only.
+    send(ada, { t: 'role', id: dan.id, role: 'runner' });
+    go(dan, at(300));
+    send(ada, { t: 'catch', tag: dan.tag });
+    stand(cat, spot, 4);
+    expect(held(cat)).toEqual([0.4, 0]);
+    expect(held(dan)).toEqual([0, 0]);
+  });
+
+  it('allows for poor GPS, drains slowly, and ignores hunters and phones that went quiet', () => {
+    catchBob();
+    stand(cat, at(125), 5);
+    expect(held(cat)).toEqual([0]);
+    stand(cat, at(125), 6, 24);
+    expect(held(cat)).toEqual([0.6]);
+    go(cat, far);
+    wait(6);
+    expect(held(cat)).toEqual([0.4]);
+    wait(20);
+    expect(held(cat)).toEqual([0]);
+    stand(ada, spot, 15);
+    expect(held(cat)).toEqual([0]);
+    go(cat, spot);
+    cat.fix!.at = now - 29_000;
+    wait(8);
+    expect(bob.role).toBe('out');
+    expect(held(cat)[0]).toBeLessThan(0.1);
+  });
+
+  it('says how it is going four times, and that it has begun only now and then', () => {
+    catchBob();
+    let updates = 0;
+    for (let i = 0; i < 9; i++) {
+      game.fresh.clear();
+      stand(dan, spot, 1);
+      if (!game.fresh.size) continue;
+      updates++;
+      expect([...game.fresh].sort()).toEqual([bob.id, cat.id, dan.id].sort());
+    }
+    expect(updates).toBe(4);
+    game.outbox = [];
+    // In and out of range, over and over.
+    for (let i = 0; i < 15; i++) {
+      stand(dan, far, i ? 3 : 30);
+      stand(dan, spot, 1);
+    }
+    expect(kinds(dan).filter((k) => k === 'freeing').length).toBeLessThanOrEqual(3);
+  });
+
+  it('stands still through a pause', () => {
+    catchBob();
+    stand(cat, spot, 5);
+    send(ada, { t: 'pause' });
+    stand(cat, spot, 100);
+    expect(held(cat)).toEqual([0.5]);
+    send(ada, { t: 'carryOn' });
+    stand(cat, spot, 5);
+    expect(bob.role).toBe('runner');
+    send(ada, { t: 'pause' });
+    wait(60);
+    expect(view(bob).you.safeUntil).not.toBeNull();
+    send(ada, { t: 'carryOn' });
+    expect(() => send(ada, { t: 'catch', tag: bob.tag })).toThrow(/Wait 20 seconds/);
+  });
+
+  it('keeps them safe for twenty seconds, and tells the hunter so', () => {
+    catchBob();
+    stand(cat, spot, 10);
+    const { misses } = ada;
+    expect(() => send(ada, { t: 'catch', tag: bob.tag })).toThrow('Bob was only just set free. Wait 20 seconds.');
+    expect(() => send(bob, { t: 'caught' })).toThrow('You cannot be caught for another 20 seconds.');
+    wait(19);
+    expect(() => send(ada, { t: 'catch', tag: bob.tag })).toThrow('Wait 1 second.');
+    expect(ada.misses).toBe(misses);
+    expect(bob.role).toBe('runner');
+    // Cat did the work, and is as easy to catch as ever.
+    send(ada, { t: 'catch', tag: cat.tag });
+    expect(cat.wait).not.toBeNull();
+    wait(1);
+    expect(view(bob).you.safeUntil).toBeNull();
+    send(ada, { t: 'catch', tag: bob.tag });
+    expect(about(ada).catches).toBe(3);
+  });
+
+  it('is won by the hunters only when everyone is caught at once', () => {
+    catchBob();
+    send(ada, { t: 'catch', tag: cat.tag });
+    go(dan, spot);
+    stand(dan, spot, 10);
+    expect(bob.role).toBe('runner');
+    send(ada, { t: 'catch', tag: dan.tag });
+    expect(game.running).toBe(true);
+    go(bob, at(200, 0));
+    wait(20);
+    send(ada, { t: 'catch', tag: bob.tag });
+    expect(game.d).toMatchObject({ phase: 'ended', winner: 'hunters' });
+    expect(view(ada).game.waiting).toEqual([]);
+    expect(Object.fromEntries(view(ada).players.map((p) => [p.name, p.points]))).toEqual({ Ada: 4, Bob: 0, Cat: 0, Dan: 1 });
+  });
+
+  it('does not let two friends set each other free for ever', () => {
+    catchBob();
+    stand(cat, spot, 10);
+    // Nobody can catch Bob now, so nor can he undo the next catch from right beside the hunter.
+    send(ada, { t: 'catch', tag: cat.tag });
+    stand(bob, spot, 19);
+    expect(held(dan)).toEqual([0]);
+    expect(cat.role).toBe('out');
+    // After that he is a runner like any other.
+    stand(bob, spot, 10);
+    expect(cat.role).toBe('runner');
+  });
+
+  it('gives points for getting away to those who are free at the end', () => {
+    catchBob();
+    // Both were there, so both helped.
+    for (let i = 0; i < 10; i++) {
+      go(cat, spot);
+      go(dan, spot);
+      wait(1);
+    }
+    for (const p of [bob, cat]) go(p, far);
+    send(ada, { t: 'catch', tag: dan.tag });
+    wait(620);
+    expect(game.d).toMatchObject({ phase: 'ended', winner: 'runners' });
+    expect(Object.fromEntries(view(ada).players.map((p) => [p.name, p.points]))).toEqual({ Ada: 2, Bob: 3, Cat: 4, Dan: 1 });
+  });
+
+  it('leaves the objectives to decide when there are any', () => {
+    catchBob({ objectives: 3 });
+    stand(cat, spot, 10);
+    expect(bob.role).toBe('runner');
+    wait(620);
+    expect(game.d.winner).toBe('hunters');
+  });
+
+  it('is only for people who were caught: leaving, the host and the zone are for good', () => {
+    catchBob({ penalty: 'out', grace: 5 });
+    go(cat, at(700));
+    wait(7);
+    expect(cat).toMatchObject({ role: 'out', caughtHow: 'zone', wait: null });
+    expect(events(ada)).toContainEqual({ kind: 'caught', id: cat.id, by: null, how: 'zone', waiting: false });
+    // The host can also call it a day for someone who is waiting.
+    send(ada, { t: 'role', id: bob.id, role: 'out' });
+    expect(bob).toMatchObject({ role: 'out', caughtHow: 'host', wait: null });
+    expect(about(ada).catches).toBe(1);
+    stand(dan, spot, 15);
+    expect(bob.role).toBe('out');
+    expect(game.running).toBe(true);
+  });
+
+  it('forgets someone who leaves while they wait, or whom the host puts elsewhere', () => {
+    catchBob();
+    send(ada, { t: 'catch', tag: cat.tag });
+    send(bob, { t: 'leave' });
+    expect(view(dan).game.waiting.map((w) => w.id)).toEqual([cat.id]);
+    stand(dan, spot, 15);
+    expect(bob.role).toBe('out');
+    // A mistake put right is not a rescue, and not a catch either.
+    send(ada, { t: 'role', id: cat.id, role: 'runner' });
+    expect(cat).toMatchObject({ role: 'runner', caughtAt: null, wait: null });
+    expect(about(ada).catches).toBe(1);
+    expect(game.d.freed).toEqual([]);
+    send(ada, { t: 'catch', tag: cat.tag });
+    send(ada, { t: 'role', id: cat.id, role: 'hunter' });
+    expect(cat).toMatchObject({ role: 'hunter', wait: null });
+    expect(view(dan).game.waiting).toEqual([]);
+  });
+
+  it('gives compass-only hunters no spot, only the names', () => {
+    catchBob({ compassOnly: true });
+    expect(view(ada).game.waiting).toEqual([]);
+    expect(about(bob).waiting).toBe(true);
+    expect(view(cat).game.waiting).toHaveLength(1);
+    expect(view(bob).game.waiting).toHaveLength(1);
+    send(ada, { t: 'role', id: dan.id, role: 'out' });
+    expect(view(dan).game.waiting).toEqual([]);
+    // The direction is to somebody they can still catch.
+    go(cat, at(400));
+    go(ada, at(0));
+    wait(58);
+    expect(view(ada).you.lead).toMatchObject({ bearing: 90, metres: 400 });
+    expect(view(game.join('Eve', undefined, now)).game.waiting).toEqual([]);
+  });
+
+  it('tells someone who only has the code nothing about where people wait', () => {
+    catchBob();
+    expect(view(game.join('Eve', undefined, now)).game.waiting).toEqual([]);
+  });
+
+  it('keeps caught runners on their own side for messages, calls and marks', () => {
+    catchBob();
+    game.outbox = [];
+    send(bob, { t: 'text', to: 'team', text: 'no hunters near me' });
+    send(cat, { t: 'text', to: 'team', text: 'coming' });
+    send(ada, { t: 'text', to: 'team', text: 'watch Bob' });
+    expect(game.linesFor(bob).map((l) => l.text)).toEqual(['no hunters near me', 'coming']);
+    expect(game.linesFor(ada).map((l) => l.text)).toEqual(['watch Bob']);
+    send(bob, { t: 'say', what: 'clear' });
+    expect(events(cat)).toEqual([{ kind: 'said', id: bob.id, what: 'clear' }]);
+    expect(events(ada)).toEqual([]);
+    now += 2000;
+    send(cat, { t: 'mark', at: at(150) });
+    expect(Object.keys(view(bob).marks)).toEqual([cat.id]);
+    expect(view(ada).marks).toEqual({});
+    // Someone who is out for good is on neither side.
+    send(ada, { t: 'role', id: dan.id, role: 'out' });
+    expect(game.reaches(cat, 'team', dan)).toBe(false);
+    expect(game.reaches(bob, 'team', cat)).toBe(true);
+    expect(game.reaches(bob, 'team', ada)).toBe(false);
+  });
+
+  it('gives power-ups back unspent, and lets nobody use them or loot while they wait', () => {
+    dan = game.join('Dan', undefined, now);
+    begin({ rescue: true, powerups: 2, drops: true });
+    wait(31);
+    go(cat, spot);
+    go(dan, far);
+    go(bob, spot);
+    send(bob, { t: 'ghost' });
+    send(ada, { t: 'catch', tag: bob.tag });
+    expect(() => send(bob, { t: 'decoy', at: at(50) })).toThrow(/Only runners/);
+    game.d.drop = { ...spot, at: now, until: now + 500_000 };
+    now += 1000;
+    go(bob, spot);
+    expect(game.d.drop).not.toBeNull();
+    game.d.drop = null;
+    stand(cat, spot, 10);
+    // The one that was ready to go is gone.
+    expect(view(bob).you).toMatchObject({ powerups: { ghost: 1, decoy: 2, scan: 0 }, armed: null });
+  });
+
+  it('waits where they were caught, wherever they go, and copes with phones that were quiet', () => {
+    catchBob();
+    now += 1000;
+    go(bob, far);
+    expect(distance(view(cat).game.waiting[0], spot)).toBeLessThan(1);
+    // Nothing from Cat for a while, so it goes by the hunter who caught them.
+    wait(31);
+    go(ada, at(250));
+    send(ada, { t: 'catch', tag: cat.tag });
+    expect(distance(view(dan).game.waiting[1], at(250))).toBeLessThan(1);
+    // Nobody knows where Dan's phone is, until it says.
+    send(ada, { t: 'role', id: bob.id, role: 'runner' });
+    dan.fix = ada.fix = null;
+    send(ada, { t: 'catch', tag: dan.tag });
+    expect(about(dan).waiting).toBe(true);
+    expect(view(bob).game.waiting.map((w) => w.id)).toEqual([cat.id]);
+    go(dan, at(300));
+    expect(distance(view(bob).game.waiting[1], at(300))).toBeLessThan(1);
+  });
+
+  it('keeps every catch for the replay, through a pause', () => {
+    catchBob();
+    const caught = now - 1000;
+    stand(cat, spot, 5);
+    send(ada, { t: 'pause' });
+    wait(100);
+    send(ada, { t: 'carryOn' });
+    stand(cat, spot, 5);
+    expect(game.freed()).toEqual([{ id: bob.id, by: ada.id, at: caught + 100_000, until: now }]);
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    send(ada, { t: 'start' });
+    expect(game.freed()).toEqual([]);
+  });
+
+  it('works in practice, with bots that help each other and hunters who move on', () => {
+    let freed = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      game = new Game(Game.create('BCDFG', 'key', true, now), seeded(seed * 5e8));
+      ada = game.join('Ada', 'key', now);
+      send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 200 } });
+      send(ada, { t: 'settings', patch: { rescue: true, infection: false, duration: 10 } });
+      send(ada, { t: 'pin', id: ada.id, pin: 'runner' });
+      send(ada, { t: 'start' });
+      go(ada, at(0));
+      wait(16);
+      send(ada, { t: 'caught' });
+      wait(620);
+      expect(game.d.phase).toBe('ended');
+      freed += game.d.freed.length;
+      const { catches } = game.d.players.find((p) => p.startRole === 'hunter')!;
+      expect(game.d.freed.filter((f) => f.by).length).toBeLessThanOrEqual(catches);
+    }
+    expect(freed).toBeGreaterThanOrEqual(4);
+  });
+
+  it('tells you when the bot you reach was only just set free', () => {
+    game = new Game(Game.create('BCDFG', 'key', true, now), seeded(3));
+    ada = game.join('Ada', 'key', now);
+    send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 200 } });
+    send(ada, { t: 'settings', patch: { rescue: true, infection: false } });
+    send(ada, { t: 'pin', id: ada.id, pin: 'hunter' });
+    send(ada, { t: 'start' });
+    wait(16);
+    const [one, two] = game.d.players.filter((p) => p.role === 'runner');
+    for (const p of game.d.players) if (p.bot) p.fix = { ...far, acc: 5, at: now };
+    one.fix = { ...spot, acc: 5, at: now };
+    one.safeUntil = now + 5000;
+    go(ada, spot);
+    expect(() => send(ada, { t: 'catch' })).toThrow(`${one.name} was only just set free. Wait 5 seconds.`);
+    two.fix = { ...spot, acc: 5, at: now };
+    send(ada, { t: 'catch' });
+    expect([one.role, two.role]).toEqual(['runner', 'out']);
+  });
+});
+
+it('carries on a game saved before rescues', () => {
+  begin();
+  wait(31);
+  send(ada, { t: 'catch', tag: bob.tag });
+  const old = JSON.parse(JSON.stringify(game.d));
+  delete old.freed;
+  delete old.settings.rescue;
+  for (const p of old.players) for (const key of ['wait', 'safeUntil', 'rescues']) delete p[key];
+  game = new Game(old, seeded(1));
+  [ada, bob, cat] = game.d.players;
+  for (let i = 0; i < 15; i++) {
+    go(cat, at(100));
+    wait(1);
+  }
+  expect(bob.role).toBe('out');
+  expect(view(cat).game.waiting).toEqual([]);
+  expect(view(bob).you.safeUntil).toBeNull();
+  wait(600);
+  expect(Object.fromEntries(view(ada).players.map((p) => [p.name, p.points]))).toEqual({ Ada: 1, Bob: 0, Cat: 3 });
 });

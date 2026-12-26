@@ -5,23 +5,28 @@ import { clock } from './ui/format';
 
 /** Near enough to want to see exactly how close is close enough. */
 const APPROACH = 120;
-/** The server speaks up at each quarter. With no word for longer than one takes, they have probably gone. */
-const QUIET = OBJECTIVE_HOLD / 4 + 500;
-
 /** Fills the gaps between the server's updates, so that a ring being held fills smoothly. */
 export class Holding {
-  private known = new Map<number, { held: number; at: number; rising: boolean }>();
+  private known = new Map<number | string, { held: number; at: number; rising: boolean }>();
+
+  /** `full` is how long it takes, in milliseconds. */
+  constructor(private full = OBJECTIVE_HOLD) {}
+
+  /** Whether somebody was there, by the last word on it. */
+  rising = (id: number | string) => !!this.known.get(id)?.rising;
 
   /** How much of it is done at this moment, from 0 to 1. */
-  now(o: Pick<Objective, 'id' | 'held'>, t: number): number {
+  now(o: { id: number | string; held: number }, t: number): number {
     const was = this.known.get(o.id);
     let k = was;
     if (!k || k.held !== o.held) {
       k = { held: o.held, at: t, rising: o.held > (was?.held ?? 0) };
       this.known.set(o.id, k);
     }
+    // The server speaks up at each quarter. With no word for longer than one takes, they have probably gone.
+    const since = Math.min(t - k.at, this.full / 4 + 500);
     // Only the server can say that it is finished.
-    return k.rising ? Math.max(k.held, Math.min(0.99, k.held + Math.min(t - k.at, QUIET) / OBJECTIVE_HOLD)) : k.held;
+    return k.rising ? Math.max(k.held, Math.min(0.99, k.held + since / this.full)) : k.held;
   }
 }
 

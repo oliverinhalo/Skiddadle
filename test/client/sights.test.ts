@@ -16,7 +16,7 @@ const state = (role: string, more: { game?: object; you?: object; marks?: object
   you: { id: 'me', role, outsideSince: null, lead: null, ...more.you },
   players: [{ id: 'Bob', name: 'Bob' }],
   marks: more.marks ?? {},
-  game: { drop: null, objectives: null, live: null, ...more.game },
+  game: { drop: null, objectives: null, live: null, waiting: [], ...more.game },
 }) as unknown as StateMsg;
 const names = (s: StateMsg, people: Spotted[] = []) => sightsFrom(s, people, me, 60_000).map((x) => x.name);
 
@@ -25,6 +25,12 @@ describe('what the compass points at', () => {
     const game = { objectives: { total: 5, taken: 2, open: [goal(4, 300, 10), goal(3, 90, 200)] } };
     expect(names(state('runner', { game }), [seen('Far', 'hunter', 400, 0), seen('Near', 'hunter', 100, 90), seen('Pal', 'runner', 20, 0)]))
       .toEqual(['Near', 'Objective 3', 'Objective 4', 'Far', 'Pal']);
+  });
+
+  it('has friends to set free among the objectives, and tells hunters of them last', () => {
+    const game = { objectives: { total: 5, taken: 2, open: [goal(4, 300, 10)] }, waiting: [{ id: 'Bob', held: 0, ...at(120, 45) }, { id: 'me', held: 0, ...at(0, 0) }] };
+    expect(names(state('runner', { game }), [seen('Near', 'hunter', 100, 90)])).toEqual(['Near', 'Bob', 'Objective 4']);
+    expect(names(state('hunter', { game }), [seen('Is', 'runner', 200, 90)])).toEqual(['Is', 'Objective 4', 'Bob']);
   });
 
   it('for a hunter is someone shown live, before where anyone was at the last ping', () => {

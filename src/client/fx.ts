@@ -99,6 +99,9 @@ function buzz(pattern: number[]) {
   }).catch(() => {});
 }
 
+/** One short buzz and no sound, for when a noise could give somebody away. */
+export const nudge = () => buzz([60]);
+
 /** `quiet` is softer, and does not buzz. */
 export function play(name: Sound, { quiet = false }: { quiet?: boolean } = {}) {
   const effect: Effect = SOUNDS[name];
