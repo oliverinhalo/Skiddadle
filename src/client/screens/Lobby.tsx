@@ -355,7 +355,7 @@ function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone
           <Toggle label="Runners see hunters live" hint="When off, they get pings of the hunters instead" value={s.huntersLive} onChange={(huntersLive) => set({ huntersLive })} />
           <Toggle label="Runners see each other" value={s.runnersTogether} onChange={(runnersTogether) => set({ runnersTogether })} />
           <h3>Twists</h3>
-          <Toggle label="Caught runners become hunters" hint="When off, they sit out" value={s.infection} onChange={(infection) => set({ infection })} />
+          <Toggle label="Caught runners become hunters" hint="When off, they sit out, or wait to be set free" value={s.infection} onChange={(infection) => set({ infection })} />
           {!s.infection && <Toggle label="Rescue" hint="Caught runners wait there, and a friend can set them free" value={s.rescue} onChange={(rescue) => set({ rescue })} />}
           <Stepper label="Power-ups each" value={s.powerups} shown={s.powerups ? String(s.powerups) : 'Off'} steps={upTo(0, 5)} onChange={(powerups) => set({ powerups })} />
           <Toggle label="Supply drops" hint="Power-ups land in the zone. First one there gets it" value={s.drops} onChange={(drops) => set({ drops })} />

@@ -22,7 +22,7 @@
 }
 
 /* Both take the place of the map, and are read at arm's length. */
-.caught-screen, .free-screen { position: absolute; z-index: 2; inset: var(--hud) 0 var(--deck); padding: var(--s5) var(--gap); display: grid; align-content: center; gap: var(--s4); background: var(--paper); overflow-y: auto; }
+.caught-screen, .free-screen { position: absolute; z-index: 2; inset: var(--hud) 0 var(--deck); padding: var(--s5) var(--gap); display: grid; align-content: safe center; gap: var(--s4); background: var(--paper); overflow-y: auto; }
 .caught-screen h2, .free-screen h2 { font-size: var(--t-display); font-weight: 880; font-stretch: 78%; line-height: 0.95; text-wrap: balance; }
 .caught-screen p { max-width: 24em; font-size: var(--t-lead); font-weight: 560; font-stretch: 90%; line-height: 1.3; text-wrap: pretty; }
 .caught-bar { height: 16px; margin-top: var(--s2); border: 2px solid var(--ink); overflow: hidden; }
