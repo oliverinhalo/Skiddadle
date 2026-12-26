@@ -334,7 +334,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .next.soon b { animation: blink 1s steps(2, jump-none) infinite; }
 @keyframes blink { to { opacity: 0.35; } }
 /* Runs down to the next ping. */
-.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: currentColor; opacity: 0.9; transform-origin: left; transition: transform 0.5s linear; }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: currentColor; opacity: 0.9; transform-origin: left; transition: transform 0.5s steps(3); }
 .score.side-runner .bar { background: var(--hunter); }
 .alarm { display: flex; align-items: center; gap: var(--s4); width: 100%; background: var(--course); color: var(--on-course); padding: var(--s3) var(--gap); text-align: left; animation: unroll 0.3s var(--out); }
 .alarm b { display: block; font-size: var(--t-lead); font-weight: 800; font-stretch: 84%; line-height: 1.15; }
@@ -343,7 +343,8 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 @keyframes unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 
 .vignette { position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity 0.4s; box-shadow: inset 0 0 0 7px var(--hunter); }
-.vignette.near { opacity: 1; animation: throb 0.95s infinite; }
+/* It throbs when they come near and again when they are right here, then stays. An endless one would cost as much as the map. */
+.vignette.near { opacity: 0.85; animation: throb 0.95s 4.55; }
 .vignette.out { opacity: 1; box-shadow: inset 0 0 0 7px var(--course); }
 @keyframes throb { 0%, 100% { opacity: 0.25; } 18% { opacity: 1; } 40% { opacity: 0.4; } 55% { opacity: 0.85; } }
 
@@ -551,7 +552,8 @@ dialog .toasts { top: var(--top); }
 .pip .acc { width: var(--acc, 0); height: var(--acc, 0); transform: translate(-50%, -50%); border-radius: 50%; background: var(--c); opacity: 0.1; }
 .pip .wave { width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 3px solid var(--c); opacity: 0; }
 .pip .cone { display: none; }
-.pip-hunter .wave { animation: wave 1.6s ease-out infinite; }
+/* Once more every few seconds while they are close. */
+.pip-hunter .wave { animation: wave 1.6s ease-out 2; }
 /* Hollow means "was here": a ping is a memory, not a person. */
 .pip-ping b { width: 30px; height: 30px; background: none; border: 4px solid var(--c); box-shadow: 0 0 0 2px var(--rim), inset 0 0 0 2px var(--rim); color: transparent; opacity: var(--fresh); }
 .pip-ping b::after { content: ''; position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
@@ -561,7 +563,7 @@ dialog .toasts { top: var(--top); }
 .pip.pip-drop { --c: #c4007a; }
 [data-theme='night'] .pip.pip-drop { --c: #ff5cbc; }
 .pip-drop b { width: 26px; height: 26px; border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); background: linear-gradient(to top, var(--c) 50%, #fff 50%); box-shadow: 0 0 0 3px var(--c); animation: land 0.6s var(--out); }
-.pip-drop .wave { border-radius: 50%; animation: wave 1.8s ease-out infinite; }
+.pip-drop .wave { border-radius: 50%; animation: wave 1.8s ease-out 3; }
 @keyframes land { from { transform: translate(-50%, -260px) rotate(225deg); } }
 .pip-mark b { width: 34px; height: 34px; border-radius: 0; background: linear-gradient(45deg, transparent 43%, var(--c) 43% 57%, transparent 57%), linear-gradient(-45deg, transparent 43%, var(--c) 43% 57%, transparent 57%); box-shadow: none; filter: drop-shadow(0 0 1px var(--rim)) drop-shadow(0 0 1px var(--rim)) drop-shadow(0 0 2px var(--rim)); }
 .pip-mark .wave { border-radius: 50%; animation: wave 1.5s ease-out 3; }
@@ -655,5 +657,5 @@ dialog .toasts { top: var(--top); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01s !important; scroll-behavior: auto !important; }
-  .wipe, .last-seconds b { animation: none; }
+  .wipe, .last-seconds b, .pip .wave { animation: none; }
 }

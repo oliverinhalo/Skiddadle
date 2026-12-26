@@ -377,13 +377,14 @@ export class MapEngine {
     return true;
   }
 
-  private aim: { p: LatLng; way: number } | null = null;
+  private aim: { p: LatLng; way: number; there?: boolean } | null = null;
   private steering = 0;
   /**
    * Keeps this spot in the middle and this way at the top, for walking with the map held in front of you.
    * It eases after a turn and then rests, and draws only as often as there is something to see.
    */
   steer(p: LatLng, way: number) {
+    if (this.aim?.there && this.aim.way === way && this.aim.p === p) return;
     for (const s of this.pips.values()) {
       if (s.pip.kind !== 'me') continue;
       s.pip = { ...s.pip, heading: way };
@@ -416,7 +417,7 @@ export class MapEngine {
         const at = lerpLatLng({ lat: from.lat, lng: from.lng }, aim.p, k);
         map.easeTo({ center: [at.lng, at.lat], offset: shift, bearing: wrap(turned + turn * k), duration: 0 });
       }
-      if (k === 1) return;
+      if (k === 1) return void (aim.there = true);
       // As long as it takes to move by one dot of the screen, and never more than 30 times a second.
       this.steering = window.setTimeout(next, Math.max(33, -STEER * Math.log(1 - 1 / (dots * (1 - k) + 1))));
     };

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { type Lead, type Ping, type PublicPlayer, type Role, type StateMsg } from '../../shared/protocol';
 import { objectivesFor } from '../../shared/settings';
@@ -7,6 +7,7 @@ import { useBack } from '../back';
 import { Facing, leadCall, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
 import { compass, useCompass } from '../compass';
 import { type Sound, buzzOn, canBuzz, notify, play, setBuzz, setSound, soundOn } from '../fx';
+import { MapTop } from '../heading';
 import { canFloat, floatOn, setFloat, useMini } from '../live';
 import { locator, useMe } from '../location';
 import type { MapEngine, Pip, Trail } from '../map/engine';
@@ -27,6 +28,8 @@ import { CaughtScreen, FreeScreen, RescueLine, useRescues } from './Rescue';
 import { PocketTalk, RadioTools, TalkRow, TalkSheet, mayAll, useTalking } from './Talk';
 
 const PITCH = 30;
+/** Metres to a hunter that call for everything the screen has to say so. */
+const CLOSE = 60;
 /** With less height than this, the map buttons cannot all stand between the scoreboard and the panel at a busy moment. */
 const SHORT = 700;
 const TOOLS = 5 * (48 + 8);
@@ -84,6 +87,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const mini = useMini();
   const turning = follow === 'ahead' && !dialOn && !pocket && !mini;
   const { state: sensor } = useCompass(turning);
+  const top = useMemo(() => new MapTop(), [turning]);
   /** Which way is up on the screen just now, for every arrow on it. */
   const up = dialOn ? (compass.way ?? me?.heading ?? 0) : map.map.getBearing();
   const talking = useTalking();
@@ -163,7 +167,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       const side = t.p.role === 'hunter' ? 'hunter' : 'runner';
       pips.push(
         t.live
-          ? { id: t.p.id, kind: side, side, label: t.p.name, note: talking.has(t.p.id) ? 'talking' : undefined, why: pause?.help.includes(t.p.id) ? 'needs help' : t.p.exposed ? 'outside the zone' : undefined, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], ...t.at }
+          ? { id: t.p.id, kind: side, side, label: t.p.name, note: talking.has(t.p.id) ? 'talking' : undefined, why: pause?.help.includes(t.p.id) ? 'needs help' : t.p.exposed ? 'outside the zone' : undefined, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], pulse: t.p.role === 'hunter' && threat < CLOSE && away(t.at) < CLOSE ? Math.floor(now / 6000) : 0, ...t.at }
           : { id: t.p.id, kind: 'ping', side, label: t.p.name, note: old(t.when) ? clock(now - t.when) : undefined, fresh: fade(t.when), pulse: t.when, ...t.at },
       );
     }
@@ -180,7 +184,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     if (game.objectives) pips.push(...controlPips(game.objectives.open, me, held));
     pips.push(...waitingPips(state, me, rescues.held));
     if (me) {
-      pips.push({ id: 'me', kind: 'me', side: you.role === 'hunter' ? 'hunter' : 'runner', lat: me.lat, lng: me.lng, acc: me.acc, heading: (turning ? compass.way : null) ?? me.heading });
+      pips.push({ id: 'me', kind: 'me', side: you.role === 'hunter' ? 'hunter' : 'runner', lat: me.lat, lng: me.lng, acc: me.acc, heading: (turning ? top.way : null) ?? me.heading });
     }
     map.setPips(pips);
   }, [map, state, me, now]);
@@ -203,7 +207,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       return map.letGo;
     }
     // The way the phone points, or the way they walk if it cannot say.
-    const turn = () => map.steer(me, compass.way ?? me.heading ?? map.map.getBearing());
+    const turn = () => map.steer(me, top.step(compass.way ?? me.heading ?? map.map.getBearing(), performance.now()));
     turn();
     const stop = compass.onTurn(turn);
     return () => {
@@ -246,7 +250,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   // ---- tension ------------------------------------------------------------------
 
-  const danger = threat < 60 ? 2 : threat < 150 ? 1 : 0;
+  const danger = threat < CLOSE ? 2 : threat < 150 ? 1 : 0;
   useEffect(() => {
     if (!danger) return;
     // Only a sound at first. The buzzes below say when someone comes nearer.
@@ -269,11 +273,14 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   // One buzz when somebody is near, two when they are close, three when they are right here.
   const near = useRef(new Nearness());
+  /** Goes up each time, to start the frame round the screen throbbing again. */
+  const [cues, setCues] = useState(0);
   const foes = runner ? hunters : you.role === 'hunter' ? runners : [];
   useEffect(() => {
     if (hiding || pause || !me) return;
     const cue = near.current.step(foes.map((t) => ({ id: t.p.id, metres: away(t.at) })));
     if (cue === null || (cue === 0 && !runner)) return;
+    setCues((n) => n + 1);
     play((['clear', 'near1', 'near2', 'near3'] as const satisfies Sound[])[cue]);
     void tell((facing) => nearCall(runner ? 'runner' : 'hunter', cue, foes[0] && named(foes[0]), me, facing), true);
     // An iPhone in a pocket will not buzz for an app, but it will for a message.
@@ -394,7 +401,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   return (
     <>
       <p className="unseen" role="alert">{urgent}</p>
-      <div className={`vignette ${you.outsideSince !== null ? 'out' : danger === 2 ? 'near' : ''}`} />
+      <div key={cues} className={`vignette ${you.outsideSince !== null ? 'out' : danger === 2 ? 'near' : ''}`} />
       {dialOn && <Compass state={state} me={me} now={now} seen={targets} />}
       {caughtOn && <CaughtScreen state={state} rescues={rescues} />}
       {freeOn && <FreeScreen until={you.safeUntil!} now={now} tag={game.practice ? null : you.tag} onClose={() => setSeenFree(true)} />}
