@@ -64,10 +64,9 @@
   .compass:has(.quiet) { grid-template-rows: 12px 1fr 56px; }
   .compass:has(.quiet) .dial { --d: min(100cqw - 24px, 100cqh - 72px); }
 }
-/* One column of buttons would run up into the scoreboard here, so the last ones go beside the first three. */
+/* On a short phone the way back into the zone matters more than the next objective, and the map needs the room. */
 @media (max-height: 640px) and (max-width: 599px) {
   .hud:has(.alarm) ~ .panel .goal-line:not(.here) { display: none; }
-  .hud:not(.compass ~ .hud) ~ .map-tools:has(> :nth-child(5)), .hud:not(.compass ~ .hud):has(.alarm) ~ .map-tools { grid-auto-flow: column; grid-template-rows: repeat(3, auto); direction: rtl; }
 }
 /* On a small dial the needle says which way, so only a screen reader needs the words too. */
 @container (max-height: 380px) {
