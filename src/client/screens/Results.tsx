@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { POINTS, type PublicPlayer, type StateMsg } from '../../shared/protocol';
+import { rescueOn } from '../../shared/settings';
 import { zoneStateAt } from '../../shared/zone';
 import { useBack } from '../back';
 import type { MapEngine, Pip, Trail } from '../map/engine';
-import { type Moment, momentsOf, placeAt } from '../moments';
+import { type Moment, momentsOf, placeAt, waitingAt } from '../moments';
 import { net, useNet } from '../net';
 import { objectiveVerdict } from '../objectives';
 import { native } from '../platform';
+import { useBest } from '../record';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet, toast, useClearance } from '../ui/kit';
@@ -31,6 +33,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const head = useRef(game.startedAt);
   const span = Math.max(1000, game.endedAt - game.startedAt);
   const infection = game.settings.infection;
+  const best = useBest(state, replay);
 
   useClearance(map, panel, 16, () => map.fitZone({ pitch: 30 }));
   useEffect(() => void net.send({ t: 'replay' }), []);
@@ -75,6 +78,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
       if (!track || p.startRole === 'out') continue;
       const caught = p.caughtAt !== null && t >= p.caughtAt;
       if (caught && (!infection || p.caughtHow === 'left')) continue;
+      if (waitingAt(replay.freed, p.id, t)) continue;
       const side = p.startRole === 'hunter' || caught ? 'hunter' : 'runner';
       const here = placeAt(track, t);
       if (!here) continue;
@@ -139,12 +143,13 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         : p.caughtHow === 'left' ? `Left after ${clock(survived(p))}`
         : p.caughtHow === 'zone' ? `Zone got them at ${clock(survived(p))}`
         : `Caught at ${clock(survived(p))}${by ? ` by ${by}` : ''}`;
+    const freed = replay?.freed.filter((f) => f.id === p.id).length ?? 0;
     return (
       <li key={p.id}>
         <i className={`mark ${p.startRole}`} />
         <span className="who">
           <b>{p.name}{p.id === you.id && ' (you)'}</b>
-          <small>{fate}{p.startRole === 'runner' && p.catches ? `, then caught ${p.catches}` : ''}</small>
+          <small>{fate}{freed > 0 && `, set free ${freed === 1 ? 'once' : `${freed} times`}`}{p.startRole === 'runner' && p.catches ? `, then caught ${p.catches}` : ''}</small>
           {badges[p.id] && <span className="badges">{badges[p.id].map((b) => <i key={b}>{b}</i>)}</span>}
         </span>
         <span className="far">{metres(p.distance)}</span>
@@ -157,6 +162,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
       <header className={`verdict side-${game.winner === 'hunters' ? 'hunter' : 'runner'}`}>
         <h1>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
         <p>{objectiveVerdict(game, players) ?? (game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`)}</p>
+        {best && <p className="best">{best}</p>}
       </header>
       {tookPart ? <>
         <div className="replay">
@@ -178,7 +184,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
               <button key={m.kind} type="button" onClick={() => watch(m)}>
                 <small>{m.kind === 'shave' ? 'Closest shave' : m.kind === 'first' ? 'First caught' : 'Last caught'}, {clock(m.at - game.startedAt)}</small>
                 <b>{called(m.runner)}</b>
-                <small>{m.kind === 'shave' ? `${metres(m.metres!)} from ${called(m.hunter)}` : m.hunter ? `by ${called(m.hunter)}` : players.find((p) => p.id === m.runner)?.caughtHow === 'zone' ? 'by the zone' : 'gave up'}</small>
+                <small>{m.kind === 'shave' ? `${metres(m.metres!)} from ${called(m.hunter)}` : m.hunter ? `by ${called(m.hunter)}` : m.zone ? 'by the zone' : 'gave up'}</small>
               </button>
             ))}
           </div>
@@ -197,7 +203,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
               </li>
             ))}
           </ol>
-          <p className="aside">{POINTS.away} points for getting away{game.settings.objectives > 0 && ' with every objective taken'}, {POINTS.catch} for each catch{game.settings.objectives > 0 && `, ${POINTS.objective} for each objective`}.</p>
+          <p className="aside">{POINTS.away} points for getting away{game.settings.objectives > 0 && ' with every objective taken'}, {POINTS.catch} for each catch{game.settings.objectives > 0 && `, ${POINTS.objective} for each objective`}{rescueOn(game.settings) && `, ${POINTS.rescue} for each friend set free`}.</p>
         </section>
       )}
       <section>

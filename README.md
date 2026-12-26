@@ -22,13 +22,15 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 - **Pause and help**: the host can pause everything. Anyone playing can hold **Hold if you need help** in the menu, which stops the game and shows everyone where they are.
 - **Rounds**: play again with the same code and points add up: 3 for getting away, 1 for each catch and 1 for each objective. Random hunters are picked from whoever has hunted least.
 - **Afterwards**, watch the whole game replay on the map, jump to the first catch or the closest shave, and share a poster of the chase with no streets or place names on it.
+- **Your record** adds up your games, catches and distance, and tells you when you beat your own best. It is kept only on your phone, and you can clear it.
 
 The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
 
-Two options change the game:
+Three options change the game:
 
 - **Objectives.** Spots appear in the zone. A runner takes one by standing on it for 15 seconds. The runners win as soon as they have them all, and lose if the clock runs out first.
 - **Compass only.** Hunters never see a runner on the map. Each ping gives them just the direction and rough distance to the nearest one.
+- **Rescue.** Caught runners wait where they were caught. A friend sets one free by standing next to them for 10 seconds, and then nobody can catch them for 20. The hunters win once everyone is caught at the same time.
 
 To try it alone, choose **Play against bots** and tap the map to walk.
 
@@ -112,7 +114,7 @@ npm run build && npm run e2e   # whole games in real browsers
 - What you say goes straight to the players it is for and is never stored. The microphone is only on while you hold the button. Messages are kept with the game, so that somebody who reconnects can read them.
 - Nobody can hear or read the other side. The server decides who gets what, and asks again for every bit of sound.
 - Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
-- **Same as last time** keeps the host's last zone and rules on their own phone.
+- **Same as last time** and **Your zones** keep the host's last game, and the last 8 zones they played in, on their own phone. A zone goes to your server only when the host picks it.
 - There are no accounts, adverts or tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.
 
 Someone who only has the code sees no positions, pings or routes. They need to have been in the game from the start, or be given a side by the host.

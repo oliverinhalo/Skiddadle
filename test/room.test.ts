@@ -107,11 +107,66 @@ it('leaves a hunter\'s phone alone while there is nobody to see', async () => {
   await begin(5, { headStart: 0, pingEvery: 60 });
   await walk(120);
   expect(phones[1].count('pos')).toBeGreaterThan(100);
-  expect(phones[0].count('pos')).toBeLessThan(10);
+  expect(phones[0].count('pos')).toBe(0);
   // Nobody has moved, so there is nothing to say.
   const before = phones[1].count('pos');
   await sleep(30);
   expect(phones[1].count('pos') - before).toBeLessThanOrEqual(1);
+});
+
+it('gives hunters no sign that a runner has done something only runners may know', async () => {
+  await begin(5, { headStart: 0, hunters: 2, pingEvery: 300, drops: false, powerups: 2 });
+  await sleep(1);
+  const [ada, eve, ...runners] = [...phones].sort((a, b) => Number(b.state.you.role === 'hunter') - Number(a.state.you.role === 'hunter'));
+  const [bob, cat, dan] = runners;
+  const at = (p: Socket, spot: LatLng) => p.say({ t: 'loc', ...spot, acc: 5 });
+  await walk(5);
+  await sleep(1);
+  const [forAda, forEve] = [ada.got.length, eve.got.length];
+
+  await bob.say({ t: 'ghost' });
+  await cat.say({ t: 'mark', at: offset(CENTER, 50, 90) });
+  await dan.say({ t: 'decoy', at: offset(CENTER, 80, 10) });
+  // Out of the zone for a moment, though not for long enough to be shown.
+  await at(cat, offset(CENTER, 600, 0));
+  await sleep(2);
+  expect(cat.state.you.outsideSince).not.toBeNull();
+  await at(cat, offset(CENTER, 100, 0));
+  await sleep(2);
+  expect(cat.state.you.outsideSince).toBeNull();
+  expect([bob.state.you.armed, dan.state.you.armed]).toEqual(['ghost', 'decoy']);
+  expect(Object.keys(dan.state.marks)).toEqual([cat.id]);
+  expect([ada.got.length - forAda, eve.got.length - forEve]).toEqual([0, 0]);
+
+  // Another hunter who moves shows up at the next tick, and not sooner because a runner did something.
+  await vi.advanceTimersByTimeAsync(300);
+  await at(eve, offset(CENTER, 30, 0));
+  await cat.say({ t: 'mark', at: null });
+  await vi.advanceTimersByTimeAsync(300);
+  expect(dan.state.marks).toEqual({});
+  expect(ada.got.length - forAda).toBe(0);
+  await sleep(1);
+  expect(ada.got.slice(forAda)).toMatchObject([{ t: 'pos', live: { [eve.id]: [expect.any(Number), expect.any(Number), 5] } }]);
+  expect(eve.got.length - forEve).toBe(0);
+});
+
+it('gives whoever is back everything at once, and then only what is new', async () => {
+  await begin(4, { headStart: 0, hunters: 1, pingEvery: 300, drops: false });
+  await walk(5);
+  await sleep(1);
+  const [ada, bob, cat] = phones;
+  const { token } = bob.got.find((m) => m.t === 'welcome')!;
+  const kinds = (p: Socket) => p.got.map((m) => m.t);
+  // The old line never closed, as happens when a signal just goes.
+  const back = await room.phone({ t: 'resume', token });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(kinds(back)).toEqual(['welcome', 'lines', 'state']);
+  expect(Object.keys(back.state.live).sort()).toEqual([ada.id, cat.id, phones[3].id].sort());
+  await sleep(10);
+  expect(kinds(back)).toEqual(['welcome', 'lines', 'state']);
+  await cat.say({ t: 'loc', ...offset(CENTER, 60, 200), acc: 5 });
+  await sleep(1);
+  expect(kinds(back)).toEqual(['welcome', 'lines', 'state', 'pos']);
 });
 
 it('sleeps through a game everybody has walked away from, and is right when somebody is back', async () => {
@@ -407,4 +462,63 @@ it('tells runners how an objective is going without a flood', async () => {
   await sleep(2);
   expect(counts()).toEqual([ada2 + 1, bob2 + 1]);
   expect(ada.state.game.objectives!.taken).toBe(1);
+});
+
+it('sends hunters nothing at all while a runner is being set free', async () => {
+  await begin(4, { headStart: 0, hunters: 1, rescue: true });
+  await sleep(1);
+  const [ada, bob, cat, dan] = phones;
+  const [place, far] = [offset(CENTER, 100, 0), offset(CENTER, 400, 180)];
+  const at = (p: Socket, spot: LatLng) => p.say({ t: 'loc', ...spot, acc: 5 });
+  for (const [p, spot] of [[ada, place], [bob, place], [cat, far], [dan, far]] as const) await at(p, spot);
+  await bob.say({ t: 'talk', to: 'team', on: true });
+  await ada.say({ t: 'catch', tag: bob.state.you.tag });
+  await sleep(1);
+
+  // Still one of the runners, so still talking to them.
+  await bob.sound(1, 2, 3, 4, 5);
+  expect([heard(cat).length, heard(dan).length, heard(ada).length]).toEqual([1, 1, 0]);
+  await cat.say({ t: 'talk', to: 'team', on: true });
+  await cat.sound(1, 2, 3, 4, 5);
+  expect([heard(bob).length, heard(ada).length]).toEqual([1, 0]);
+
+  const got = () => phones.map((p) => p.got.length);
+  const before = got();
+  for (let s = 0; s < 9; s++) {
+    await at(cat, place);
+    await sleep(1);
+  }
+  const more = got().map((n, i) => n - before[i]);
+  expect(more[0]).toBe(0);
+  expect(bob.state.game.waiting).toMatchObject([{ id: bob.id, held: expect.closeTo(0.8, 1) }]);
+  expect(ada.state.game.waiting).toMatchObject([{ id: bob.id, held: 0 }]);
+  await at(cat, place);
+  await sleep(2);
+  const news = (p: Socket) => p.got.findLast((m) => m.t === 'event')?.e;
+  expect(news(ada)).toEqual({ kind: 'freed', id: bob.id, by: null });
+  expect(news(dan)).toEqual({ kind: 'freed', id: bob.id, by: cat.id });
+  expect(bob.state.you.role).toBe('runner');
+
+  await ada.say({ t: 'end' });
+  await dan.say({ t: 'replay' });
+  expect(replay(dan).freed).toMatchObject([{ id: bob.id, by: ada.id }]);
+  const [{ at: from, until }] = replay(dan).freed;
+  expect(until - from).toBeGreaterThanOrEqual(10_000);
+  expect(from).toBeGreaterThanOrEqual(ada.state.game.startedAt);
+});
+
+it('carries on with someone waiting to be set free after the server restarts', async () => {
+  await begin(3, { headStart: 0, hunters: 1, rescue: true });
+  await sleep(1);
+  const [ada, bob, cat] = phones;
+  const place = offset(CENTER, 100, 0);
+  await bob.say({ t: 'loc', ...place, acc: 5 });
+  await ada.say({ t: 'catch', tag: bob.state.you.tag });
+  await sleep(12);
+  await room.wake();
+  for (let s = 0; s < 11; s++) {
+    await cat.say({ t: 'loc', ...place, acc: 5 });
+    await sleep(1);
+  }
+  expect(bob.state.you.role).toBe('runner');
 });

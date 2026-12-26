@@ -1,24 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
-import { PRESETS, RANGES, type Settings, huntersFor, objectivesFor } from '../../shared/settings';
-import { type Zone, checkZone, finalRadius, zoneArea, zoneCenter } from '../../shared/zone';
+import { PRESETS, RANGES, type Settings, huntersFor, objectivesFor, rescueOn } from '../../shared/settings';
+import { type Zone, finalRadius, zoneCenter } from '../../shared/zone';
 import { useBack } from '../back';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { net } from '../net';
-import { isIOS, joinLink, native, shareGame, store } from '../platform';
-import { metres, minutes, seconds } from '../ui/format';
+import { isIOS, joinLink, native, shareGame } from '../platform';
+import { minutes, seconds, wide } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
-import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, toast, useClearance } from '../ui/kit';
+import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, loadQr, toast, useClearance } from '../ui/kit';
 import { toggleTheme, useTheme } from '../ui/theme';
+import { lastGame, rememberGame, zoneWidth } from '../zones';
 import { roughly } from './Game';
 import { NameForm } from './Home';
 import { COMPASS_ONLY, Modes, mustReach } from './objectives';
 import { TalkLine } from './Talk';
 import { ZoneEditor } from './ZoneEditor';
 
+const RESCUE = 'Caught runners wait where they are. A friend sets them free by standing next to them for 10 seconds.';
 const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
 const PINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1800];
 const HEAD_STARTS = [0, 15, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900];
@@ -27,14 +29,8 @@ const SIZES = [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80];
 const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 /** How wide the last circle will be: the same sum as the game does, before anything is random. */
-const finalWide = (z: Zone, pct: number) => metres(2 * finalRadius(z, pct));
-const wide = (z: Zone) => metres(z.type === 'circle' ? z.radius * 2 : 2 * Math.sqrt(zoneArea(z) / Math.PI));
-
-/** The last game started from this phone. It never leaves the phone until the host picks it again. */
-function lastSetup(): { zone: Zone; settings: Settings } | null {
-  const last = store.get<{ zone: Zone; settings: Settings } | null>('setup', null);
-  return last && typeof checkZone(last.zone) !== 'string' && last.settings?.duration ? last : null;
-}
+const finalWide = (z: Zone, pct: number) => wide(2 * finalRadius(z, pct));
+const across = (z: Zone) => wide(zoneWidth(z));
 
 export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players } = state;
@@ -47,7 +43,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   useBack(() => setLeaving(true));
   const [start, setStart] = useState<LatLng | null>(null);
   const host = players.find((p) => p.id === game.hostId);
-  const [last] = useState(lastSetup);
+  // Looked up again after drawing, where its zone can be renamed or removed.
+  const last = useMemo(lastGame, [editing]);
 
   // Open the map somewhere useful before there is a zone or a GPS fix.
   useEffect(() => {
@@ -89,6 +86,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
     if (!editing) map.setGhost(game.zone && shrinks ? { c: zoneCenter(game.zone), r: finalRadius(game.zone, finalPct) } : null);
   }, [map, zoneKey, editing, shrinks, finalPct]);
   useEffect(() => () => map.setGhost(null), [map]);
+  useEffect(() => void loadQr().catch(() => {}), []);
   useEffect(() => {
     map.setPips(me && !game.practice ? [{ id: 'me', kind: 'me', side: 'runner', ...me }] : []);
   }, [map, me, game.practice]);
@@ -142,7 +140,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
               <button type="button" className="zone-card" onClick={() => setEditing(true)}>
                 <Icon name="pin" />
                 <span>
-                  <b>Zone set, {wide(game.zone)} wide</b>
+                  <b>Zone set, {across(game.zone)} wide</b>
                   <small>{game.settings.shrinks ? `Shrinks to ${finalWide(game.zone, game.settings.finalPct)}` : 'Tap to change it'}</small>
                 </span>
                 <Icon name="chevron" turn={-90} />
@@ -156,7 +154,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
                 <Icon name="undo" />
                 <span>
                   <b>Same as last time</b>
-                  <small>{wide(last.zone)} wide, {minutes(last.settings.duration)}{last.settings.hunters ? `, ${last.settings.hunters} hunter${last.settings.hunters === 1 ? '' : 's'}` : ''}</small>
+                  <small>{last.name ?? `${across(last.zone)} wide`}, {minutes(last.settings.duration)}{last.settings.hunters ? `, ${last.settings.hunters} hunter${last.settings.hunters === 1 ? '' : 's'}` : ''}</small>
                 </span>
                 <Icon name="chevron" turn={-90} />
               </button>
@@ -180,7 +178,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
               : 'Everyone is ready.')}</p>
             {game.zone || game.practice ? (
               <button type="button" className="slab go" disabled={!!blocker} onClick={() => {
-                if (!game.practice) store.set('setup', { zone: game.zone, settings: game.settings });
+                if (!game.practice && game.zone) rememberGame(game.zone, game.settings);
                 net.send({ t: 'start' });
               }}>
                 Start the game <Icon name="arrow" size={22} turn={90} />
@@ -328,7 +326,7 @@ function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone
       <Modes s={s} set={set} />
       <p className="aside now">
         {hunters}, ping every {seconds(s.pingEvery)}{active ? '' : `, ${minutes(s.duration)}`}.
-        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}
+        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{rescueOn(s) && ` ${RESCUE}`}
       </p>
       <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
         {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
@@ -354,7 +352,8 @@ function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone
           <Toggle label="Runners see hunters live" hint="When off, they get pings of the hunters instead" value={s.huntersLive} onChange={(huntersLive) => set({ huntersLive })} />
           <Toggle label="Runners see each other" value={s.runnersTogether} onChange={(runnersTogether) => set({ runnersTogether })} />
           <h3>Twists</h3>
-          <Toggle label="Caught runners become hunters" hint="When off, they sit out" value={s.infection} onChange={(infection) => set({ infection })} />
+          <Toggle label="Caught runners become hunters" hint="When off, they sit out, or wait to be set free" value={s.infection} onChange={(infection) => set({ infection })} />
+          {!s.infection && <Toggle label="Rescue" hint="Caught runners wait there, and a friend can set them free" value={s.rescue} onChange={(rescue) => set({ rescue })} />}
           <Stepper label="Power-ups each" value={s.powerups} shown={s.powerups ? String(s.powerups) : 'Off'} steps={upTo(0, 5)} onChange={(powerups) => set({ powerups })} />
           <Toggle label="Supply drops" hint="Power-ups land in the zone. First one there gets it" value={s.drops} onChange={(drops) => set({ drops })} />
           <p className="hint">Runners get a ghost, which skips a ping, and a decoy, which fakes one. Hunters get a scan, which pings everyone at once.</p>
@@ -375,12 +374,12 @@ function RulesSummary({ s, zone, playerCount }: { s: Settings; zone: Zone | null
         <div><dt>Head start</dt><dd>{s.headStart ? seconds(s.headStart) : 'None'}</dd></div>
       </dl>
       <ul className="facts">
-        <li>{zone && `The zone is ${wide(zone)} wide. `}{s.shrinks ? `It shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.` : 'It stays the same size.'}</li>
+        <li>{zone && `The zone is ${across(zone)} wide. `}{s.shrinks ? `It shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.` : 'It stays the same size.'}</li>
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
         <li>{s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.'}</li>
         {s.objectives > 0 && <li>{mustReach(objectivesFor(s))}</li>}
         {s.compassOnly && <li>Compass only. {COMPASS_ONLY}</li>}
-        <li>{s.infection ? 'Caught runners become hunters.' : 'Caught runners sit out.'}</li>
+        <li>{s.infection ? 'Caught runners become hunters.' : rescueOn(s) ? RESCUE : 'Caught runners sit out.'}</li>
         {s.drops && <li>Supply drops land in the zone. The first player there gets a power-up.</li>}
       </ul>
     </section>

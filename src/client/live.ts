@@ -5,6 +5,7 @@ import { circleAt } from '../shared/zone';
 import { locator } from './location';
 import { net } from './net';
 import { Live, type LiveView, hasLive, isIOS, store } from './platform';
+import { amWaiting } from './rescue';
 import { metres } from './ui/format';
 
 /**
@@ -64,7 +65,9 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
   const say = (title: string, detail: string, urgent = false): LiveView => ({ ...view, title, detail, urgent });
   const left = players.filter((p) => p.role === 'runner').length;
   const runners = `${left} runner${left === 1 ? '' : 's'} left`;
-  const goal = game.objectives && `${game.objectives.taken} of ${game.objectives.total} objectives taken`;
+  const stuck = you.role === 'runner' ? players.filter((p) => p.waiting) : [];
+  const goal = stuck.length ? `${stuck.length > 1 ? `${stuck.length} friends` : stuck[0].name} to set free`
+    : game.objectives && `${game.objectives.taken} of ${game.objectives.total} objectives taken`;
   const and = (...facts: (string | null)[]) => facts.filter(Boolean).join('. ');
 
   if (pause) {
@@ -79,12 +82,16 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
     const orElse = game.settings.penalty === 'out' ? 'or you are caught' : 'or hunters will see you live';
     return say('Get back in the zone', seen ? and(go, 'Hunters can see you live') : `${go || 'Hurry'}, ${orElse}`, true);
   }
+  // The lock screen is easily read by a hunter, so it does not say how a rescue is going.
+  if (amWaiting(s)) return say('Stay where you are', `You are caught. A friend can set you free. ${runners}`);
   if (you.role === 'out') return say(runners, 'You are out of this one. Watch the hunt');
   if (hiding) {
     return you.role === 'hunter'
       ? say('Stay put', 'Runners are getting away')
       : say('Get away and hide', 'Hunters are let go when the clock runs out');
   }
+
+  if (you.safeUntil !== null && you.safeUntil > at) return say('You are free. Go!', 'Nobody can catch you for a few seconds');
 
   // Hunters who play by compass are told a way to go, and never a spot.
   if (you.lead) return say(`Nearest runner ${metres(you.lead.metres)}`, and(`${capital(compass(you.lead.bearing))} at the last ping`, goal));

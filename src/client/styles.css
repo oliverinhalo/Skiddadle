@@ -66,7 +66,8 @@
 
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body, #root { height: 100%; }
-html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+/* The page can be zoomed with two fingers, but not by tapping a button twice. */
+html { touch-action: manipulation; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 body {
   background: var(--paper);
   color: var(--ink);
@@ -159,7 +160,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 
 .field { display: block; min-width: 0; }
 .field > span:first-child { display: block; font-size: var(--t-small); font-weight: 560; color: var(--soft); }
-.field > input { width: 100%; min-height: 46px; padding: 0; border: 0; border-bottom: 2px solid var(--ink); background: none; font-size: var(--t-head); font-weight: 720; font-stretch: 84%; outline: 0; }
+.field > input { width: 100%; min-height: 46px; padding: 0; border: 0; border-bottom: 2px solid var(--ink); background: none; font-size: max(16px, var(--t-head)); font-weight: 720; font-stretch: 84%; outline: 0; }
 .field > input:focus { border-color: var(--hunter); }
 .field > input::placeholder { color: var(--soft); opacity: 1; font-weight: 450; }
 
@@ -225,7 +226,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .lobby { top: 48dvh; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--s6); padding-top: 0; padding-bottom: 0; }
 .practice-title { font-size: var(--t-figure); padding: var(--s5) 0 0; }
 .lobby-head { display: flex; flex-wrap: wrap; align-items: stretch; margin: 0 calc(var(--gap) * -1); border-bottom: 1px solid var(--line); }
-.lobby-head .button { min-height: 64px; background: none; border-left: 1px solid var(--line); padding: 0 var(--gap); }
+.lobby-head .button { min-height: 60px; background: none; border-left: 1px solid var(--line); padding: 0 var(--gap); }
 .big-code { flex: 1; display: flex; align-items: center; gap: 0.08em; padding: 0 var(--gap); font-size: var(--t-title); font-weight: 860; font-stretch: 80%; line-height: 1; }
 .big-code .icon { margin: 0 0 2px var(--s3); }
 .big-code span { animation: rise 0.5s var(--out) both; animation-delay: calc(var(--i) * 45ms); }
@@ -234,17 +235,19 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .location-card b { font-size: var(--t-lead); font-weight: 800; font-stretch: 78%; line-height: 1.1; }
 .location-card .button { margin-top: var(--s3); background: #111; color: #fff; }
 .location-card .button:disabled { background: none; color: inherit; box-shadow: inset 0 0 0 1.5px currentColor; }
-.zone-card { width: calc(100% + var(--gap) * 2); margin: 0 calc(var(--gap) * -1); display: flex; align-items: center; gap: var(--s4); min-height: 64px; padding: var(--s3) var(--gap); text-align: left; border-bottom: 1px solid var(--line); }
+.zone-card { width: calc(100% + var(--gap) * 2); margin: 0 calc(var(--gap) * -1); display: flex; align-items: center; gap: var(--s4); min-height: 60px; padding: var(--s2) var(--gap); text-align: left; border-bottom: 1px solid var(--line); }
 .lobby .zone-cards { margin-top: calc(var(--s6) * -1); }
 .zone-cards:empty { display: none; }
-/* Close under what is above, so that a player shows before anyone scrolls. */
-.zone-cards:not(:empty) + section, .lobby .talk-line + section { margin-top: calc(var(--s4) * -1); }
+/* Close under what is above, so that two players show before anyone scrolls. */
+.zone-cards:not(:empty) + section, .lobby .talk-line + section { margin-top: calc(var(--s5) * -1); }
 .zone-card > .icon:first-child { color: var(--course); }
 .zone-card span { flex: 1; }
 .zone-card b { display: block; font-weight: 720; line-height: 1.25; }
 .zone-card small { display: block; }
 .waiting-line { font-size: var(--t-lead); font-weight: 700; font-stretch: 84%; line-height: 1.2; text-wrap: balance; padding-top: var(--s1); }
 .lobby section > h2 { margin-bottom: var(--s3); }
+.lobby .talk-line + section > h2 { margin-bottom: var(--s2); }
+.lobby .talk-row .talk { min-height: 60px; }
 
 .players li { display: flex; align-items: center; gap: var(--s3); min-height: 56px; padding: var(--s1) 0; border-top: 1px solid var(--line); animation: rise 0.35s var(--out); }
 .players .away b, .players .away .pin { color: var(--soft); }
@@ -271,9 +274,10 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .summary dd { margin: 0; font-size: var(--t-head); font-weight: 800; font-stretch: 74%; }
 .facts li { padding: var(--s4) 0; border-top: 1px solid var(--line); text-wrap: pretty; }
 .facts { padding-bottom: calc(var(--bottom) + var(--s5)); }
-.start-bar { position: sticky; bottom: 0; z-index: 2; margin: auto calc(var(--gap) * -1) 0; background: var(--paper); border-top: 1px solid var(--line); }
-.start-bar p { padding: var(--s3) var(--gap); line-height: 1.3; text-wrap: balance; }
-.start-bar .slab { min-height: calc(64px + var(--bottom)); padding-bottom: var(--bottom); }
+.start-bar { position: sticky; bottom: 0; z-index: 2; margin: auto calc(var(--gap) * -1) 0; background: var(--paper); border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: flex-start; }
+/* The note goes beside the button, which leaves a row more for the players. In large text it goes above. */
+.start-bar p { flex: 999 1 120px; min-height: 64px; display: grid; align-content: center; padding: var(--s1) var(--gap); line-height: 1.3; text-wrap: balance; }
+.start-bar .slab { flex: 1 0 auto; align-self: stretch; width: auto; gap: var(--s4); min-height: calc(64px + var(--bottom)); padding-bottom: var(--bottom); }
 .slab.course { background: var(--course); color: var(--on-course); }
 
 /* ---- zone editor ---- */
@@ -330,7 +334,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .next.soon b { animation: blink 1s steps(2, jump-none) infinite; }
 @keyframes blink { to { opacity: 0.35; } }
 /* Runs down to the next ping. */
-.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: currentColor; opacity: 0.9; transform-origin: left; transition: transform 0.5s linear; }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: currentColor; opacity: 0.9; transform-origin: left; transition: transform 0.5s steps(3); }
 .score.side-runner .bar { background: var(--hunter); }
 .alarm { display: flex; align-items: center; gap: var(--s4); width: 100%; background: var(--course); color: var(--on-course); padding: var(--s3) var(--gap); text-align: left; animation: unroll 0.3s var(--out); }
 .alarm b { display: block; font-size: var(--t-lead); font-weight: 800; font-stretch: 84%; line-height: 1.15; }
@@ -339,12 +343,14 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 @keyframes unroll { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
 
 .vignette { position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity 0.4s; box-shadow: inset 0 0 0 7px var(--hunter); }
-.vignette.near { opacity: 1; animation: throb 0.95s infinite; }
+/* It throbs when they come near and again when they are right here, then stays. An endless one would cost as much as the map. */
+.vignette.near { opacity: 0.85; animation: throb 0.95s 4.55; }
 .vignette.out { opacity: 1; box-shadow: inset 0 0 0 7px var(--course); }
 @keyframes throb { 0%, 100% { opacity: 0.25; } 18% { opacity: 1; } 40% { opacity: 0.4; } 55% { opacity: 0.85; } }
 
 /* Down where a thumb reaches, and clear of the news at the top. */
 .map-tools { position: absolute; z-index: 4; right: 0; bottom: var(--deck); display: grid; gap: var(--s2); padding-bottom: var(--s2); }
+.map-tools.tight { grid-auto-flow: column; }
 .play { display: grid; grid-template-columns: minmax(0, 1fr); padding-top: 0; padding-bottom: 0; }
 .play > * { margin-inline: calc(var(--gap) * -1); }
 .readout { display: grid; grid-template-columns: minmax(min-content, 1.3fr) minmax(min-content, 1fr); }
@@ -373,7 +379,11 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .targets .exposed { background: var(--course); color: var(--on-course); }
 .targets .exposed small { color: inherit; font-weight: 650; }
 /* Stopped: yellow for a pause, the alarm colour when someone needs people to come. */
-.paused { display: flex; flex-direction: column; max-height: calc(100dvh - var(--hud)); background: var(--sun); color: #111; animation: unroll 0.35s var(--out); }
+/* However many call for help, the scoreboard, a row of map buttons and the way to talk stay clear. The names scroll. */
+.play:has(.paused) { display: flex; flex-direction: column; max-height: calc(100dvh - var(--hud) - 56px); }
+.play:has(.paused) > * { flex: none; }
+.play > .paused { flex: 0 1 auto; min-height: 0; }
+.paused { display: flex; flex-direction: column; background: var(--sun); color: #111; animation: unroll 0.35s var(--out); }
 .paused.help { background: var(--course); color: var(--on-course); }
 .paused .calling { min-height: 0; overflow-y: auto; }
 .paused > :not(.calling) { flex: none; }
@@ -542,7 +552,8 @@ dialog .toasts { top: var(--top); }
 .pip .acc { width: var(--acc, 0); height: var(--acc, 0); transform: translate(-50%, -50%); border-radius: 50%; background: var(--c); opacity: 0.1; }
 .pip .wave { width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 3px solid var(--c); opacity: 0; }
 .pip .cone { display: none; }
-.pip-hunter .wave { animation: wave 1.6s ease-out infinite; }
+/* Once more every few seconds while they are close. */
+.pip-hunter .wave { animation: wave 1.6s ease-out 2; }
 /* Hollow means "was here": a ping is a memory, not a person. */
 .pip-ping b { width: 30px; height: 30px; background: none; border: 4px solid var(--c); box-shadow: 0 0 0 2px var(--rim), inset 0 0 0 2px var(--rim); color: transparent; opacity: var(--fresh); }
 .pip-ping b::after { content: ''; position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
@@ -552,7 +563,7 @@ dialog .toasts { top: var(--top); }
 .pip.pip-drop { --c: #c4007a; }
 [data-theme='night'] .pip.pip-drop { --c: #ff5cbc; }
 .pip-drop b { width: 26px; height: 26px; border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); background: linear-gradient(to top, var(--c) 50%, #fff 50%); box-shadow: 0 0 0 3px var(--c); animation: land 0.6s var(--out); }
-.pip-drop .wave { border-radius: 50%; animation: wave 1.8s ease-out infinite; }
+.pip-drop .wave { border-radius: 50%; animation: wave 1.8s ease-out 3; }
 @keyframes land { from { transform: translate(-50%, -260px) rotate(225deg); } }
 .pip-mark b { width: 34px; height: 34px; border-radius: 0; background: linear-gradient(45deg, transparent 43%, var(--c) 43% 57%, transparent 57%), linear-gradient(-45deg, transparent 43%, var(--c) 43% 57%, transparent 57%); box-shadow: none; filter: drop-shadow(0 0 1px var(--rim)) drop-shadow(0 0 1px var(--rim)) drop-shadow(0 0 2px var(--rim)); }
 .pip-mark .wave { border-radius: 50%; animation: wave 1.5s ease-out 3; }
@@ -585,6 +596,7 @@ dialog .toasts { top: var(--top); }
   .editor { bottom: 0; }
   .corner { left: var(--side); right: var(--right); }
   .map-tools { top: var(--top); bottom: auto; right: var(--right); }
+  .play:has(.paused) { max-height: calc(100dvh - var(--hud)); }
   .last-seconds { inset: 0 0 0 var(--side); }
   /* News goes over the map, where there is most room. */
   .toasts { left: var(--side); right: auto; top: 0; width: min(400px, calc(100% - var(--side) - var(--right) - 48px)); }
@@ -616,15 +628,12 @@ dialog .toasts { top: var(--top); }
   .mark-line.side-hunter:first-child, .readout.danger-2 > div:first-child, .verdict.side-hunter { box-shadow: var(--edge) var(--hunter); }
   .verdict { box-shadow: var(--edge) var(--runner); }
   .paused { box-shadow: var(--edge) var(--sun); }
+  .paused p, .paused .calling button { padding-block: var(--s2); }
   .paused.help { box-shadow: var(--edge) var(--course); }
   .power:disabled:first-child, .editor-actions .button:first-child { box-shadow: var(--edge) var(--well); }
   .power.ready:disabled:first-child, .presets [aria-pressed='true']:first-child { box-shadow: var(--edge) var(--ink); }
   .targets { margin-left: calc((var(--gap) + var(--left)) * -1); padding-left: var(--left); }
   .targets li:first-child .exposed { box-shadow: var(--edge) var(--course); }
-  /* The note beside the button, which leaves a row more for the players. */
-  .start-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .start-bar p { padding-block: var(--s1) calc(var(--bottom) + var(--s1)); }
-  .start-bar .slab { gap: var(--s4); }
   /* The keys beside the digits, so that nobody has to scroll to a number. */
   .sheet:has(.keypad) { width: 640px; }
   .sheet-body:has(.keypad) { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto 1fr; column-gap: var(--gap); padding-bottom: 0; }
@@ -638,6 +647,7 @@ dialog .toasts { top: var(--top); }
   .clock.soon b { font-stretch: 88%; }
   .power { min-width: 64px; }
   .slabs .slab { font-size: var(--t-lead); }
+  .start-bar p { padding-right: var(--s2); font-size: var(--t-small); }
   .lines .drop-line:not(:only-child) { gap: var(--s2); padding: 0 var(--s3) 0 var(--gap); }
   .lines .drop-line:not(:only-child) small { min-width: 0; }
 }
@@ -647,5 +657,5 @@ dialog .toasts { top: var(--top); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01s !important; scroll-behavior: auto !important; }
-  .wipe, .last-seconds b { animation: none; }
+  .wipe, .last-seconds b, .pip .wave { animation: none; }
 }
