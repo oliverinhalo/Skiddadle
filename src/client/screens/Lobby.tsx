@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
-import { PRESETS, RANGES, type Settings, huntersFor, objectivesFor } from '../../shared/settings';
+import { PRESETS, RANGES, type Settings, huntersFor, objectivesFor, rescueOn } from '../../shared/settings';
 import { type Zone, checkZone, finalRadius, zoneArea, zoneCenter } from '../../shared/zone';
 import { useBack } from '../back';
 import { locator, useMe } from '../location';
@@ -19,6 +19,7 @@ import { COMPASS_ONLY, Modes, mustReach } from './objectives';
 import { TalkLine } from './Talk';
 import { ZoneEditor } from './ZoneEditor';
 
+const RESCUE = 'Caught runners wait where they are. A friend sets them free by standing next to them for 10 seconds.';
 const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
 const PINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1800];
 const HEAD_STARTS = [0, 15, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900];
@@ -328,7 +329,7 @@ function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone
       <Modes s={s} set={set} />
       <p className="aside now">
         {hunters}, ping every {seconds(s.pingEvery)}{active ? '' : `, ${minutes(s.duration)}`}.
-        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}
+        {goals > 0 && ` ${mustReach(goals)}`}{s.compassOnly && ` ${COMPASS_ONLY}`}{rescueOn(s) && ` ${RESCUE}`}
       </p>
       <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
         {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
@@ -355,6 +356,7 @@ function Rules({ settings, zone, playerCount }: { settings: Settings; zone: Zone
           <Toggle label="Runners see each other" value={s.runnersTogether} onChange={(runnersTogether) => set({ runnersTogether })} />
           <h3>Twists</h3>
           <Toggle label="Caught runners become hunters" hint="When off, they sit out" value={s.infection} onChange={(infection) => set({ infection })} />
+          {!s.infection && <Toggle label="Rescue" hint="Caught runners wait there, and a friend can set them free" value={s.rescue} onChange={(rescue) => set({ rescue })} />}
           <Stepper label="Power-ups each" value={s.powerups} shown={s.powerups ? String(s.powerups) : 'Off'} steps={upTo(0, 5)} onChange={(powerups) => set({ powerups })} />
           <Toggle label="Supply drops" hint="Power-ups land in the zone. First one there gets it" value={s.drops} onChange={(drops) => set({ drops })} />
           <p className="hint">Runners get a ghost, which skips a ping, and a decoy, which fakes one. Hunters get a scan, which pings everyone at once.</p>
@@ -380,7 +382,7 @@ function RulesSummary({ s, zone, playerCount }: { s: Settings; zone: Zone | null
         <li>{s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.'}</li>
         {s.objectives > 0 && <li>{mustReach(objectivesFor(s))}</li>}
         {s.compassOnly && <li>Compass only. {COMPASS_ONLY}</li>}
-        <li>{s.infection ? 'Caught runners become hunters.' : 'Caught runners sit out.'}</li>
+        <li>{s.infection ? 'Caught runners become hunters.' : rescueOn(s) ? RESCUE : 'Caught runners sit out.'}</li>
         {s.drops && <li>Supply drops land in the zone. The first player there gets a power-up.</li>}
       </ul>
     </section>

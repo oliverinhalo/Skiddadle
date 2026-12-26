@@ -101,6 +101,25 @@ describe('what the lock screen says', () => {
     expect(await says(game('runner', { players: [player('Me', 'runner'), player('Ana', 'hunter')] }))).toMatchObject({ title: 'You are the last runner' });
   });
 
+  it('keeps a caught runner calm, and never says how a rescue is going', async () => {
+    const mine = player('Me', 'out', { startRole: 'runner', caughtAt: T - MIN, caughtBy: 'Ana', caughtHow: 'tag', waiting: true });
+    const wait = (held: number) => says(game('out', { players: [mine, player('Ana', 'hunter'), player('Ben', 'runner')], game: { waiting: [{ id: 'Me', held, ...home }] } }), { Ana: at(5, 0) });
+    expect(await wait(0)).toMatchObject({ title: 'Stay where you are', detail: 'You are caught. A friend can set you free. 1 runner left', urgent: false });
+    expect(await wait(0.8)).toEqual(await wait(0));
+    expect(await says(game('out', { players: [{ ...mine, waiting: false }, player('Ben', 'runner')] }))).toMatchObject({ detail: 'You are out of this one. Watch the hunt' });
+  });
+
+  it('tells a runner who was just set free to go, and the others who is waiting', async () => {
+    const free = game('runner', { you: { safeUntil: T + 5000 } });
+    expect(await says(free, { Ana: at(10, 0) })).toMatchObject({ title: 'You are free. Go!' });
+    expect(await says(free, { Ana: at(10, 0) }, T + 5001)).toMatchObject({ title: 'Hunter 10 m', urgent: true });
+    const caught = ['Ben', 'Cat'].map((id) => player(id, 'out', { startRole: 'runner', waiting: true }));
+    const watch = (n: number, role: 'runner' | 'hunter') => says(game(role, { players: [player('Me', role), player('Ana', role === 'runner' ? 'hunter' : 'runner'), ...caught.slice(0, n)] }), { Ana: at(152, 45) });
+    expect(await watch(1, 'runner')).toMatchObject({ detail: 'North east of you. Ben to set free' });
+    expect(await watch(2, 'runner')).toMatchObject({ detail: 'North east of you. 2 friends to set free' });
+    expect((await watch(2, 'hunter'))!.detail).toBe('North east of you');
+  });
+
   it('gives a hunter the nearest runner, and says when that was only a ping', async () => {
     const s = game('hunter', { pings: { Ana: ping(300, 270), Ben: ping(120, 0) } });
     expect(await says(s)).toMatchObject({ side: 'hunter', title: 'Ben 100 m', detail: 'North at the last ping', urgent: false });

@@ -25,10 +25,11 @@ Real-world hide and seek on a live map. One person starts a game and shares a fi
 
 The host can change the game length, number of hunters (or leave it on automatic), ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
 
-Two options change the game:
+Three options change the game:
 
 - **Objectives.** Spots appear in the zone. A runner takes one by standing on it for 15 seconds. The runners win as soon as they have them all, and lose if the clock runs out first.
 - **Compass only.** Hunters never see a runner on the map. Each ping gives them just the direction and rough distance to the nearest one.
+- **Rescue.** Caught runners wait where they were caught. A friend sets one free by standing next to them for 10 seconds, and then nobody can catch them for 20. The hunters win once everyone is caught at the same time.
 
 To try it alone, choose **Play against bots** and tap the map to walk.
 

@@ -21,7 +21,7 @@ void fetch(workerUrl, { priority: 'low' }).catch(() => {});
 
 export interface Pip extends LatLng {
   id: string;
-  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop' | 'mark' | 'control';
+  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop' | 'mark' | 'control' | 'waiting';
   /** Colour of the player the pip belongs to. */
   side: 'hunter' | 'runner';
   label?: string;
@@ -33,7 +33,7 @@ export interface Pip extends LatLng {
   exposed?: boolean;
   /** Changes whenever the pip should pulse again. */
   pulse?: number;
-  /** For an objective: its number, and how much of it has been done, from 0 to 1. */
+  /** For an objective: its number, and how much of it has been done, from 0 to 1. Someone waiting to be set free has the second too. */
   number?: number;
   held?: number;
 }
@@ -465,7 +465,7 @@ export class MapEngine {
       const before = s.pip;
       if (before.lat !== pip.lat || before.lng !== pip.lng) {
         // Live players glide. A ping, or a leap no one could run, lands where it is.
-        const jump = pip.kind === 'ping' || pip.kind === 'drop' || pip.kind === 'mark' || pip.kind === 'control' || distance(s.at, pip) > 150;
+        const jump = pip.kind === 'ping' || pip.kind === 'drop' || pip.kind === 'mark' || pip.kind === 'control' || pip.kind === 'waiting' || distance(s.at, pip) > 150;
         s.from = jump ? pip : s.at;
         s.far = distance(s.from, pip);
         s.since = t;
@@ -487,7 +487,7 @@ export class MapEngine {
     if (tag.textContent !== text) tag.textContent = text;
     el.classList.toggle('exposed', !!pip.exposed);
     el.style.setProperty('--fresh', String(pip.fresh ?? 1));
-    if (pip.kind === 'control') el.style.setProperty('--held', String(pip.held ?? 0));
+    if (pip.held !== undefined) el.style.setProperty('--held', String(pip.held));
     if (pip.kind === 'me' && (!before || before.heading !== pip.heading)) this.turnHeading(el, pip);
     if (before && pip.pulse !== before.pulse) {
       const wave = el.children[2] as HTMLElement;
