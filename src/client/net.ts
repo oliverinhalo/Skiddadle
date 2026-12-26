@@ -159,6 +159,11 @@ class Net {
 
   // ---- the socket ----------------------------------------------------------------
 
+  /** Whether the server has been heard from lately. It answers a ping every few seconds, so silence means trouble. */
+  get lively() {
+    return this.ws?.readyState === WebSocket.OPEN && Date.now() - this.heardAt < 10_000;
+  }
+
   send(m: ClientMsg): boolean {
     if (this.ws?.readyState !== WebSocket.OPEN) return false;
     this.ws.send(JSON.stringify(m));
@@ -241,8 +246,8 @@ class Net {
     ws?.close();
   }
 
-  /** Phones drop sockets silently, so listen for our own echo. */
-  private beat() {
+  /** Phones drop sockets silently, so listen for our own echo. Also called by hand where timers may be asleep. */
+  beat() {
     const { ws } = this;
     if (!ws) return;
     const quiet = Date.now() - this.heardAt;

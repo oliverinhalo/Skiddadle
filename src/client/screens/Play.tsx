@@ -255,7 +255,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
 
   // ---- voice -------------------------------------------------------------------
 
-  const lastPing = Math.max(0, ...runners.filter((t) => !t.live).map((t) => t.when));
+  const lastPing = Math.max(0, ...runners.map((t) => pings[t.p.id]?.[0]?.at ?? 0));
   useEffect(() => {
     if (you.role === 'hunter' && me && !pause && now - lastPing < 15_000) speak(pingCall(runners.map(named), me, way.current));
   }, [lastPing]);
