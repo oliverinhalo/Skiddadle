@@ -1,11 +1,15 @@
 /* ---- talking ---- */
 .talk-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; border-top: 1px solid var(--line); }
 .talk-row:last-child { padding-bottom: var(--bottom); }
-.talk-row.side-out, .side-out .talk { --act: var(--ink); --on-act: var(--paper); }
+.talk-row.side-out, .talk-sheet.side-out { --act: var(--ink); --on-act: var(--paper); }
 .talk.all, .talk-row.side-all { --act: var(--course); --on-act: var(--on-course); }
 .talk { display: flex; align-items: center; gap: var(--s3); min-height: 64px; padding: var(--s2) var(--s3) var(--s2) var(--gap); text-align: left; touch-action: none; -webkit-touch-callout: none; transition: background-color 0.12s, color 0.12s; }
-.talk > span { flex: 1; min-width: 0; }
+.talk > span { flex: 1; min-width: 0; container-type: inline-size; }
 .talk b { display: block; font-size: var(--t-lead); font-weight: 740; font-stretch: 82%; line-height: 1.15; }
+/* One line of words makes room for whoever is talking, and the row stays as tall as it was. */
+.talk b::first-letter { text-transform: uppercase; }
+.side-out .talk b { font-stretch: 74%; }
+.side-out .talk:has(.on-air) b > span { display: none; }
 /* The side's own colour, so that nobody has to read it to know who will hear. */
 .talk-mic { flex: none; width: 38px; height: 38px; display: grid; place-items: center; background: var(--act); color: var(--on-act); }
 .talk.on { background: var(--act); color: var(--on-act); }
@@ -19,7 +23,7 @@
 .meter i { flex: 1; min-width: 3px; height: 100%; background: currentColor; transform: scaleY(0.14); }
 .on-air { display: flex; align-items: center; gap: var(--s2); margin-top: 2px; color: var(--ink); font-weight: 640; line-height: 1.2; }
 .on-air.all { color: var(--course); }
-.on-air em { flex: none; margin-left: calc(var(--s1) * -1); font-style: normal; }
+.on-air em { flex: none; margin-left: -5px; font-style: normal; }
 .on-air span:not(.meter), .last-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .last-line { display: block; }
 .talk-tool { position: relative; min-width: 76px; padding: 0 var(--s2); display: grid; place-items: center; align-content: center; gap: 1px; border-left: 1px solid var(--line); }
@@ -39,7 +43,9 @@
 /* Before and after a game. */
 .talk-line { display: contents; }
 .talk-line .talk-row { margin: 0 calc(var(--gap) * -1); border-bottom: 1px solid var(--line); }
-.lobby .zone-cards + .talk-line .talk-row { margin-top: calc(var(--s6) * -1); border-top: 0; }
+/* No gaps in a stack of rows. */
+.lobby .zone-cards + .talk-line > *, .lobby .asks + .talk-row { margin-top: calc(var(--s6) * -1); border-top: 0; }
+.results .poster-button + .talk-line > *, .results .asks + .talk-row { margin-top: calc(var(--s5) * -1); border-top: 0; }
 .talk-line .talk { touch-action: manipulation; }
 /* Stays in view wherever the host has scrolled to. */
 .talk-line .asks { position: sticky; top: 0; z-index: 3; margin: 0 calc(var(--gap) * -1); }
@@ -87,6 +93,8 @@
 .writer .button { min-width: 84px; background: var(--act); color: var(--on-act); }
 .writer .button:disabled { background: var(--well); color: var(--soft); }
 .floor { margin: 0 calc(var(--gap) * -1); border-bottom: 1px solid var(--line); }
+/* However many can talk, there is room left to read. */
+.floor { max-height: 50%; overflow-y: auto; }
 .floor > .aside { padding: var(--s3) var(--gap); }
 .floor .talk { width: 100%; min-height: 72px; background: var(--act); color: var(--on-act); }
 .floor .talk .talk-mic { background: var(--on-act); color: var(--act); }
@@ -101,17 +109,31 @@
 
 .toast.tone-all { background: var(--course); color: var(--on-course); }
 
+/* On its side. */
+@media (max-height: 480px) {
+  .talk-sheet .quick { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .talk-sheet .quick button { flex: 1 0 auto; }
+}
+/* With the keyboard up. */
+@media (max-height: 600px) {
+  .talk-sheet .sheet-body:has(textarea:focus) :is(.quick, .floor-row, .floor > .aside) { display: none; }
+}
 @media (max-width: 359px) {
   .talk { padding-right: var(--s2); }
   .talk b { font-stretch: 74%; font-size: 1.0625rem; }
-  /* One line of words makes room for whoever is talking, and the row stays as tall as it was. */
   .talk:has(.on-air) b > span { display: none; }
-  .talk b::first-letter { text-transform: uppercase; }
   .on-air { font-stretch: 82%; }
   .on-air .meter i:nth-child(-n + 3) { display: none; }
   .talk-mic { width: 34px; height: 34px; }
   .talk-tool { min-width: 56px; padding: 0 6px; }
   .talk-tool small { font-stretch: 74%; }
+}
+/* Big letters on a small phone: the words matter more than the meter. */
+@container (max-width: 6rem) {
+  .talk b { font-size: var(--t-body); }
+  .on-air { flex-wrap: wrap; gap: 0 var(--s1); }
+  .on-air .meter { display: none; }
+  .on-air em { margin-left: 0; }
 }
 @media (hover: hover) {
   .talk:hover:not(.on):not(.all), .quick button:hover, .talk-tool:hover { background: var(--well); }

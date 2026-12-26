@@ -16,7 +16,7 @@ import './talk.css';
 const SIDES: Record<Role, { who: string; heard: string; tab: string }> = {
   hunter: { who: 'hunters', heard: 'Hunters can hear you', tab: 'Hunters' },
   runner: { who: 'runners', heard: 'Runners can hear you', tab: 'Runners' },
-  out: { who: 'others who are out', heard: 'They can hear you', tab: 'Others out' },
+  out: { who: 'watchers', heard: 'Watchers can hear you', tab: 'Watchers' },
 };
 /** The button for everyone already says who is talking. */
 const NOBODY: Talker[] = [];
@@ -454,7 +454,13 @@ function Lines({ state, lines, talkers, empty }: { state: StateMsg; lines: Line[
   const { you, players } = state;
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    box.current!.scrollTop = box.current!.scrollHeight;
+    const list = box.current!;
+    const end = () => (list.scrollTop = list.scrollHeight);
+    end();
+    // The newest stays in view when the keyboard comes up, too.
+    const room = new ResizeObserver(end);
+    room.observe(list);
+    return () => room.disconnect();
   }, [lines.length, talkers.length]);
   const caughtAt = players.find((p) => p.id === you.id)?.caughtAt ?? 0;
   const turned = you.role === 'hunter' ? caughtAt : 0;
