@@ -8,3 +8,7 @@
 .verdict .best { margin-top: var(--s2); font-size: var(--t-lead); font-weight: 800; font-stretch: 84%; }
 .menu-tools.record-end { margin-bottom: calc((var(--bottom) + var(--s5)) * -1); border-bottom: 0; }
 .menu-tools.record-end .button { min-height: calc(64px + var(--bottom)); padding-bottom: calc(var(--bottom) + var(--s2)); }
+/* On its side there is no room for everything at once, and whoever has a record knows what the game is. */
+@media (orientation: landscape) and (max-height: 640px) {
+  .home:has(.record-line ~ .update-line) .lede { display: none; }
+}
