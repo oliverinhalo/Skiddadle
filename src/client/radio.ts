@@ -162,6 +162,7 @@ class Radio {
   private filled = 0;
   private waiting: Uint8Array<ArrayBuffer>[] = [];
   private level = 0;
+  private unexplained = 0;
 
   // Everyone else's, by the number their sound comes with.
   private live = new Map<number, Talker & { voice: Voice; gone: number }>();
@@ -169,9 +170,11 @@ class Radio {
   private bus: GainNode | null = null;
 
   constructor() {
-    net.onTalk = (m) => (m.on ? this.hello(m.n, m.id, m.to) : this.goodbye(m.n, m.id));
+    net.onTalk = (m) => (m.on ? this.hello(m.n, m.id, m.to) : this.goodbye(m.id));
     net.onVoice = (n, frame) => this.hear(n, frame);
     net.subscribe(() => this.follow());
+    net.onError(() => clearTimeout(this.unexplained));
+    net.onEvent((e) => e.kind === 'floor' && clearTimeout(this.unexplained));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') this.stop();
       // An iPhone puts all sound to sleep during a call.
@@ -412,23 +415,26 @@ class Radio {
     if (this.snap.asleep !== this.asleep) this.show();
   }
 
-  private goodbye(n: number, id: string) {
-    if (id === net.get().state?.you.id) {
-      // The server stopped me: the minute is up, or the host took it back.
-      if (this.told) {
-        this.told = false;
-        this.end();
-        this.onCut('taken');
-      }
-      return;
-    }
-    const from = this.live.get(n);
-    if (!from) return;
+  /** By who it is, because the number means nothing when it is my own press being refused. */
+  private goodbye(id: string) {
+    if (id === net.get().state?.you.id) return this.cutOff();
+    const [n, from] = [...this.live].find(([, t]) => t.id === id) ?? [];
+    if (n === undefined || !from) return;
     // Their last words are still waiting to be played.
     clearTimeout(from.gone);
     const { left } = from.voice;
     if (left) this.click('stop', left);
     from.gone = window.setTimeout(() => this.drop(n), left * 1000);
+  }
+
+  /** The server turned me down or stopped me, whether or not my finger is still on the button. */
+  private cutOff() {
+    // About something I have already stopped saying.
+    if (!this.told) return;
+    this.told = false;
+    this.stop();
+    // Usually the reason comes right behind it, in better words than these.
+    this.unexplained = window.setTimeout(() => this.onCut('taken'), 400);
   }
 
   /** Give up on someone who goes quiet without saying so. */

@@ -5,7 +5,7 @@ const MARGIN = 0.02;
 /** Further behind than this, pauses are cut short to catch up. */
 const LATE = 0.1;
 /** Further behind than this, words are lost too. Better than an answer that comes too late to use. */
-const FAR = 0.5;
+const FAR = 0.8;
 
 export interface Slot {
   /** When to play it. */

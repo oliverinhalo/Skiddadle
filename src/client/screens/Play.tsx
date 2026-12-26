@@ -50,6 +50,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const runner = you.role === 'runner';
   const byId = new Map(players.map((p) => [p.id, p]));
   const live = net.live;
+  const talking = useTalking();
 
   useLayoutEffect(() => {
     map.setZone(game.zone, game.live, pause ? () => pause.at : undefined);
@@ -240,7 +241,6 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const home = me && you.outsideSince !== null ? circleAt(zone, now).c : null;
   const left = players.filter((p) => p.role === 'runner').length;
   const deadline = hiding ? game.hideUntil : game.endsAt;
-  const talking = useTalking();
   const talk = <TalkRow state={state} onOpen={setOpen} />;
   const nameOf = (id: string) => byId.get(id)?.name ?? 'Someone';
   // Said once, without the numbers beside it that change every second.

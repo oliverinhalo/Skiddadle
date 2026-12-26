@@ -21,7 +21,7 @@ const NO_SIGNAL = 'No signal. Try again in a moment.';
 const nameOf = (state: StateMsg, id: string) => state.players.find((p) => p.id === id)?.name ?? 'Someone';
 const playing = ({ game }: StateMsg) => game.phase === 'hiding' || game.phase === 'active';
 /** Whether I may talk to everyone. */
-const mayAll = ({ you, game }: StateMsg) => you.host || game.floor.speakers.includes(you.id);
+export const mayAll = ({ you, game }: StateMsg) => you.host || game.floor.speakers.includes(you.id);
 
 /** Everyone my team button reaches. The server has the last word: see `reaches` there. */
 function mates({ you, players }: StateMsg) {
@@ -63,7 +63,7 @@ function useUnread({ game, you }: StateMsg): Record<Channel, number> {
 const CUT: Record<Cut, string> = {
   tapped: 'Keep the button held down while you talk',
   long: 'One go lasts a minute. Press again to carry on.',
-  taken: 'Nobody can hear you any more. Press again to carry on.',
+  taken: 'You were cut off. Press again to carry on.',
   ready: 'Your microphone is ready. Hold the button to talk.',
 };
 
