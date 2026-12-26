@@ -284,9 +284,16 @@ async function practice() {
   await solo.goto(SITE);
   await solo.press('Play against bots');
   await solo.getByText(/^Zone set/).waitFor();
+  // The last circle is drawn to size, and grows with the rule.
+  const wide = async () => Number((await solo.locator('.ghost-tag').textContent()).match(/\d+/)[0]);
+  const before = await wide();
+  await solo.getByRole('button', { name: /More rules/ }).click();
+  await solo.press('More: Final size');
+  await solo.waitForFunction((was) => Number(document.querySelector('.ghost-tag')?.textContent.match(/\d+/)[0]) > was, before);
   await solo.getByRole('button', { name: /plays as Random/ }).first().click();
   await solo.press('Start the game');
   await solo.locator('.side-chip.side-hunter').waitFor();
+  assert.equal(await solo.locator('.ghost-tag').count(), 0, 'the preview stays out of the game');
   await solo.locator('.targets li').first().waitFor({ timeout: 50_000 });
   await solo.press('Menu');
   await solo.press('End game');
