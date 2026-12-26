@@ -21,11 +21,53 @@ export interface ShellPlugin {
   download(o: { url: string; version: number }): Promise<void>;
   install(o: { version: number }): Promise<void>;
   buzz(o: { pattern: number[] }): Promise<void>;
+  /** No text means stop talking. */
+  speak(o: { text: string; now: boolean }): Promise<void>;
   addListener(event: 'progress', fn: (e: { percent: number }) => void): Promise<PluginListenerHandle>;
 }
 export const Shell = registerPlugin<ShellPlugin>('Shell');
 /** Apps installed before it existed do not have it. */
 export const hasShell = native && Capacitor.isPluginAvailable('Shell');
+/** Whether the installed app is new enough to have a given ability. */
+export const shellCan = (what: keyof ShellPlugin): boolean => {
+  const { PluginHeaders } = Capacitor as { PluginHeaders?: { name: string; methods: { name: string }[] }[] };
+  return hasShell && !!PluginHeaders?.find((p) => p.name === 'Shell')?.methods.some((m) => m.name === what);
+};
+
+/** What someone sees of the game while the app is not in front. */
+export interface LiveView {
+  side: 'hunter' | 'runner' | 'out';
+  /** The big words, such as "Hunter 70 m" or "12 minutes left". */
+  title: string;
+  /** One short line under them. */
+  detail: string;
+  /** What the clock counts down to, and what it is called: "Time left" or "Head start". */
+  clock: string;
+  startedAt: number;
+  endsAt: number;
+  /** The next ping, or 0 for none. */
+  pingAt: number;
+  /** Something is wrong right now, such as being outside the zone. */
+  urgent: boolean;
+  /** When the game was stopped, or 0 while it runs. The clock stands still at this moment. */
+  pausedAt: number;
+}
+
+/**
+ * The game outside the app. On Android, LivePlugin.java: a live notification, and a small floating map when
+ * the app is left. On iPhones, LivePlugin.swift: a Live Activity on the lock screen and Dynamic Island.
+ */
+export interface LivePlugin {
+  /** Starts it, or changes what it says. Times are this phone's own clock, in milliseconds. */
+  show(view: LiveView): Promise<void>;
+  end(): Promise<void>;
+  /** Whether leaving the app should shrink it to a small floating map. Android only. Java will not have a method called float. */
+  floating(o: { on: boolean }): Promise<void>;
+  /** The app has become a small floating window, or stopped being one. */
+  addListener(event: 'mini', fn: (e: { on: boolean }) => void): Promise<PluginListenerHandle>;
+}
+export const Live = registerPlugin<LivePlugin>('Live');
+export const hasLive = native && Capacitor.isPluginAvailable('Live');
 
 /** An iPhone showing the website in a browser, rather than from its own icon. */
 export const iPhoneBrowser =

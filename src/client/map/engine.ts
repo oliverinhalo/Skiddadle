@@ -10,15 +10,18 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { type LatLng, distance, lerpLatLng, offset } from '../../shared/geo';
 import { type Circle, type Zone, type ZoneState, baseRing, circleAt, zoneRing } from '../../shared/zone';
+import { turnBetween, wrap } from '../heading';
 import { net } from '../net';
 import { metres } from '../ui/format';
 import { type Theme, mapStyle } from './style';
 
 setWorkerUrl(workerUrl);
+// This file is loaded while the home screen is idle. The map's other half can come then too.
+void fetch(workerUrl, { priority: 'low' }).catch(() => {});
 
 export interface Pip extends LatLng {
   id: string;
-  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop' | 'mark';
+  kind: 'me' | 'hunter' | 'runner' | 'ping' | 'drop' | 'mark' | 'control';
   /** Colour of the player the pip belongs to. */
   side: 'hunter' | 'runner';
   label?: string;
@@ -30,6 +33,9 @@ export interface Pip extends LatLng {
   exposed?: boolean;
   /** Changes whenever the pip should pulse again. */
   pulse?: number;
+  /** For an objective: its number, and how much of it has been done, from 0 to 1. */
+  number?: number;
+  held?: number;
 }
 
 interface Shown {
@@ -39,6 +45,8 @@ interface Shown {
   from: LatLng;
   at: LatLng;
   since: number;
+  /** Metres from `from` to where it is going. */
+  far: number;
 }
 
 export interface Trail {
@@ -52,6 +60,11 @@ const SIDE = { hunter: { day: '#ff5a1f', night: '#ff5a1f' }, runner: { day: '#11
 const COURSE = { day: '#c4007a', night: '#ff5cbc' };
 const PAPER = { day: '#ffffff', night: '#0e0e0e' };
 const GLIDE = 1000;
+/** Pixels something must move before it is worth drawing again. */
+const SEEN = 1 / 3;
+const FOLLOW = 700;
+const STEER = 130;
+const ease = (t: number) => t * t * (3 - 2 * t);
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 const ring = (points: LatLng[]) => {
   const r = points.map((p) => [p.lng, p.lat]);
@@ -62,15 +75,21 @@ const polygon = (rings: number[][][]): GeoJSON.Feature => ({
 });
 const WORLD = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
 
-/** Everything drawn on the map. Screens describe what to show; this animates it. */
+/**
+ * Everything drawn on the map. Screens describe what to show; this animates it.
+ * A game is mostly waiting, so nothing runs between one visible change and the next.
+ */
 export class MapEngine {
   readonly map: MapLibre;
   private ready = false;
   private frame = 0;
+  private timer = 0;
   private base: Zone | null = null;
+  private baseKey = '';
   private live: ZoneState | null = null;
   private clock: () => number = net.now;
   private zoneDrawn = '';
+  private nextDrawn = '';
   private pips = new Map<string, Shown>();
   private trails: Trail[] = [];
   private corners: Marker[] = [];
@@ -78,8 +97,6 @@ export class MapEngine {
   onTap: ((p: LatLng) => void) | null = null;
   /** Called when a finger rests on one spot for a moment. */
   onHold: ((p: LatLng) => void) | null = null;
-  /** Nobody can see the map, so do not spend battery moving things on it. */
-  asleep = false;
   /** Called when the player drags the map themselves. */
   onPan: (() => void) | null = null;
 
@@ -105,14 +122,36 @@ export class MapEngine {
     this.watchHolds(el);
     this.map.on('dragstart', () => this.onPan?.());
     this.map.on('rotate', () => this.turnHeadings());
-    const loop = () => {
-      this.frame = requestAnimationFrame(loop);
-      if (!this.asleep) this.draw();
-    };
-    loop();
+    this.map.on('move', () => this.draw());
+  }
+
+  private sleeping = false;
+  private missed: { pips?: Pip[]; view?: () => void } = {};
+  /** Set while nobody can see the map, so that no battery is spent on it. It catches up when it wakes. */
+  get asleep() {
+    return this.sleeping;
+  }
+  set asleep(on: boolean) {
+    if (on === this.sleeping) return;
+    this.sleeping = on;
+    // Hidden things do not animate either.
+    this.map.getCanvasContainer().style.visibility = on ? 'hidden' : '';
+    if (on) {
+      this.stopMoving();
+      return;
+    }
+    const { pips, view } = this.missed;
+    this.missed = {};
+    if (pips) this.setPips(pips);
+    for (const s of this.pips.values()) s.since = 0;
+    this.drawTrails();
+    view?.();
+    this.map.triggerRepaint();
+    this.wake();
   }
 
   private held = false;
+  private touched = false;
   private watchHolds(el: HTMLElement) {
     let timer = 0;
     let from = { x: 0, y: 0 };
@@ -120,6 +159,7 @@ export class MapEngine {
     el.addEventListener('pointerdown', (e) => {
       stop();
       this.held = false;
+      this.touched = true;
       // A second finger means they are zooming.
       if (!e.isPrimary || e.button !== 0 || !this.onHold) return;
       from = { x: e.clientX, y: e.clientY };
@@ -131,15 +171,23 @@ export class MapEngine {
       }, 550);
     });
     el.addEventListener('pointermove', (e) => Math.hypot(e.clientX - from.x, e.clientY - from.y) > 9 && stop());
-    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(type, stop);
-    this.map.on('movestart', stop);
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+      el.addEventListener(type, () => {
+        stop();
+        this.touched = false;
+        this.zooming.until = 0;
+      });
+    }
+    // Their own zooming, not the map keeping up with them.
+    this.map.on('movestart', (e) => e.originalEvent && stop());
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   destroy() {
     // Screens tidy up after the map has gone, and must not draw on it.
     this.ready = false;
-    cancelAnimationFrame(this.frame);
+    this.sleeping = true;
+    this.stopMoving();
     this.map.remove();
   }
 
@@ -165,7 +213,8 @@ export class MapEngine {
     map.addLayer({ id: 'tracks', type: 'line', source: 'trails', filter: ['==', ['get', 'kind'], 'track'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': colour, 'line-width': 3, 'line-opacity': 0.65 } });
     map.addLayer({ id: 'ping-trail', type: 'line', source: 'trails', filter: ['==', ['get', 'kind'], 'pings'], layout: { 'line-cap': 'round' }, paint: { 'line-color': colour, 'line-width': 2.5, 'line-dasharray': [0.1, 2.2], 'line-opacity': 0.8 } });
     this.ready = true;
-    this.zoneDrawn = '';
+    this.zoneDrawn = this.nextDrawn = '';
+    this.wake();
     this.drawTrails();
     this.drawGhost();
   }
@@ -173,10 +222,11 @@ export class MapEngine {
   // ---- zone --------------------------------------------------------------------
 
   setZone(base: Zone | null, live: ZoneState | null = null, clock: () => number = net.now) {
+    if (base !== this.base) this.baseKey = JSON.stringify(base);
     this.base = base;
     this.live = live;
     this.clock = clock;
-    this.zoneDrawn = '';
+    this.wake();
   }
 
   /** Before a game: how small the zone will be at the end. Where it ends up is a secret, so it sits in the middle. */
@@ -202,26 +252,35 @@ export class MapEngine {
   }
   private ghostTag: Marker | null = null;
 
-  private drawZone() {
+  /** Draws the zone if it has changed. Says how long until its edge will have visibly moved. */
+  private drawZone(scale: number): number {
     const { base, live } = this;
     if (!base) {
-      if (this.zoneDrawn === 'none') return;
-      this.zoneDrawn = 'none';
+      if (this.zoneDrawn === 'none') return Infinity;
+      this.zoneDrawn = this.nextDrawn = 'none';
       for (const id of ['outside', 'edge', 'next']) this.source(id).setData(EMPTY);
-      return;
+      return Infinity;
     }
     const now = this.clock();
     const k = live && circleAt(live, now);
-    // Skip frames where the edge has not visibly moved.
-    const key = k ? `${live!.stage}:${k.r.toFixed(1)}:${k.c.lat.toFixed(6)}:${k.c.lng.toFixed(6)}` : 'base';
-    if (key === this.zoneDrawn) return;
-    this.zoneDrawn = key;
-    const edge = ring(k ? zoneRing(base, k) : baseRing(base));
-    this.source('outside').setData(polygon(edge.length > 3 ? [WORLD, edge] : [WORLD]));
-    this.source('edge').setData(edge.length > 3 ? polygon([edge]) : EMPTY);
+    const key = this.baseKey + (k ? `${k.r.toFixed(1)}:${k.c.lat.toFixed(6)}:${k.c.lng.toFixed(6)}` : '');
+    if (key !== this.zoneDrawn) {
+      this.zoneDrawn = key;
+      const edge = ring(k ? zoneRing(base, k) : baseRing(base));
+      this.source('outside').setData(polygon(edge.length > 3 ? [WORLD, edge] : [WORLD]));
+      this.source('edge').setData(edge.length > 3 ? polygon([edge]) : EMPTY);
+    }
     const more = live && live.stages > 0 && now < live.end;
-    const next = more ? ring(zoneRing(base, live.to)) : [];
-    this.source('next').setData(next.length > 3 ? polygon([next]) : EMPTY);
+    const nextKey = more ? this.baseKey + JSON.stringify(live.to) : '-';
+    if (nextKey !== this.nextDrawn) {
+      this.nextDrawn = nextKey;
+      const next = more ? ring(zoneRing(base, live.to)) : [];
+      this.source('next').setData(next.length > 3 ? polygon([next]) : EMPTY);
+    }
+    if (!more) return Infinity;
+    if (now < live.start) return live.start - now;
+    const far = Math.abs(live.from.r - live.to.r) + distance(live.from.c, live.to.c);
+    return Math.min(live.end - now, Math.max(66, ((live.end - live.start) * SEEN) / (far * scale)));
   }
 
   private source(id: string) {
@@ -252,20 +311,114 @@ export class MapEngine {
 
   fit(points: LatLng[], { pitch = 0, instant = false } = {}) {
     if (!points.length) return;
+    if (this.sleeping) return void (this.missed.view = () => this.fit(points, { pitch, instant: true }));
+    this.letGo();
+    this.zooming.until = 0;
     const b = new LngLatBounds();
     for (const p of points) b.extend([p.lng, p.lat]);
     this.map.fitBounds(b, { padding: this.room(28), pitch, bearing: 0, maxZoom: 17.5, duration: instant ? 0 : 900 });
   }
 
   goTo(p: LatLng, zoom?: number, { instant = false, bearing }: { instant?: boolean; bearing?: number } = {}) {
+    if (this.sleeping) return void (this.missed.view = () => this.goTo(p, zoom, { instant: true, bearing }));
+    // Keeping up with someone must not cut short the zoom that began it.
+    const left = zoom === undefined && !instant ? this.zooming.until - performance.now() : 0;
+    const to = left > 0 ? this.zooming.to : zoom;
+    this.letGo();
+    if (zoom !== undefined && !instant) this.zooming = { to: zoom, until: performance.now() + FOLLOW };
     const m = this.room(0);
     const at = {
       center: [p.lng, p.lat] as [number, number],
-      zoom: zoom ?? this.map.getZoom(),
+      zoom: to ?? this.map.getZoom(),
       offset: [(m.left - m.right) / 2, (m.top - m.bottom) / 2] as [number, number],
     };
-    this.map.easeTo({ ...at, ...(bearing === undefined ? {} : { bearing }), duration: instant ? 0 : 700 });
+    if (to === undefined && !instant && this.follow(p, at.offset, bearing)) return;
+    this.map.easeTo({ ...at, ...(bearing === undefined ? {} : { bearing }), duration: instant ? 0 : Math.max(left, FOLLOW) });
+    if (left > 0) this.zooming = { to: this.zooming.to, until: performance.now() + FOLLOW };
   }
+
+  private zooming = { to: 0, until: 0 };
+  private step = 0;
+  /**
+   * Keeping up with someone on foot moves the map a few pixels a second, and drawing the map is the
+   * most expensive thing a phone does here. So draw it once for each dot of the screen it moves, not every frame.
+   */
+  private follow(p: LatLng, shift: [number, number], bearing = this.map.getBearing()): boolean {
+    const { map } = this;
+    const { clientWidth: w, clientHeight: h } = map.getContainer();
+    const middle: [number, number] = [w / 2 + shift[0], h / 2 + shift[1]];
+    const to = map.project([p.lng, p.lat]);
+    const from = map.unproject(middle);
+    const turned = map.getBearing();
+    const turn = turnBetween(turned, bearing);
+    // Turning moves the far corners of the screen the most.
+    const dots = (Math.hypot(to.x - middle[0], to.y - middle[1]) + (Math.abs(turn) * Math.hypot(w, h)) / 115) * devicePixelRatio;
+    const steps = Math.ceil(dots);
+    if (steps > FOLLOW / 33) return false;
+    const next = (i: number) => {
+      // Fingers on the map come first.
+      if (i > steps || this.touched) return;
+      const k = ease(i / steps);
+      const at = lerpLatLng({ lat: from.lat, lng: from.lng }, p, k);
+      map.easeTo({ center: [at.lng, at.lat], offset: shift, bearing: turned + turn * k, duration: 0 });
+      this.step = window.setTimeout(next, FOLLOW / steps, i + 1);
+    };
+    next(1);
+    return true;
+  }
+
+  private aim: { p: LatLng; way: number } | null = null;
+  private steering = 0;
+  /**
+   * Keeps this spot in the middle and this way at the top, for walking with the map held in front of you.
+   * It eases after a turn and then rests, and draws only as often as there is something to see.
+   */
+  steer(p: LatLng, way: number) {
+    for (const s of this.pips.values()) {
+      if (s.pip.kind !== 'me') continue;
+      s.pip = { ...s.pip, heading: way };
+      this.turnHeading(s.el, s.pip);
+    }
+    if (this.sleeping) return void (this.missed.view = () => this.goTo(p, undefined, { instant: true, bearing: way }));
+    this.aim = { p, way };
+    if (this.steering) return;
+    clearTimeout(this.step);
+    let last = performance.now();
+    const next = () => {
+      this.steering = 0;
+      const { aim, map } = this;
+      if (!aim || this.touched) return;
+      const zooming = this.zooming.until - performance.now();
+      if (zooming > 0) return void (this.steering = window.setTimeout(next, zooming));
+      const m = this.room(0);
+      const shift: [number, number] = [(m.left - m.right) / 2, (m.top - m.bottom) / 2];
+      const { clientWidth: w, clientHeight: h } = map.getContainer();
+      const middle: [number, number] = [w / 2 + shift[0], h / 2 + shift[1]];
+      const to = map.project([aim.p.lng, aim.p.lat]);
+      const from = map.unproject(middle);
+      const turned = map.getBearing();
+      const turn = turnBetween(turned, aim.way);
+      const dots = (Math.hypot(to.x - middle[0], to.y - middle[1]) + (Math.abs(turn) * Math.hypot(w, h)) / 115) * devicePixelRatio;
+      const now = performance.now();
+      const k = dots < 2 ? 1 : 1 - Math.exp((last - now) / STEER);
+      last = now;
+      if (dots > 0.5) {
+        const at = lerpLatLng({ lat: from.lat, lng: from.lng }, aim.p, k);
+        map.easeTo({ center: [at.lng, at.lat], offset: shift, bearing: wrap(turned + turn * k), duration: 0 });
+      }
+      if (k === 1) return;
+      // As long as it takes to move by one dot of the screen, and never more than 30 times a second.
+      this.steering = window.setTimeout(next, Math.max(33, -STEER * Math.log(1 - 1 / (dots * (1 - k) + 1))));
+    };
+    this.steering = window.setTimeout(next, 16);
+  }
+  /** Stops keeping up, and leaves the map where it is. */
+  letGo = () => {
+    clearTimeout(this.step);
+    clearTimeout(this.steering);
+    this.steering = 0;
+    this.aim = null;
+  };
 
   /** Metres from the middle of the view to its nearest edge, for sizing new zones. */
   reach(): number {
@@ -283,6 +436,7 @@ export class MapEngine {
   // ---- players ---------------------------------------------------------------------
 
   setPips(pips: Pip[]) {
+    if (this.sleeping) return void (this.missed.pips = pips);
     const keep = new Set(pips.map((p) => p.id));
     for (const [id, s] of this.pips) {
       if (keep.has(id)) continue;
@@ -302,18 +456,21 @@ export class MapEngine {
         el.className = `pip pip-${pip.kind} side-${pip.side}`;
         el.innerHTML = '<i class="acc"></i><i class="cone"></i><i class="wave"></i><b></b><span></span>';
         const marker = new Marker({ element: el }).setLngLat([pip.lng, pip.lat]).addTo(this.map);
-        s = { marker, el, pip, from: pip, at: pip, since: 0 };
+        s = { marker, el, pip, from: pip, at: pip, since: 0, far: 0 };
         this.pips.set(pip.id, s);
         this.paintPip(s, null);
+        this.wake();
         continue;
       }
       const before = s.pip;
       if (before.lat !== pip.lat || before.lng !== pip.lng) {
         // Live players glide. A ping, or a leap no one could run, lands where it is.
-        const jump = pip.kind === 'ping' || pip.kind === 'drop' || pip.kind === 'mark' || distance(s.at, pip) > 150;
+        const jump = pip.kind === 'ping' || pip.kind === 'drop' || pip.kind === 'mark' || pip.kind === 'control' || distance(s.at, pip) > 150;
         s.from = jump ? pip : s.at;
+        s.far = distance(s.from, pip);
         s.since = t;
       }
+      if (s.since === t || before.acc !== pip.acc) this.wake();
       s.pip = pip;
       this.paintPip(s, before);
     }
@@ -322,12 +479,15 @@ export class MapEngine {
   private paintPip({ el, pip }: Shown, before: Pip | null) {
     const dot = el.children[3] as HTMLElement;
     const tag = el.children[4] as HTMLElement;
-    const initial = pip.kind === 'me' || pip.kind === 'drop' || pip.kind === 'mark' ? '' : [...(pip.label ?? '')][0]?.toUpperCase() ?? '';
+    const initial = pip.kind === 'me' || pip.kind === 'drop' || pip.kind === 'mark' ? ''
+      : pip.kind === 'control' ? String(pip.number)
+      : [...(pip.label ?? '')][0]?.toUpperCase() ?? '';
     if (dot.textContent !== initial) dot.textContent = initial;
     const text = [pip.label, pip.note].filter(Boolean).join(' · ');
     if (tag.textContent !== text) tag.textContent = text;
     el.classList.toggle('exposed', !!pip.exposed);
     el.style.setProperty('--fresh', String(pip.fresh ?? 1));
+    if (pip.kind === 'control') el.style.setProperty('--held', String(pip.held ?? 0));
     if (pip.kind === 'me' && (!before || before.heading !== pip.heading)) this.turnHeading(el, pip);
     if (before && pip.pulse !== before.pulse) {
       const wave = el.children[2] as HTMLElement;
@@ -355,7 +515,7 @@ export class MapEngine {
   }
 
   private drawTrails() {
-    if (!this.ready) return;
+    if (!this.ready || this.sleeping) return;
     this.source('trails').setData({
       type: 'FeatureCollection',
       features: this.trails
@@ -389,24 +549,53 @@ export class MapEngine {
   }
   private moved: (i: number, m: Marker) => void = () => {};
 
-  // ---- every frame -----------------------------------------------------------------------
+  // ---- moving things -----------------------------------------------------------------------
+
+  /** Draws in the next frame. Called whenever there may be something new to see. */
+  private wake() {
+    if (this.frame || this.sleeping) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.draw();
+    });
+  }
+
+  private stopMoving() {
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    clearTimeout(this.timer);
+    this.letGo();
+    this.map.stop();
+  }
 
   private draw() {
-    if (this.ready) this.drawZone();
+    clearTimeout(this.timer);
+    if (this.sleeping) return;
+    const scale = 1 / this.metresPerPixel();
+    const wait = Math.min(this.ready ? this.drawZone(scale) : Infinity, this.drawPips(scale));
+    if (wait < 20) this.wake();
+    else if (wait < Infinity) this.timer = window.setTimeout(() => this.wake(), wait);
+  }
+
+  /** Moves everyone along. Says how long until somebody will have visibly moved again. */
+  private drawPips(scale: number): number {
     const t = performance.now();
-    const scale = this.pips.size ? 1 / this.metresPerPixel() : 0;
+    let wait = Infinity;
     for (const s of this.pips.values()) {
-      const k = Math.min(1, (t - s.since) / (s.pip.kind === 'me' ? GLIDE / 2 : GLIDE));
+      const glide = s.pip.kind === 'me' ? GLIDE / 2 : GLIDE;
+      const k = Math.min(1, (t - s.since) / glide);
       const at = k >= 1 ? s.pip : lerpLatLng(s.from, s.pip, k);
       if (at.lat !== s.at.lat || at.lng !== s.at.lng) {
         s.at = { lat: at.lat, lng: at.lng };
         s.marker.setLngLat([at.lng, at.lat]);
       }
-      if (s.pip.acc) {
-        const px = `${Math.round(Math.min(600, s.pip.acc * 2 * scale))}px`;
+      if (k < 1) wait = Math.min(wait, glide * (1 - k), (glide * SEEN) / (s.far * scale));
+      if (s.pip.acc || s.el.style.getPropertyValue('--acc')) {
+        const px = `${Math.round(Math.min(600, (s.pip.acc ?? 0) * 2 * scale))}px`;
         if (s.el.style.getPropertyValue('--acc') !== px) s.el.style.setProperty('--acc', px);
       }
     }
+    return wait;
   }
 
   private metresPerPixel() {

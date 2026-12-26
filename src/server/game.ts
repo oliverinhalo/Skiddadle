@@ -2,15 +2,25 @@ import { type LatLng, bearing, distance, offset } from '../shared/geo';
 import {
   BOT_TAG_RANGE,
   type CatchHow,
+  type Channel,
   type ClientMsg,
   DROP_RANGE,
   type Drop,
+  type Floor,
   type GameEvent,
   type Gps,
+  LINES_KEPT,
+  LINE_LENGTH,
+  type Lead,
+  type Line,
   type LivePositions,
   MAX_PLAYERS,
   type Mark,
   NAME_LENGTH,
+  OBJECTIVES_OPEN,
+  OBJECTIVE_HOLD,
+  OBJECTIVE_RANGE,
+  type Objectives,
   POINTS,
   type Pause,
   type Phase,
@@ -23,12 +33,11 @@ import {
   type Side,
   type StateMsg,
 } from '../shared/protocol';
-import { DEFAULTS, type Settings, huntersFor, mergeSettings } from '../shared/settings';
+import { DEFAULTS, type Settings, huntersFor, mergeSettings, objectivesFor } from '../shared/settings';
 import {
   type Zone,
   type ZonePlan,
   checkZone,
-  circleAt,
   edgeDistance,
   insideBase,
   insideZone,
@@ -45,6 +54,13 @@ const TAG_TRIES = 5;
 const TAG_LOCK = 30_000;
 const SAY_EVERY = 1500;
 const MARK_LASTS = 180_000;
+/** Five lines at once is fine. After that, one every two seconds. */
+const WRITE_EVERY = 2000;
+const WRITE_BURST = 5 * WRITE_EVERY;
+/** The host hears about the same person asking no more often than this. */
+const ASK_EVERY = 10_000;
+/** Phones that stand still repeat themselves every 20 seconds, and one that went quiet is not holding anything. */
+const HOLD_FRESH = 30_000;
 /** A game nobody comes back to should not wait for ever. */
 const PAUSE_LIMIT = 3600_000;
 
@@ -91,7 +107,25 @@ export interface Player {
   hunts: number;
   /** Chose to go, or was removed, rather than just losing signal. */
   left?: boolean;
+  /** Nothing heard of where they are for a while. */
+  lost?: boolean;
+  /** Hunters in a compass-only game. */
+  lead: Lead | null;
+  /** Objectives they were there for. */
+  took: number;
+  wroteAt: number;
+  askedAt: number;
 }
+
+/** `held` is in milliseconds here. */
+interface Spot extends LatLng {
+  id: number;
+  until: number;
+  held: number;
+}
+
+/** A line, and who it was meant for when it was written. Null is everyone, later arrivals too. */
+type Kept = Line & { for: string[] | null };
 
 /** What is kept of someone whose phone was asleep when the next round was set up. */
 type Away = Pick<Player, 'id' | 'token' | 'name' | 'points' | 'hunts'>;
@@ -123,12 +157,19 @@ export interface GameData {
   pause: Pause | null;
   rounds: number;
   away: Away[];
+  objectives: { total: number; taken: number; made: number; open: Spot[] } | null;
+  floor: Floor;
+  lines: Kept[];
+  lineId: number;
 }
 
 export interface Outgoing {
   to: string;
   event: GameEvent;
 }
+
+/** A point for the replay. Timed from the start of the round, so a pause never has to move it. */
+export type Step = [id: string, at: number, lat: number, lng: number];
 
 export class Refused extends Error {}
 
@@ -140,12 +181,16 @@ const BOT_NAMES = ['Pixel', 'Biscuit', 'Comet', 'Noodle', 'Ziggy', 'Pepper', 'Tu
  */
 export class Game {
   outbox: Outgoing[] = [];
-  tracks: { id: string; at: number; lat: number; lng: number }[] = [];
+  /** Lines just written, for the people they are for. */
+  post: { to: string; line: Line }[] = [];
+  /** Players who need a fresh state when nobody else does. */
+  fresh = new Set<string>();
+  tracks: Step[] = [];
   /** Something beyond live positions changed, so everyone needs a fresh state. */
   dirty = false;
+  /** Somebody is not where they were. */
+  moved = false;
   clearTracks = false;
-  /** Milliseconds to move every stored track by, after a pause. */
-  shiftTracks = 0;
 
   constructor(
     public d: GameData,
@@ -164,7 +209,16 @@ export class Game {
       d.away = [];
       for (const p of d.players) p.points = p.hunts = 0;
     }
-    for (const p of d.players) p.mark ??= null;
+    d.settings = { ...DEFAULTS, ...d.settings };
+    d.objectives ??= null;
+    d.floor ??= { speakers: [], asking: [] };
+    d.lines ??= [];
+    d.lineId ??= 0;
+    for (const p of d.players) {
+      p.mark ??= null;
+      p.lead ??= null;
+      p.took ??= p.wroteAt ??= p.askedAt ??= 0;
+    }
   }
 
   static create(code: string, hostKey: string, practice: boolean, now: number): GameData {
@@ -196,6 +250,10 @@ export class Game {
       pause: null,
       rounds: 0,
       away: [],
+      objectives: null,
+      floor: { speakers: [], asking: [] },
+      lines: [],
+      lineId: 0,
     };
   }
 
@@ -238,8 +296,8 @@ export class Game {
       // Late arrivals wait for the host to give them a side, or for the next game.
       p.role = p.startRole = 'out';
     }
+    if (!this.player(d.hostId) || (hostKey && hostKey === d.hostKey)) this.setHost(p.id);
     d.players.push(p);
-    if (!d.hostId || (hostKey && hostKey === d.hostKey && !this.player(d.hostId))) d.hostId = p.id;
     if (d.practice && d.players.length === 1) this.setBots(4);
     this.tell({ kind: 'joined', id: p.id }, (q) => q.id !== p.id);
     if (this.running) this.tell({ kind: 'late', id: p.id }, (q) => q.id === d.hostId);
@@ -281,6 +339,10 @@ export class Game {
       target: null,
       points: 0,
       hunts: 0,
+      lead: null,
+      took: 0,
+      wroteAt: 0,
+      askedAt: 0,
     };
   }
 
@@ -288,7 +350,7 @@ export class Game {
     const taken = new Set(this.d.players.map((p) => p.name.toLowerCase()));
     if (!taken.has(name.toLowerCase())) return name;
     for (let i = 2; ; i++) {
-      const next = `${name.slice(0, NAME_LENGTH - 3)} ${i}`;
+      const next = `${[...name].slice(0, NAME_LENGTH - 3).join('')} ${i}`;
       if (!taken.has(next.toLowerCase())) return next;
     }
   }
@@ -299,38 +361,51 @@ export class Game {
     p.online = online;
     if (online) p.left = false;
     p.offlineAt = online ? 0 : now;
+    // The host left while everyone else's phone was asleep.
+    const host = this.player(this.d.hostId);
+    if (online && (!host || host.left)) this.passHost('');
     this.changed(now);
   }
 
   leave(id: string, now: number) {
     const { d } = this;
     const p = this.player(id);
-    if (!p) return;
+    if (!p || p.left) return;
     this.tell({ kind: 'left', id }, (q) => q.id !== id);
     if (d.pause) d.pause.help = d.pause.help.filter((h) => h !== id);
+    this.offFloor(id);
     if (d.phase === 'lobby') {
       d.players = d.players.filter((q) => q.id !== id);
     } else {
       p.online = false;
       p.offlineAt = now;
       p.left = true;
+      // The old key would let someone who was removed watch the rest of the game.
+      p.token = randomId(24);
       if (this.running) {
-        if (p.role === 'runner') this.takeOut(p, null, 'left', now, true);
+        if (p.role === 'runner') this.takeOut(p, null, 'left', now, 'out');
         else p.role = 'out';
       }
     }
-    if (d.hostId === id) this.passHost(id);
     this.checkWin(now);
+    if (d.hostId === id) this.passHost(id);
     this.changed(now);
   }
 
   private passHost(from: string) {
     const here = this.d.players.filter((p) => p.id !== from && p.online && !p.bot);
-    // Never a latecomer while someone who is playing is still here.
-    const next = here.find((p) => this.tookPart(p)) ?? here[0];
+    // Never a latecomer while the game is on: the host can give out sides, and so see people.
+    const next = here.find((p) => this.tookPart(p)) ?? (this.running ? null : here[0]);
     if (!next) return;
-    this.d.hostId = next.id;
+    this.setHost(next.id);
     this.tell({ kind: 'host', id: next.id });
+  }
+
+  private setHost(id: string) {
+    const { d } = this;
+    d.hostId = id;
+    // They no longer have to ask. Everyone else who did is now asking them.
+    d.floor.asking = d.floor.asking.filter((a) => a !== id);
   }
 
   // ---- messages --------------------------------------------------------------
@@ -404,6 +479,7 @@ export class Game {
         host();
         const q = this.player(m.id);
         if (!q || !this.running || !['hunter', 'runner', 'out'].includes(m.role)) return;
+        if (q.left) throw new Refused('They have left the game.');
         this.assign(q, m.role, now);
         break;
       }
@@ -479,7 +555,7 @@ export class Game {
         break;
       case 'say': {
         // Checked against the sender's own side, so a call can only be one of theirs.
-        if (!this.running || p.role === 'out' || !Object.hasOwn(SAYINGS[p.role], m.what)) return;
+        if (!this.running || p.role === 'out' || typeof m.what !== 'string' || !Object.hasOwn(SAYINGS[p.role], m.what)) return;
         if (now - p.saidAt < SAY_EVERY) return;
         p.saidAt = now;
         const what: Saying = m.what;
@@ -500,10 +576,86 @@ export class Game {
         this.tell({ kind: 'marked', id }, (q) => q.role === p.role && q.id !== id);
         break;
       }
+      case 'text':
+        return this.write(p, m.to, m.text, now);
+      case 'ask': {
+        const { asking, speakers } = d.floor;
+        if (m.on !== true) {
+          if (!asking.includes(id) && !speakers.includes(id)) return;
+          this.offFloor(id);
+          break;
+        }
+        if (d.hostId === id || asking.includes(id) || speakers.includes(id)) return;
+        asking.push(id);
+        if (now - p.askedAt >= ASK_EVERY) {
+          p.askedAt = now;
+          this.tell({ kind: 'asks', id }, (q) => q.id === d.hostId);
+        }
+        break;
+      }
+      case 'grant': {
+        host();
+        const q = this.player(m.id);
+        if (!q || q.bot || q.left || q.id === id) return;
+        const ok = m.ok === true;
+        if (ok ? d.floor.speakers.includes(q.id) : !this.offFloor(q.id)) return;
+        if (ok) {
+          this.offFloor(q.id);
+          d.floor.speakers.push(q.id);
+        }
+        this.tell({ kind: 'floor', ok }, (r) => r.id === q.id);
+        break;
+      }
       default:
         return;
     }
     this.changed(now);
+  }
+
+  // ---- talking -----------------------------------------------------------------
+
+  /** Why this player may not talk or write there just now, if they may not. */
+  barred(p: Player, to: Channel): string | null {
+    const { hostId, floor } = this.d;
+    if (to === 'team') return this.running ? null : 'Your team can talk once the game starts.';
+    return hostId === p.id || floor.speakers.includes(p.id) ? null : 'Ask the host first if you want to talk to everyone.';
+  }
+
+  /** The one place that decides whose words reach whom. Asked again for every bit of sound. */
+  reaches(from: Player, to: Channel, q: Player): boolean {
+    if (from.id === q.id || q.bot) return false;
+    // Somebody who only has the code is on nobody's side.
+    return to === 'all' || (this.running && q.role === from.role && this.tookPart(q) === this.tookPart(from));
+  }
+
+  /** True if they were on it. */
+  private offFloor(id: string): boolean {
+    const { floor } = this.d;
+    const was = floor.speakers.includes(id) || floor.asking.includes(id);
+    floor.speakers = floor.speakers.filter((s) => s !== id);
+    floor.asking = floor.asking.filter((s) => s !== id);
+    return was;
+  }
+
+  private write(p: Player, to: Channel, said: unknown, now: number) {
+    const { d } = this;
+    if (to !== 'team' && to !== 'all') return;
+    const text = cleanLine(said);
+    if (!text) return;
+    const barred = this.barred(p, to);
+    if (barred) throw new Refused(barred);
+    const wroteAt = Math.max(p.wroteAt, now - WRITE_BURST) + WRITE_EVERY;
+    if (wroteAt > now) throw new Refused('Not so fast. Wait a moment, then send it again.');
+    p.wroteAt = wroteAt;
+    const line: Line = { id: ++d.lineId, from: p.id, name: p.name, to, text, at: now };
+    const readers = d.players.filter((q) => q === p || this.reaches(p, to, q)).map((q) => q.id);
+    d.lines = [...d.lines, { ...line, for: to === 'all' ? null : readers }].slice(-LINES_KEPT);
+    for (const id of readers) this.post.push({ to: id, line });
+  }
+
+  /** Every line kept that was meant for this player when it was written, whatever side they are on now. */
+  linesFor(p: Player): Line[] {
+    return this.d.lines.filter((l) => !l.for || l.for.includes(p.id)).map(({ for: _, ...line }) => line);
   }
 
   private spend(p: Player, kind: 'ghost' | 'decoy') {
@@ -529,9 +681,12 @@ export class Game {
     const pool = d.players.filter((p) => p.pin === 'auto');
     const want = huntersFor(d.settings, d.players.length);
     while (hunters.size < want && pool.length) {
+      // Nobody can play if the only hunter closed the page before the start.
+      const here = pool.filter((p) => p.online);
+      const from = here.length ? here : pool;
       // Whoever has hunted least goes first, so nobody hunts twice before everyone has had a turn.
-      const least = Math.min(...pool.map((p) => p.hunts));
-      const next = pool.filter((p) => p.hunts === least);
+      const least = Math.min(...from.map((p) => p.hunts));
+      const next = from.filter((p) => p.hunts === least);
       const pick = next[Math.floor(this.random() * next.length)];
       pool.splice(pool.indexOf(pick), 1);
       hunters.add(pick.id);
@@ -558,7 +713,11 @@ export class Game {
     d.closingSeen = 0;
     d.winner = null;
     d.tickedAt = now;
+    const total = objectivesFor(s);
+    d.objectives = total ? { total, taken: 0, made: 0, open: [] } : null;
+    this.openObjectives(now);
     this.clearTracks = true;
+    this.tracks = [];
     for (const p of d.players) {
       p.role = p.startRole = hunters.has(p.id) ? 'hunter' : 'runner';
       p.powerups =
@@ -588,6 +747,9 @@ export class Game {
     d.phase = 'lobby';
     d.plan = null;
     d.drop = null;
+    d.objectives = null;
+    // Sides are drawn again, so what was said to a side goes.
+    d.lines = d.lines.filter((l) => !l.for);
     d.winner = null;
     d.startedAt = d.hideUntil = d.endsAt = d.endedAt = d.nextPing = 0;
     d.players = d.players
@@ -600,8 +762,11 @@ export class Game {
         gps: p.gps,
         points: p.points,
         hunts: p.hunts,
+        wroteAt: p.wroteAt,
+        askedAt: p.askedAt,
       }));
     this.clearTracks = true;
+    this.tracks = [];
   }
 
   /** Moves the clock on. Safe to call late, early or twice. */
@@ -637,7 +802,15 @@ export class Game {
     }
     if (d.phase !== 'active') return;
 
-    if (now >= d.endsAt) return this.end('runners', now);
+    // Runners who had a job to do have not done it.
+    if (now >= d.endsAt) return this.end(d.objectives ? 'hunters' : 'runners', now);
+
+    for (const p of d.players) {
+      const lost = p.role !== 'out' && (!p.fix || now - p.fix.at > LOST_AFTER);
+      if (lost === !!p.lost) continue;
+      p.lost = lost;
+      this.dirty = true;
+    }
 
     if (now >= d.nextPing) {
       this.ping(now);
@@ -646,6 +819,8 @@ export class Game {
     }
     this.announceZone(now);
     this.moveDrops(now);
+    this.moveObjectives(dt * 1000, now);
+    if (!this.running) return;
     this.checkEdges(now);
     this.checkWin(now);
   }
@@ -668,6 +843,7 @@ export class Game {
       d.drop.at += by;
       d.drop.until += by;
     }
+    for (const o of d.objectives?.open ?? []) o.until += by;
     for (const w of d.plan!.windows) {
       w.reveal += by;
       w.start += by;
@@ -679,9 +855,9 @@ export class Game {
       p.trackedAt += by;
       p.lockedUntil += by;
       if (p.mark) p.mark = { ...p.mark, at: p.mark.at + by, until: p.mark.until + by };
+      if (p.lead) p.lead = { ...p.lead, at: p.lead.at + by };
       p.pings = p.pings.map((g) => ({ ...g, at: g.at + by }));
     }
-    this.shiftTracks += by;
   }
 
   /** About five a game, whatever its length. */
@@ -717,6 +893,64 @@ export class Game {
     this.tell({ kind: 'looted', side, id: p.id, what }, (q) => q.role === p.role);
     this.tell({ kind: 'looted', side, id: null, what: null }, (q) => q.role !== p.role);
     this.dirty = true;
+  }
+
+  // ---- objectives --------------------------------------------------------------
+
+  /** Keeps a few on the map, far from each other and from `last`. */
+  private openObjectives(now: number, last: LatLng[] = []) {
+    const o = this.d.objectives;
+    if (!o) return;
+    const lasts = Math.max(120_000, this.d.settings.duration * 15_000);
+    while (o.open.length < Math.min(OBJECTIVES_OPEN, o.total - o.taken)) {
+      const others = [...o.open, ...last];
+      const room = (at: LatLng) => Math.min(Infinity, ...others.map((q) => distance(at, q)));
+      const spots = Array.from({ length: others.length ? 12 : 1 }, () => this.randomSpot(now));
+      const at = spots.reduce((best, spot) => (room(spot) > room(best) ? spot : best));
+      const until = Math.max(now, this.d.hideUntil) + lasts;
+      o.open.push({ id: ++o.made, lat: round(at.lat), lng: round(at.lng), until, held: 0 });
+      this.dirty = true;
+    }
+  }
+
+  private atObjective(p: Player, o: LatLng, now: number): boolean {
+    if (p.role !== 'runner' || !p.fix || now - p.fix.at > HOLD_FRESH) return false;
+    return distance(p.fix, o) <= OBJECTIVE_RANGE + Math.min(15, p.fix.acc / 2);
+  }
+
+  private moveObjectives(ms: number, now: number) {
+    const o = this.d.objectives;
+    if (!o) return;
+    const { to, base } = zoneStateAt(this.d.plan!, now);
+    for (const spot of [...o.open]) {
+      const there = this.having('runner').filter((p) => this.atObjective(p, spot, now));
+      const quarter = Math.ceil((spot.held / OBJECTIVE_HOLD) * 4);
+      spot.held = there.length ? spot.held + ms : Math.max(0, spot.held - ms / 3);
+      if (spot.held >= OBJECTIVE_HOLD) {
+        this.take(spot, there, now);
+        if (!this.running) return;
+      } else if (!there.length && (now >= spot.until || distance(spot, to.c) > to.r || !insideBase(base, spot))) {
+        // Never from under somebody's feet: they will have it in a moment.
+        o.open = o.open.filter((q) => q !== spot);
+        this.openObjectives(now, [spot]);
+      } else if (Math.ceil((spot.held / OBJECTIVE_HOLD) * 4) !== quarter) {
+        // Only runners know how it is going, and four times is often enough to say.
+        for (const p of this.having('runner')) this.fresh.add(p.id);
+      }
+    }
+  }
+
+  private take(spot: Spot, there: Player[], now: number) {
+    const o = this.d.objectives!;
+    o.taken++;
+    o.open = o.open.filter((q) => q !== spot);
+    for (const p of there) p.took++;
+    const left = o.total - o.taken;
+    this.tell({ kind: 'taken', id: there[0].id, left }, (q) => q.role === 'runner');
+    this.tell({ kind: 'taken', id: null, left }, (q) => q.role !== 'runner');
+    this.changed(now);
+    if (left) this.openObjectives(now, [spot]);
+    else this.end('runners', now);
   }
 
   private announceZone(now: number) {
@@ -775,17 +1009,32 @@ export class Game {
         this.tell({ kind: 'ghosted', id: p.id }, (q) => q.role !== 'runner' || q.id === p.id);
         continue;
       }
-      let ping: Ping | null = null;
-      if (armed === 'decoy' && p.decoyAt) {
-        ping = { ...p.decoyAt, at: now, age: 0 };
-        p.decoyAt = null;
-      } else if (p.fix) {
-        ping = { lat: p.fix.lat, lng: p.fix.lng, at: now, age: Math.round((now - p.fix.at) / 1000) };
-      }
-      if (ping) p.pings = [ping, ...p.pings].slice(0, PING_HISTORY);
+      const at = armed === 'decoy' ? p.decoyAt : p.fix;
+      if (!at) continue;
+      // A decoy is rounded and aged like the real thing, or it would give itself away.
+      const age = p.fix ? Math.round((now - p.fix.at) / 1000) : 0;
+      p.pings = [{ lat: round(at.lat), lng: round(at.lng), at: now, age }, ...p.pings].slice(0, PING_HISTORY);
+      if (armed === 'decoy') p.decoyAt = null;
     }
+    if (d.settings.compassOnly) for (const p of this.having('hunter')) p.lead = this.leadFor(p, now);
     this.tell({ kind: 'pinged' }, (q) => !slipped.has(q.id));
     this.dirty = true;
+  }
+
+  /** The way to whichever runner has just been pinged nearest. Rough on purpose. */
+  private leadFor(p: Player, now: number): Lead | null {
+    const { fix } = p;
+    if (!fix || now - fix.at > LOST_AFTER) return null;
+    const pings = this.having('runner').flatMap((r) => r.pings.slice(0, 1).filter((g) => g.at === now));
+    if (!pings.length) return null;
+    const near = pings.reduce((best, g) => (distance(fix, g) < distance(fix, best) ? g : best));
+    const m = distance(fix, near);
+    const step = m < 300 ? 25 : m < 1000 ? 50 : 100;
+    return {
+      bearing: (Math.round(bearing(fix, near) / 5) * 5) % 360,
+      metres: Math.max(step, Math.round(m / step) * step),
+      at: now,
+    };
   }
 
   // ---- catching --------------------------------------------------------------
@@ -805,10 +1054,8 @@ export class Game {
     }
     const q = this.having('runner').find((r) => r.tag === tag);
     if (!q) {
-      if (++p.misses >= TAG_TRIES) {
-        p.misses = 0;
-        p.lockedUntil = now + TAG_LOCK;
-      }
+      // Twice as long each time, or a hunter could sit and work through every number.
+      if (++p.misses % TAG_TRIES === 0) p.lockedUntil = now + TAG_LOCK * 2 ** (p.misses / TAG_TRIES - 1);
       throw new Refused('No runner has that tag code.');
     }
     p.misses = 0;
@@ -829,13 +1076,13 @@ export class Game {
     return best;
   }
 
-  private takeOut(p: Player, by: Player | null, how: CatchHow, now: number, gone = false) {
+  private takeOut(p: Player, by: Player | null, how: CatchHow, now: number, to: Role = this.d.settings.infection ? 'hunter' : 'out') {
     // A pause is no time at all, so leaving during one counts from when it began.
     p.caughtAt = this.d.pause?.at ?? now;
     p.caughtBy = by?.id ?? null;
     p.caughtHow = how;
     if (by) by.catches++;
-    this.toSidelines(p, this.d.settings.infection && !gone ? 'hunter' : 'out');
+    this.toSidelines(p, to);
     this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how });
     this.checkWin(now);
     this.changed(now);
@@ -851,13 +1098,14 @@ export class Game {
     p.outsideSince = null;
     p.exposed = false;
     p.powerups = { ghost: 0, decoy: 0, scan: 0 };
+    p.lead = null;
     p.target = null;
   }
 
   /** Host override: fixes mistakes and places late arrivals. */
   private assign(p: Player, role: Role, now: number) {
     if (p.role === role) return;
-    if (p.role === 'runner') return this.takeOut(p, null, 'host', now, role === 'out');
+    if (p.role === 'runner') return this.takeOut(p, null, 'host', now, role);
     const neverPlayed = p.startRole === 'out';
     this.toSidelines(p, role);
     if (neverPlayed) p.startRole = role;
@@ -888,8 +1136,9 @@ export class Game {
     for (const p of d.players) {
       p.exposed = false;
       p.outsideSince = null;
-      p.points += p.catches * POINTS.catch;
-      if (p.startRole === 'runner' && p.caughtAt === null) p.points += POINTS.away;
+      p.points += p.catches * POINTS.catch + p.took * POINTS.objective;
+      // Hiding until the end is not getting away if they left the objectives.
+      if (winner === 'runners' && p.startRole === 'runner' && p.caughtAt === null) p.points += POINTS.away;
     }
     this.tell({ kind: 'ended', winner });
     this.changed(now);
@@ -909,6 +1158,7 @@ export class Game {
       if (acc > 100 && acc > p.fix.acc * 2 && age < 20_000) return;
     }
     p.fix = { lat: m.lat, lng: m.lng, acc, at: now };
+    this.moved = true;
     if (p.gps !== 'ok') {
       p.gps = 'ok';
       this.dirty = true;
@@ -927,7 +1177,7 @@ export class Game {
     }
     if (now - p.trackedAt >= 5000) {
       p.trackedAt = now;
-      this.tracks.push({ id: p.id, at: now, lat: fix.lat, lng: fix.lng });
+      this.tracks.push([p.id, now - this.d.startedAt, round(fix.lat), round(fix.lng)]);
     }
   }
 
@@ -953,7 +1203,7 @@ export class Game {
       const at = offset(k.c, Math.sqrt(this.random()) * k.r * 0.9, this.random() * 360);
       if (insideBase(z.base, at)) return at;
     }
-    return circleAt(z, now).c;
+    return k.c;
   }
 
   private moveBots(dt: number, now: number) {
@@ -969,6 +1219,12 @@ export class Game {
           speed = 2.9;
           const away = offset(b.fix, 40, bearing(threat.fix!, b.fix) + (this.random() - 0.5) * 60);
           b.target = insideZone(zoneStateAt(this.d.plan!, now), away, now) ? away : this.randomSpot(now);
+        } else if (this.d.objectives?.open.some((o) => distance(o, b.fix!) < 10)) {
+          // Stay put until it is theirs.
+          b.fix.at = now;
+          b.target = null;
+          this.record(b, now);
+          continue;
         }
         if (this.random() < 0.002 * dt && b.powerups.ghost && !b.armed) {
           b.powerups.ghost--;
@@ -987,22 +1243,34 @@ export class Game {
             b.target = null;
             continue;
           }
-        } else if (!b.target) {
+        } else if (!b.target || b.lead) {
           const fresh = this.having('runner')
             .map((r) => r.pings[0])
             .filter((g) => g && now - g.at < this.d.settings.pingEvery * 1000)
             .sort((x, y) => near(x) - near(y));
-          b.target = fresh[0] && near(fresh[0]) > 15 ? fresh[0] : this.randomSpot(now);
+          const heard = this.d.settings.compassOnly ? b.lead && offset(b.fix, b.lead.metres, b.lead.bearing) : fresh[0];
+          b.target = heard && near(heard) > 15 ? heard : this.randomSpot(now);
+          // A direction is only good from where it was given.
+          b.lead = null;
         }
       }
 
       if (!b.target || distance(b.fix, b.target) < 4) b.target = null;
-      const lure = this.d.drop && this.random() < 0.3 ? { lat: this.d.drop.lat, lng: this.d.drop.lng } : null;
-      const target = b.target ?? (b.target = lure ?? this.randomSpot(now));
+      const target = b.target ?? (b.target = this.lure(b) ?? this.randomSpot(now));
       const step = Math.min(speed * dt, distance(b.fix, target));
       b.fix = { ...offset(b.fix, step, bearing(b.fix, target)), acc: 5, at: now };
+      this.moved = true;
       this.record(b, now);
     }
+  }
+
+  /** Something on the map worth a bot's while, now and then. */
+  private lure(b: Player): LatLng | null {
+    const { drop, objectives } = this.d;
+    if (drop && this.random() < 0.3) return { lat: drop.lat, lng: drop.lng };
+    if (!objectives?.open.length || this.random() < (b.role === 'runner' ? 0.3 : 0.7)) return null;
+    const { lat, lng } = objectives.open[Math.floor(this.random() * objectives.open.length)];
+    return { lat, lng };
   }
 
   // ---- what each player may see ------------------------------------------------
@@ -1031,7 +1299,7 @@ export class Game {
 
   private canSeePings(viewer: Player, target: Player): boolean {
     if (!this.running || !this.tookPart(viewer) || viewer.id === target.id || !target.pings.length) return false;
-    if (target.role === 'runner') return viewer.role !== 'runner';
+    if (target.role === 'runner') return viewer.role !== 'runner' && !this.d.settings.compassOnly;
     return target.role === 'hunter' && viewer.role === 'runner' && !this.d.settings.huntersLive;
   }
 
@@ -1043,6 +1311,23 @@ export class Game {
       }
     }
     return live;
+  }
+
+  private objectivesFor(viewer: Player): Objectives | null {
+    const o = this.d.objectives;
+    const runner = viewer.role === 'runner';
+    if (!o || (this.d.phase === 'hiding' && !runner)) return null;
+    const open = o.open.map(({ held, ...spot }) => ({ ...spot, held: runner ? Math.round((held / OBJECTIVE_HOLD) * 100) / 100 : 0 }));
+    return { total: o.total, taken: o.taken, open };
+  }
+
+  private floorFor(viewer: Player): Floor {
+    const { speakers, asking } = this.d.floor;
+    const here = (id: string) => !!this.player(id);
+    return {
+      speakers: speakers.filter(here),
+      asking: asking.filter((id) => here(id) && (viewer.id === this.d.hostId || viewer.id === id)),
+    };
   }
 
   viewFor(viewer: Player, now: number): StateMsg {
@@ -1070,6 +1355,8 @@ export class Game {
         endedAt: d.endedAt,
         nextPing: d.nextPing,
         drop: d.drop,
+        objectives: this.objectivesFor(viewer),
+        floor: this.floorFor(viewer),
         winner: d.winner,
         pause: d.pause,
         rounds: d.rounds,
@@ -1083,6 +1370,7 @@ export class Game {
         armed: viewer.armed,
         lastPing: viewer.role === 'runner' ? (viewer.pings[0] ?? null) : null,
         outsideSince: viewer.outsideSince,
+        lead: viewer.role === 'hunter' && d.settings.compassOnly ? viewer.lead : null,
       },
       players: d.players.map((p): PublicPlayer => ({
         id: p.id,
@@ -1093,7 +1381,7 @@ export class Game {
         online: p.online,
         gps: p.gps,
         bot: p.bot,
-        lost: d.phase === 'active' && p.role !== 'out' && (!p.fix || now - p.fix.at > LOST_AFTER),
+        lost: d.phase === 'active' && p.role !== 'out' && !!p.lost,
         exposed: p.exposed,
         catches: p.catches,
         distance: d.phase === 'ended' ? Math.round(p.distance) : 0,
@@ -1114,9 +1402,10 @@ export class Game {
     return d.phase === 'ended' ? d.endedAt + KEEP_RESULTS : d.touchedAt + KEEP_IDLE;
   }
 
-  /** The next time `advance` must run even if nobody sends anything. */
-  nextWake(now: number): number {
-    if (this.running) return now + 10_000;
+  /** The next time `advance` must run even if nobody sends anything. An empty game has only its end to wait for. */
+  nextWake(now: number, empty: boolean): number {
+    const { pause, endsAt } = this.d;
+    if (this.running) return empty ? Math.max(now + 1000, pause ? pause.at + PAUSE_LIMIT : endsAt) : now + 30_000;
     const host = this.player(this.d.hostId);
     const waiting = host && !host.online && this.d.players.some((p) => p.online && !p.bot);
     const at = waiting ? Math.min(this.expiresAt(), host.offlineAt + HOST_GRACE) : this.expiresAt();
@@ -1128,11 +1417,19 @@ const round = (n: number) => Math.round(n * 1e6) / 1e6;
 
 export function cleanName(name: unknown): string {
   const s = typeof name === 'string' ? name : '';
-  const clean = s.replace(/[\p{C}\s]+/gu, ' ').trim();
+  // The odd ones out are letters that draw nothing, so they make names nobody can see.
+  const clean = s.replace(/[\p{C}\s\u115F\u1160\u2800\u3164\uFFA0]+/gu, ' ').trim();
   return [...clean].slice(0, NAME_LENGTH).join('').trim() || 'Player';
 }
 
 export function randomId(n: number): string {
   const bytes = crypto.getRandomValues(new Uint8Array(n));
   return Array.from(bytes, (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+}
+
+/** Joiners stay, as emoji and some languages are built with them. */
+function cleanLine(text: unknown): string {
+  const s = typeof text === 'string' ? text : '';
+  const clean = s.replace(/(?:(?![\u200C\u200D])[\p{C}\s])+/gu, ' ').trim();
+  return /[^\p{C}\s]/u.test(clean) ? [...clean].slice(0, LINE_LENGTH).join('').trim() : '';
 }

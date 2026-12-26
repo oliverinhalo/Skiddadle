@@ -26,6 +26,10 @@ export interface Settings {
   powerups: number;
   /** Supply drops land during the game, and the first player there gets a power-up. */
   drops: boolean;
+  /** Spots the runners must take before time is up, or the hunters win. 0 is a plain game. */
+  objectives: number;
+  /** Hunters get a direction and a distance at each ping, and no spot on the map. */
+  compassOnly: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -43,6 +47,8 @@ export const DEFAULTS: Settings = {
   penalty: 'reveal',
   powerups: 1,
   drops: true,
+  objectives: 0,
+  compassOnly: false,
 };
 
 export const RANGES = {
@@ -54,6 +60,7 @@ export const RANGES = {
   finalPct: [5, 80],
   grace: [5, 120],
   powerups: [0, 5],
+  objectives: [0, 12],
 } as const satisfies Partial<Record<keyof Settings, readonly [number, number]>>;
 
 export const PRESETS: { id: string; name: string; settings: Partial<Settings> }[] = [
@@ -77,6 +84,9 @@ export const PRESETS: { id: string; name: string; settings: Partial<Settings> }[
 /** How many hunters a game of this many players starts with. */
 export const huntersFor = (s: Settings, players: number) =>
   Math.max(1, Math.min(s.hunters || Math.round(players / 5), players - 1));
+
+/** At most one a minute, so that a short game with a lot of them can still be won. */
+export const objectivesFor = (s: Settings) => Math.min(s.objectives, s.duration);
 
 /** Applies untrusted changes, dropping unknown keys and clamping the rest. */
 export function mergeSettings(current: Settings, patch: unknown): Settings {
