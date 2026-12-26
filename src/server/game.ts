@@ -91,6 +91,8 @@ export interface Player {
   hunts: number;
   /** Chose to go, or was removed, rather than just losing signal. */
   left?: boolean;
+  /** Nothing heard of where they are for a while. */
+  lost?: boolean;
 }
 
 /** What is kept of someone whose phone was asleep when the next round was set up. */
@@ -238,8 +240,8 @@ export class Game {
       // Late arrivals wait for the host to give them a side, or for the next game.
       p.role = p.startRole = 'out';
     }
+    if (!this.player(d.hostId) || (hostKey && hostKey === d.hostKey)) d.hostId = p.id;
     d.players.push(p);
-    if (!d.hostId || (hostKey && hostKey === d.hostKey && !this.player(d.hostId))) d.hostId = p.id;
     if (d.practice && d.players.length === 1) this.setBots(4);
     this.tell({ kind: 'joined', id: p.id }, (q) => q.id !== p.id);
     if (this.running) this.tell({ kind: 'late', id: p.id }, (q) => q.id === d.hostId);
@@ -288,7 +290,7 @@ export class Game {
     const taken = new Set(this.d.players.map((p) => p.name.toLowerCase()));
     if (!taken.has(name.toLowerCase())) return name;
     for (let i = 2; ; i++) {
-      const next = `${name.slice(0, NAME_LENGTH - 3)} ${i}`;
+      const next = `${[...name].slice(0, NAME_LENGTH - 3).join('')} ${i}`;
       if (!taken.has(next.toLowerCase())) return next;
     }
   }
@@ -299,13 +301,15 @@ export class Game {
     p.online = online;
     if (online) p.left = false;
     p.offlineAt = online ? 0 : now;
+    // The host left while everyone else's phone was asleep.
+    if (online && (this.player(this.d.hostId)?.left ?? true)) this.passHost('');
     this.changed(now);
   }
 
   leave(id: string, now: number) {
     const { d } = this;
     const p = this.player(id);
-    if (!p) return;
+    if (!p || p.left) return;
     this.tell({ kind: 'left', id }, (q) => q.id !== id);
     if (d.pause) d.pause.help = d.pause.help.filter((h) => h !== id);
     if (d.phase === 'lobby') {
@@ -314,20 +318,22 @@ export class Game {
       p.online = false;
       p.offlineAt = now;
       p.left = true;
+      // The old key would let someone who was removed watch the rest of the game.
+      p.token = randomId(24);
       if (this.running) {
-        if (p.role === 'runner') this.takeOut(p, null, 'left', now, true);
+        if (p.role === 'runner') this.takeOut(p, null, 'left', now, 'out');
         else p.role = 'out';
       }
     }
-    if (d.hostId === id) this.passHost(id);
     this.checkWin(now);
+    if (d.hostId === id) this.passHost(id);
     this.changed(now);
   }
 
   private passHost(from: string) {
     const here = this.d.players.filter((p) => p.id !== from && p.online && !p.bot);
-    // Never a latecomer while someone who is playing is still here.
-    const next = here.find((p) => this.tookPart(p)) ?? here[0];
+    // Never a latecomer while the game is on: the host can give out sides, and so see people.
+    const next = here.find((p) => this.tookPart(p)) ?? (this.running ? null : here[0]);
     if (!next) return;
     this.d.hostId = next.id;
     this.tell({ kind: 'host', id: next.id });
@@ -404,6 +410,7 @@ export class Game {
         host();
         const q = this.player(m.id);
         if (!q || !this.running || !['hunter', 'runner', 'out'].includes(m.role)) return;
+        if (q.left) throw new Refused('They have left the game.');
         this.assign(q, m.role, now);
         break;
       }
@@ -479,7 +486,7 @@ export class Game {
         break;
       case 'say': {
         // Checked against the sender's own side, so a call can only be one of theirs.
-        if (!this.running || p.role === 'out' || !Object.hasOwn(SAYINGS[p.role], m.what)) return;
+        if (!this.running || p.role === 'out' || typeof m.what !== 'string' || !Object.hasOwn(SAYINGS[p.role], m.what)) return;
         if (now - p.saidAt < SAY_EVERY) return;
         p.saidAt = now;
         const what: Saying = m.what;
@@ -529,9 +536,12 @@ export class Game {
     const pool = d.players.filter((p) => p.pin === 'auto');
     const want = huntersFor(d.settings, d.players.length);
     while (hunters.size < want && pool.length) {
+      // Nobody can play if the only hunter closed the page before the start.
+      const here = pool.filter((p) => p.online);
+      const from = here.length ? here : pool;
       // Whoever has hunted least goes first, so nobody hunts twice before everyone has had a turn.
-      const least = Math.min(...pool.map((p) => p.hunts));
-      const next = pool.filter((p) => p.hunts === least);
+      const least = Math.min(...from.map((p) => p.hunts));
+      const next = from.filter((p) => p.hunts === least);
       const pick = next[Math.floor(this.random() * next.length)];
       pool.splice(pool.indexOf(pick), 1);
       hunters.add(pick.id);
@@ -638,6 +648,13 @@ export class Game {
     if (d.phase !== 'active') return;
 
     if (now >= d.endsAt) return this.end('runners', now);
+
+    for (const p of d.players) {
+      const lost = p.role !== 'out' && (!p.fix || now - p.fix.at > LOST_AFTER);
+      if (lost === !!p.lost) continue;
+      p.lost = lost;
+      this.dirty = true;
+    }
 
     if (now >= d.nextPing) {
       this.ping(now);
@@ -775,14 +792,12 @@ export class Game {
         this.tell({ kind: 'ghosted', id: p.id }, (q) => q.role !== 'runner' || q.id === p.id);
         continue;
       }
-      let ping: Ping | null = null;
-      if (armed === 'decoy' && p.decoyAt) {
-        ping = { ...p.decoyAt, at: now, age: 0 };
-        p.decoyAt = null;
-      } else if (p.fix) {
-        ping = { lat: p.fix.lat, lng: p.fix.lng, at: now, age: Math.round((now - p.fix.at) / 1000) };
-      }
-      if (ping) p.pings = [ping, ...p.pings].slice(0, PING_HISTORY);
+      const at = armed === 'decoy' ? p.decoyAt : p.fix;
+      if (!at) continue;
+      // A decoy is rounded and aged like the real thing, or it would give itself away.
+      const age = p.fix ? Math.round((now - p.fix.at) / 1000) : 0;
+      p.pings = [{ lat: round(at.lat), lng: round(at.lng), at: now, age }, ...p.pings].slice(0, PING_HISTORY);
+      if (armed === 'decoy') p.decoyAt = null;
     }
     this.tell({ kind: 'pinged' }, (q) => !slipped.has(q.id));
     this.dirty = true;
@@ -805,10 +820,8 @@ export class Game {
     }
     const q = this.having('runner').find((r) => r.tag === tag);
     if (!q) {
-      if (++p.misses >= TAG_TRIES) {
-        p.misses = 0;
-        p.lockedUntil = now + TAG_LOCK;
-      }
+      // Twice as long each time, or a hunter could sit and work through every number.
+      if (++p.misses % TAG_TRIES === 0) p.lockedUntil = now + TAG_LOCK * 2 ** (p.misses / TAG_TRIES - 1);
       throw new Refused('No runner has that tag code.');
     }
     p.misses = 0;
@@ -829,13 +842,13 @@ export class Game {
     return best;
   }
 
-  private takeOut(p: Player, by: Player | null, how: CatchHow, now: number, gone = false) {
+  private takeOut(p: Player, by: Player | null, how: CatchHow, now: number, to: Role = this.d.settings.infection ? 'hunter' : 'out') {
     // A pause is no time at all, so leaving during one counts from when it began.
     p.caughtAt = this.d.pause?.at ?? now;
     p.caughtBy = by?.id ?? null;
     p.caughtHow = how;
     if (by) by.catches++;
-    this.toSidelines(p, this.d.settings.infection && !gone ? 'hunter' : 'out');
+    this.toSidelines(p, to);
     this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how });
     this.checkWin(now);
     this.changed(now);
@@ -857,7 +870,7 @@ export class Game {
   /** Host override: fixes mistakes and places late arrivals. */
   private assign(p: Player, role: Role, now: number) {
     if (p.role === role) return;
-    if (p.role === 'runner') return this.takeOut(p, null, 'host', now, role === 'out');
+    if (p.role === 'runner') return this.takeOut(p, null, 'host', now, role);
     const neverPlayed = p.startRole === 'out';
     this.toSidelines(p, role);
     if (neverPlayed) p.startRole = role;
@@ -1093,7 +1106,7 @@ export class Game {
         online: p.online,
         gps: p.gps,
         bot: p.bot,
-        lost: d.phase === 'active' && p.role !== 'out' && (!p.fix || now - p.fix.at > LOST_AFTER),
+        lost: d.phase === 'active' && p.role !== 'out' && !!p.lost,
         exposed: p.exposed,
         catches: p.catches,
         distance: d.phase === 'ended' ? Math.round(p.distance) : 0,
@@ -1128,7 +1141,8 @@ const round = (n: number) => Math.round(n * 1e6) / 1e6;
 
 export function cleanName(name: unknown): string {
   const s = typeof name === 'string' ? name : '';
-  const clean = s.replace(/[\p{C}\s]+/gu, ' ').trim();
+  // The odd ones out are letters that draw nothing, so they make names nobody can see.
+  const clean = s.replace(/[\p{C}\s\u115F\u1160\u2800\u3164\uFFA0]+/gu, ' ').trim();
   return [...clean].slice(0, NAME_LENGTH).join('').trim() || 'Player';
 }
 
