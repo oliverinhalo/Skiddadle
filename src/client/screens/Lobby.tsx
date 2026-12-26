@@ -3,6 +3,7 @@ import type { Pin, PublicPlayer, StateMsg } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings, huntersFor } from '../../shared/settings';
 import { type Zone, checkZone, finalRadius, zoneArea, zoneCenter } from '../../shared/zone';
+import { useBack } from '../back';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { net } from '../net';
@@ -42,6 +43,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   const [editing, setEditing] = useState(false);
   const [qr, setQr] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  useBack(() => setLeaving(true));
   const [start, setStart] = useState<LatLng | null>(null);
   const host = players.find((p) => p.id === game.hostId);
   const [last] = useState(lastSetup);

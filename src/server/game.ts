@@ -1137,7 +1137,8 @@ export class Game {
       p.exposed = false;
       p.outsideSince = null;
       p.points += p.catches * POINTS.catch + p.took * POINTS.objective;
-      if (p.startRole === 'runner' && p.caughtAt === null) p.points += POINTS.away;
+      // Hiding until the end is not getting away if they left the objectives.
+      if (winner === 'runners' && p.startRole === 'runner' && p.caughtAt === null) p.points += POINTS.away;
     }
     this.tell({ kind: 'ended', winner });
     this.changed(now);

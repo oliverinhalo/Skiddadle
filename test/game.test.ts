@@ -1019,6 +1019,8 @@ describe('objectives', () => {
     begin({ objectives: 1 });
     wait(630);
     expect(game.d).toMatchObject({ phase: 'ended', winner: 'hunters' });
+    // Nobody caught them, but nobody got away with it either.
+    expect(view(ada).players.map((p) => p.points)).toEqual([0, 0, 0]);
     send(ada, { t: 'again' });
     [ada, bob, cat] = game.d.players;
     begin({ objectives: 1 });

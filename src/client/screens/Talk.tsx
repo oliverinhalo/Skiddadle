@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { type Channel, LINE_LENGTH, type Line, type Role, SAYINGS, type StateMsg } from '../../shared/protocol';
+import { useBack } from '../back';
 import { notify, play } from '../fx';
 import { useMini } from '../live';
 import { locator } from '../location';
@@ -17,6 +18,8 @@ const SIDES: Record<Role, { who: string; heard: string; tab: string }> = {
   runner: { who: 'runners', heard: 'Runners can hear you', tab: 'Runners' },
   out: { who: 'others who are out', heard: 'They can hear you', tab: 'Others out' },
 };
+/** The button for everyone already says who is talking. */
+const NOBODY: Talker[] = [];
 const NO_SIGNAL = 'No signal. Try again in a moment.';
 
 const nameOf = (state: StateMsg, id: string) => state.players.find((p) => p.id === id)?.name ?? 'Someone';
@@ -119,6 +122,8 @@ export function TalkNews({ state }: { state: StateMsg }) {
       radio.stop();
     };
   }, []);
+  // Going back gets you off the air before it goes anywhere, even with a finger still on the button.
+  useBack(() => radio.stop(), !!to);
   // As a small floating window there is no button to let go of. Others can still be heard.
   const mini = useMini();
   useEffect(() => {
@@ -438,7 +443,7 @@ export function TalkSheet({ state, start, onMark, onClose }: {
         </div>
       )}
       {/* Keyed so that nothing on one side of the tabs is ever left behind on the other. */}
-      <Lines key={`lines-${to}`} state={state} lines={shown} talkers={talkers}
+      <Lines key={`lines-${to}`} state={state} lines={shown} talkers={to === 'all' && mayAll(state) ? NOBODY : talkers}
         empty={to === 'all' ? 'Nothing written to everyone yet.' : `Only ${side.who} can read what you write here.`} />
       {(to === 'team' || mayAll(state)) && <Writer key={`writer-${to}`} to={to} label={to === 'all' ? 'Write to everyone' : `Write to ${side.who}`} />}
     </Sheet>

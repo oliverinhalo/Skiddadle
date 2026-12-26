@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from 're
 import type { LatLng } from '../../shared/geo';
 import type { Place } from '../../shared/protocol';
 import { type Zone, ZONE_LIMITS, checkZone, finalRadius, zoneArea, zoneCenter } from '../../shared/zone';
+import { useBack } from '../back';
 import { play } from '../fx';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
@@ -18,6 +19,7 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
   map: MapEngine; zone: Zone | null; near: LatLng | null; finalPct: number | null; onSave: (z: Zone) => void; onCancel: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  useBack(onCancel);
   const { me, gps } = useMe();
   const [mode, setMode] = useState<Zone['type']>(zone?.type ?? 'circle');
   const [circle, setCircle] = useState(() =>
@@ -155,6 +157,7 @@ function PlaceSearch({ map, onPick }: { map: MapEngine; onPick: (p: Place) => vo
     setFound(null);
     setNote('');
   };
+  useBack(clear, !!(note || found?.length));
   return (
     <form className="place-search" role="search" onSubmit={search}>
       <div className="place-field">
