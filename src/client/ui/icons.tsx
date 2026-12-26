@@ -36,7 +36,7 @@ export function Icon({ name, size = 22, turn }: { name: IconName; size?: number;
   return (
     <svg
       className="icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="none"
-      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+      stroke="currentColor" strokeWidth="2.2" strokeLinecap="square" strokeLinejoin="miter"
       style={turn === undefined ? undefined : { transform: `rotate(${turn}deg)` }}
     >
       <path d={PATHS[name]} />

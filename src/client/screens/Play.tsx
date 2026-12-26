@@ -8,8 +8,8 @@ import type { MapEngine, Pip, Trail } from '../map/engine';
 import { net } from '../net';
 import { clock, metres, useClock } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { HoldButton, IconButton, Segmented, Sheet, toast, useClearance } from '../ui/kit';
-import { toggleTheme, useTheme } from '../ui/theme';
+import { Digits, HoldButton, IconButton, Segmented, Sheet, toast, useClearance } from '../ui/kit';
+import { statusBarOn, toggleTheme, useTheme } from '../ui/theme';
 
 const PITCH = 48;
 
@@ -24,8 +24,10 @@ interface Target {
 export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const { game, you, players, pings } = state;
   const { me, gps } = useMe();
+  const theme = useTheme();
   const now = useClock(500);
   const panel = useRef<HTMLDivElement>(null);
+  const hud = useRef<HTMLDivElement>(null);
   const [follow, setFollow] = useState(false);
   const [open, setOpen] = useState<'menu' | 'catch' | 'caught' | 'say' | null>(null);
   const [placing, setPlacing] = useState(false);
@@ -40,7 +42,21 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   useLayoutEffect(() => {
     map.setZone(game.zone, game.live);
   }, [map, state]);
-  useClearance(map, panel, 120, () => map.fitZone({ pitch: PITCH }));
+  // The map, tools and messages all sit below the scoreboard, whatever it is showing.
+  useLayoutEffect(() => {
+    const root = document.documentElement.style;
+    const watch = new ResizeObserver(() => root.setProperty('--hud', `${hud.current?.offsetHeight ?? 0}px`));
+    watch.observe(hud.current!);
+    return () => {
+      watch.disconnect();
+      root.removeProperty('--hud');
+    };
+  }, []);
+  useEffect(() => {
+    statusBarOn(you.role === 'hunter' ? 'light' : (theme === 'night') === runner ? 'light' : 'dark');
+    return () => statusBarOn(null);
+  }, [you.role, theme]);
+  useClearance(map, panel, 136, () => map.fitZone({ pitch: PITCH }));
 
   // Everyone this player may see, freshest knowledge first.
   const targets: Target[] = players
@@ -70,7 +86,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       );
     }
     if (you.lastPing) {
-      pips.push({ id: 'last', kind: 'ping', side: 'runner', label: 'Hunters saw you here', note: clock(now - you.lastPing.at), fresh: fade(you.lastPing.at) * 0.8, pulse: you.lastPing.at, lat: you.lastPing.lat, lng: you.lastPing.lng });
+      pips.push({ id: 'last', kind: 'ping', side: 'runner', label: 'Last ping', note: clock(now - you.lastPing.at), fresh: fade(you.lastPing.at) * 0.8, pulse: you.lastPing.at, lat: you.lastPing.lat, lng: you.lastPing.lng });
     }
     if (game.drop) {
       pips.push({ id: 'drop', kind: 'drop', side: 'runner', label: 'Supply drop', note: clock(game.drop.until - now), pulse: game.drop.at, lat: game.drop.lat, lng: game.drop.lng });
@@ -140,25 +156,28 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   return (
     <>
       <div className={`vignette ${you.outsideSince !== null ? 'out' : danger === 2 ? 'near' : ''}`} />
-      <div className="hud">
-        <div className="hud-row">
-          <div className={`side-chip side-${you.role}`}>
-            {you.role === 'hunter' ? 'Hunter' : runner ? 'Runner' : 'Watching'}
+      <div className="hud" ref={hud}>
+        <div className={`score side-${you.role}`}>
+          <div className="hud-row">
+            <span className={`side-chip side-${you.role}`}>{you.role === 'hunter' ? 'Hunter' : runner ? 'Runner' : 'Watching'}</span>
+            <span>{left} runner{left === 1 ? '' : 's'} left</span>
+            <IconButton icon="menu" label="Menu" onClick={() => setOpen('menu')} />
           </div>
-          <div className="left-chip">{left} runner{left === 1 ? '' : 's'} left</div>
-          <IconButton icon="menu" label="Menu" onClick={() => setOpen('menu')} />
-        </div>
-        <div className="board">
-          <div className={`cell ${deadline - now < 60_000 ? 'soon' : ''}`}>
-            <small>{hiding ? 'Head start' : 'Time left'}</small>
-            <b className="big">{clock(deadline - now)}</b>
+          <div className="board">
+            <div className={`clock ${deadline - now < 60_000 ? 'soon' : ''}`}>
+              {hiding && <small>Head start</small>}
+              <b><Digits>{clock(deadline - now)}</Digits></b>
+            </div>
+            <div>
+              <Fact label="Ping" soon={game.nextPing - now < 10_000}><Digits>{clock(game.nextPing - now)}</Digits></Fact>
+              {zone.stages > 0 && (
+                now < zone.start ? <Fact label="Zone closes" soon={zone.start - now < 10_000}><Digits>{clock(zone.start - now)}</Digits></Fact>
+                  : now < zone.end ? <Fact label="Zone" soon>closing</Fact>
+                  : <Fact label="Zone">final</Fact>
+              )}
+            </div>
           </div>
-          <Countdown label="Next ping" at={game.nextPing} now={now} span={game.settings.pingEvery * 1000} />
-          {zone.stages > 0 && (
-            now < zone.start ? <Countdown label="Zone closes" at={zone.start} now={now} span={zone.end - game.hideUntil} />
-              : now < zone.end ? <div className="cell soon"><small>Zone</small><b>Closing</b></div>
-              : <div className="cell"><small>Zone</small><b>Final</b></div>
-          )}
+          <i className="bar" style={{ transform: `scaleX(${Math.max(0, Math.min(1, (game.nextPing - now) / (game.settings.pingEvery * 1000)))})` }} />
         </div>
         {you.outsideSince !== null && (
           <div className="alarm" role="alert">
@@ -229,16 +248,12 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   );
 }
 
-function Countdown({ label, at, now, span }: { label: string; at: number; now: number; span: number }) {
-  const part = Math.max(0, Math.min(1, (at - now) / span));
-  return (
-    <div className={`cell ${at - now < 10_000 ? 'soon' : ''}`}>
-      <small>{label}</small>
-      <b>{clock(at - now)}</b>
-      <i className="bar" style={{ transform: `scaleX(${part})` }} />
-    </div>
-  );
+function Fact({ label, soon, children }: { label: string; soon?: boolean; children: React.ReactNode }) {
+  return <div className={`cell ${soon ? 'soon' : ''}`}><small>{label}</small><b>{children}</b></div>;
 }
+
+/** Wider as it gets nearer, so closeness can be felt without reading the number. */
+const looming = (m: number) => ({ fontStretch: `${Math.round(66 + 44 * Math.max(0, 1 - m / 250))}%` });
 
 function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDecoy, onCaught }: {
   state: StateMsg; me: LatLng | null; now: number; nearest: Target | null; danger: number; hiding: boolean;
@@ -251,7 +266,7 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDec
       <div className={`readout danger-${danger}`}>
         <div>
           <small>{nearest && !nearest.live ? `Hunter, ${clock(now - nearest.when)} ago` : 'Nearest hunter'}</small>
-          <b>{me && nearest ? <><Icon name="arrow" turn={bearing(me, nearest.at) - bearingOf} /> {metres(distance(me, nearest.at))}</> : 'Unknown'}</b>
+          <b style={me && nearest ? looming(distance(me, nearest.at)) : undefined}>{me && nearest ? <><Icon name="arrow" size={30} turn={bearing(me, nearest.at) - bearingOf} /> {metres(distance(me, nearest.at))}</> : 'Unknown'}</b>
         </div>
         <div>
           <small>{edge !== null && edge < 0 ? 'Outside zone by' : 'Zone edge'}</small>
@@ -287,7 +302,7 @@ function HunterPanel({ state, me, now, targets, hiding, bearingOf, onPick, onCat
               <li key={t.p.id}>
                 <button type="button" className={t.live ? 'exposed' : ''} onClick={() => onPick(t.at)}>
                   <b>{t.p.name}</b>
-                  <span>{me && <Icon name="arrow" size={16} turn={bearing(me, t.at) - bearingOf} />}{me ? metres(distance(me, t.at)) : 'On map'}</span>
+                  <span style={me ? looming(distance(me, t.at)) : undefined}>{me && <Icon name="arrow" size={22} turn={bearing(me, t.at) - bearingOf} />}{me ? metres(distance(me, t.at)) : 'On map'}</span>
                   <small>{t.live ? 'Live now' : t.p.lost ? 'Signal lost' : `${clock(now - t.when)} ago`}</small>
                 </button>
               </li>
@@ -423,7 +438,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
         {[...players].sort((a, b) => order[a.role] - order[b.role]).map((p) => {
           const about = p.bot ? 'Bot' : !p.online ? 'Offline' : p.lost ? 'Signal lost' : p.catches ? `${p.catches} caught` : '';
           const row = <>
-            <span className={`avatar side-${p.role}`}>{p.bot ? <Icon name="bot" size={18} /> : [...p.name][0].toUpperCase()}</span>
+            <i className={`mark ${p.role}`} />
             <span className="who"><b>{p.name}{p.id === you.id && ' (you)'}</b>{about && <small>{about}</small>}</span>
             <span className={`pin side-${p.role}`}>{p.role === 'out' ? 'Out' : p.role === 'hunter' ? 'Hunter' : 'Runner'}</span>
           </>;

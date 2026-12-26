@@ -17,8 +17,8 @@ interface Agent {
 }
 
 const COLOURS = {
-  day: { ground: '#dfe5f0', block: '#eef1f7', park: '#cbe8d3', water: '#b4d6f5', road: '#ffffff', hunter: '#f5333f', runner: '#1f5bff', out: 'rgba(26,33,69,.30)', case: '#10162f' },
-  night: { ground: '#0c1024', block: '#161d42', park: '#13343a', water: '#081d44', road: '#2a3463', hunter: '#ff5a5f', runner: '#5c8dff', out: 'rgba(3,5,15,.62)', case: '#0a0e24' },
+  day: { paper: '#ffffff', block: '#fff3d6', built: '#a39c93', park: '#ffd873', wood: '#8fd19b', water: '#6cc3ee', road: '#ffffff', kerb: '#b8a48b', hunter: '#ff5a1f', runner: '#111111', course: '#c4007a' },
+  night: { paper: '#0e0e0e', block: '#1f1e1a', built: '#3a3832', park: '#4a3f14', wood: '#17402a', water: '#0f4a6e', road: '#45413a', kerb: '#0e0e0e', hunter: '#ff5a1f', runner: '#ffffff', course: '#ff5cbc' },
 };
 const ROUND = 26;
 
@@ -28,7 +28,7 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
   let w = 0, h = 0, frame = 0, last = performance.now(), clock = 0, nextPing = 2.5;
   let nodes: Node[] = [];
   let cols = 0, rows = 0;
-  let blocks: { p: [number, number][]; kind: 'block' | 'park' | 'water' }[] = [];
+  let blocks: { p: [number, number][]; kind: 'block' | 'park' | 'wood' | 'water'; built: [number, number][] | null }[] = [];
   let agents: Agent[] = [];
   let pings: { x: number; y: number; age: number }[] = [];
   let zone = { x: 0, y: 0, r0: 0, r1: 0 };
@@ -68,9 +68,17 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
         if (i + 1 < cols && j + 1 < rows) {
           const q = [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)].map((n) => nodes[n]);
           const inPark = Math.abs(i - parkAt[0]) < 1.5 && Math.abs(j - parkAt[1]) < 1;
+          const kind = inPark ? (rnd() < 0.4 ? 'wood' : 'park') : rnd() < 0.09 ? 'park' : rnd() < 0.05 ? 'water' : 'block';
+          const mid = [(q[0].x + q[2].x) / 2, (q[0].y + q[2].y) / 2];
+          const k = 0.45 + rnd() * 0.2;
+          // Each block is built up on one side, so the corners stay open like real streets.
+          const lean = [(rnd() - 0.5) * 12, (rnd() - 0.5) * 12];
           blocks.push({
             p: q.map((n) => [n.x, n.y]),
-            kind: inPark ? 'park' : rnd() < 0.07 ? 'park' : rnd() < 0.03 ? 'water' : 'block',
+            kind,
+            built: kind === 'block'
+              ? q.map((n) => [mid[0] + (n.x - mid[0]) * k + lean[0], mid[1] + (n.y - mid[1]) * k + lean[1]])
+              : null,
           });
         }
       }
@@ -86,8 +94,8 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
     clock = 0;
     nextPing = 2.5;
     pings = [];
-    const reach = Math.min(w, h * 1.25) * 0.5;
-    zone = { x: w / 2, y: h / 2, r0: reach * 0.94, r1: reach * 0.3 };
+    const reach = Math.min(w, h) * 0.5;
+    zone = { x: w / 2, y: h / 2, r0: reach * 0.95, r1: reach * 0.4 };
     const inside = nodes.map((_, i) => i).filter((i) => out(nodes[i].x, nodes[i].y, zone.r0 * 0.85) < 0);
     agents = Array.from({ length: Math.min(9, inside.length) }, (_, i) => {
       const at = inside[Math.floor(rnd() * inside.length)];
@@ -159,20 +167,37 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
     if (clock > ROUND || !agents.some((a) => !a.hunter)) if (clock > 8) reset();
   }
 
+  const trace = (p: [number, number][]) => {
+    g.beginPath();
+    p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.closePath();
+  };
+  const disc = (x: number, y: number, r: number) => {
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+  };
+
   function draw() {
     const c = COLOURS[theme()];
-    g.fillStyle = c.ground;
+    const r = radius();
+    g.globalAlpha = 1;
+    g.fillStyle = c.paper;
     g.fillRect(0, 0, w, h);
-    g.lineJoin = 'round';
+
+    // The map exists only inside the zone. Everything else is blank paper.
+    g.save();
+    disc(zone.x, zone.y, r);
+    g.clip();
     for (const b of blocks) {
-      g.beginPath();
-      b.p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-      g.closePath();
+      trace(b.p);
       g.fillStyle = c[b.kind];
       g.fill();
+      if (!b.built) continue;
+      trace(b.built);
+      g.fillStyle = c.built;
+      g.fill();
     }
-    g.strokeStyle = c.road;
-    g.lineWidth = 8;
+    g.lineCap = g.lineJoin = 'round';
     g.beginPath();
     nodes.forEach((n, i) => {
       for (const j of n.to) {
@@ -181,67 +206,51 @@ export function startChase(canvas: HTMLCanvasElement, theme: () => Theme): () =>
         g.lineTo(nodes[j].x, nodes[j].y);
       }
     });
+    g.strokeStyle = c.kerb;
+    g.lineWidth = 11;
     g.stroke();
+    g.strokeStyle = c.road;
+    g.lineWidth = 9;
+    g.stroke();
+    g.restore();
 
-    const r = radius();
-    g.fillStyle = c.out;
-    g.beginPath();
-    g.rect(0, 0, w, h);
-    g.arc(zone.x, zone.y, r, 0, Math.PI * 2, true);
-    g.fill();
-    g.lineWidth = 6;
-    g.strokeStyle = c.case;
-    g.beginPath();
-    g.arc(zone.x, zone.y, r, 0, Math.PI * 2);
-    g.stroke();
-    g.lineWidth = 3;
-    g.strokeStyle = '#ffc400';
+    disc(zone.x, zone.y, r);
+    g.lineWidth = 4.5;
+    g.strokeStyle = c.course;
     g.stroke();
 
     for (const p of pings) {
+      const k = Math.min(1, p.age / 0.5);
+      g.globalAlpha = Math.max(0, 1 - p.age / 3.2);
       g.strokeStyle = c.runner;
-      for (const lag of [0, 0.35]) {
-        const k = (p.age - lag) / 1.5;
-        if (k <= 0 || k >= 1) continue;
-        g.globalAlpha = 1 - k;
-        g.lineWidth = 2.5;
-        g.beginPath();
-        g.arc(p.x, p.y, 6 + k * 38, 0, Math.PI * 2);
-        g.stroke();
-      }
+      g.lineWidth = 3;
+      disc(p.x, p.y, 30 - 18 * k * (2 - k));
+      g.stroke();
     }
     for (const a of agents) {
       const colour = a.hunter ? c.hunter : c.runner;
       g.strokeStyle = colour;
-      g.lineCap = 'round';
+      g.lineCap = 'butt';
       a.trail.forEach(([x, y], i) => {
         if (!i) return;
-        g.globalAlpha = (i / a.trail.length) * 0.5;
-        g.lineWidth = 2 + (i / a.trail.length) * 5;
+        g.globalAlpha = i / a.trail.length;
+        g.lineWidth = 3;
         g.beginPath();
         g.moveTo(...a.trail[i - 1]);
         g.lineTo(x, y);
         g.stroke();
       });
       g.globalAlpha = 1;
-      if (a.flash) {
-        g.globalAlpha = a.flash;
-        g.fillStyle = c.hunter;
-        g.beginPath();
-        g.arc(a.x, a.y, 10 + (0.9 - a.flash) * 46, 0, Math.PI * 2);
-        g.fill();
-        g.globalAlpha = 1;
+      const size = 8 + a.flash * 16;
+      for (const [grow, fill] of [[3, c.paper], [0, colour]] as const) {
+        g.fillStyle = fill;
+        if (a.hunter) g.fillRect(a.x - size - grow, a.y - size - grow, (size + grow) * 2, (size + grow) * 2);
+        else {
+          disc(a.x, a.y, size + grow);
+          g.fill();
+        }
       }
-      g.fillStyle = '#fff';
-      g.beginPath();
-      g.arc(a.x, a.y, 9.5, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = colour;
-      g.beginPath();
-      g.arc(a.x, a.y, 6.5, 0, Math.PI * 2);
-      g.fill();
     }
-    g.globalAlpha = 1;
   }
 
   function loop(t: number) {

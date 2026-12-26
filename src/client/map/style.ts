@@ -2,18 +2,19 @@ import type { StyleSpecification } from 'maplibre-gl';
 
 export type Theme = 'day' | 'night';
 
+/** Orienteering colours: yellow is open ground, green is trees, grey is built, blue is wet. */
 const INK = {
   day: {
-    ground: '#e8ecf4', built: '#e2e7f1', green: '#cbe8d3', wood: '#b9dfc4', sand: '#f3ead2',
-    water: '#b4d6f5', waterLine: '#a3caee', pitch: '#bfe3c9',
-    road: '#ffffff', roadMain: '#ffffff', casing: '#d0d7e6', path: '#ffffff', rail: '#c3cbdc',
-    building: '#d3daea', buildingTop: '#dbe1ee', label: '#4a5578', halo: '#f2f5fa', place: '#10162f', waterLabel: '#4f83b5',
+    ground: '#fff3d6', built: '#fdf0dc', green: '#ffd873', wood: '#8fd19b', sand: '#ffe9b0',
+    water: '#6cc3ee', waterLine: '#1f86c4', pitch: '#ffcb45',
+    road: '#ffffff', roadMain: '#ffffff', casing: '#b8a48b', path: '#3b342b', rail: '#3b342b',
+    building: '#a39c93', buildingTop: '#8c857c', label: '#3b342b', halo: '#fff9ea', place: '#111111', waterLabel: '#0d5f91',
   },
   night: {
-    ground: '#0f1430', built: '#121839', green: '#13343a', wood: '#123039', sand: '#2a2a3d',
-    water: '#081d44', waterLine: '#0b2757', pitch: '#174047',
-    road: '#2a3463', roadMain: '#3a4680', casing: '#0a0e24', path: '#28315c', rail: '#262e54',
-    building: '#1f2850', buildingTop: '#252f5c', label: '#9aa6d3', halo: '#0f1430', place: '#e6eaff', waterLabel: '#5d8fd1',
+    ground: '#1b1a17', built: '#1d1c19', green: '#3f3612', wood: '#17402a', sand: '#38321f',
+    water: '#0f4a6e', waterLine: '#2577a5', pitch: '#4f4312',
+    road: '#45413a', roadMain: '#575148', casing: '#0e0e0e', path: '#99917f', rail: '#6d675c',
+    building: '#34322d', buildingTop: '#46433d', label: '#cbc3b3', halo: '#171613', place: '#ffffff', waterLabel: '#8fcdf0',
   },
 };
 
@@ -47,10 +48,11 @@ export function mapStyle(theme: Theme): StyleSpecification {
       { id: 'wood', type: 'fill', source: src, 'source-layer': 'landcover', filter: cls('wood'), paint: { 'fill-color': c.wood, 'fill-opacity': 0.8 } },
       { id: 'pitch', type: 'fill', source: src, 'source-layer': 'landuse', filter: cls('pitch', 'track', 'stadium'), paint: { 'fill-color': c.pitch } },
       { id: 'water', type: 'fill', source: src, 'source-layer': 'water', filter: ['!=', ['get', 'brunnel'], 'tunnel'], paint: { 'fill-color': c.water } },
+      { id: 'shore', type: 'line', source: src, 'source-layer': 'water', filter: ['!=', ['get', 'brunnel'], 'tunnel'], paint: { 'line-color': c.waterLine, 'line-width': width([13, 0.6], [18, 2.5]) } },
       { id: 'waterway', type: 'line', source: src, 'source-layer': 'waterway', filter: ['!=', ['get', 'brunnel'], 'tunnel'], layout: round, paint: { 'line-color': c.waterLine, 'line-width': width([12, 1], [18, 6]) } },
-      { id: 'pier', type: 'fill', source: src, 'source-layer': 'transportation', filter: ['all', ['==', ['geometry-type'], 'Polygon'], cls('pier', 'path')], paint: { 'fill-color': c.path } },
+      { id: 'pier', type: 'fill', source: src, 'source-layer': 'transportation', filter: ['all', ['==', ['geometry-type'], 'Polygon'], cls('pier', 'path')], paint: { 'fill-color': c.road } },
       { id: 'rail', type: 'line', source: src, 'source-layer': 'transportation', filter: cls('rail', 'transit'), paint: { 'line-color': c.rail, 'line-width': width([13, 0.6], [18, 3]) } },
-      { id: 'path', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 13.5, filter: ['all', ['==', ['geometry-type'], 'LineString'], cls('path')], layout: round, paint: { 'line-color': c.path, 'line-width': width([14, 0.8], [18, 4]), 'line-opacity': theme === 'day' ? 0.95 : 0.9 } },
+      { id: 'path', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 13.5, filter: ['all', ['==', ['geometry-type'], 'LineString'], cls('path')], paint: { 'line-color': c.path, 'line-width': width([14, 0.9], [18, 2.6]), 'line-dasharray': [3, 1.6] } },
       { id: 'minor-case', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 14, filter: cls(...minor), layout: round, paint: { 'line-color': c.casing, 'line-width': width([14, 2.5], [18, 15]) } },
       { id: 'mid-case', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 11, filter: cls(...mid), layout: round, paint: { 'line-color': c.casing, 'line-width': width([11, 1.5], [14, 5], [18, 22]) } },
       { id: 'major-case', type: 'line', source: src, 'source-layer': 'transportation', minzoom: 7, filter: cls(...major), layout: round, paint: { 'line-color': c.casing, 'line-width': width([7, 1], [14, 7.5], [18, 28]) } },
@@ -64,7 +66,7 @@ export function mapStyle(theme: Theme): StyleSpecification {
           'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, c.building, 40, c.buildingTop],
           'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, ['*', 0.7, ['coalesce', ['get', 'render_height'], 6]]],
           'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, ['*', 0.7, ['coalesce', ['get', 'render_min_height'], 0]]],
-          'fill-extrusion-opacity': theme === 'day' ? 0.85 : 0.9,
+          'fill-extrusion-opacity': 1,
         },
       },
       {

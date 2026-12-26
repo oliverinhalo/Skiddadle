@@ -40,6 +40,11 @@ export function Toasts() {
   );
 }
 
+/** A clock whose digits roll as they change. */
+export function Digits({ children }: { children: string }) {
+  return <span className="digits">{[...children].map((c, i) => <i key={`${children.length - i}${c}`}>{c}</i>)}</span>;
+}
+
 // ---- controls --------------------------------------------------------------------
 
 export function Stepper({ label, value, shown, steps, onChange, disabled }: {
@@ -178,7 +183,7 @@ export function QrCode({ text }: { text: string }) {
   return (
     <svg className="qr" viewBox={`-3 -3 ${size + 6} ${size + 6}`} role="img" aria-label="QR code to join this game" shapeRendering="crispEdges">
       <rect x="-3" y="-3" width={size + 6} height={size + 6} fill="#fff" />
-      <path d={path} fill="#10162f" />
+      <path d={path} fill="#111" />
     </svg>
   );
 }

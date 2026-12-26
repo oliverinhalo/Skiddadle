@@ -2,6 +2,8 @@
 
 Real-world hide and seek on a live map. One person starts a game and shares a five-letter code. Friends join from any phone, the host draws the zone, and the hunt is on.
 
+![Home, lobby, hunter, runner at night, and results](docs/screens.png)
+
 - **Runners** see the hunters live, and try to outlast the clock.
 - **Hunters** get a frozen snapshot of every runner at each ping, and nothing in between.
 - **The zone** is a circle or any shape you tap out, and it keeps shrinking. Stay outside too long and hunters see you live.
@@ -58,7 +60,7 @@ If a test fails, nothing is published and the old version stays up. A game in pr
 
 The website works everywhere. The apps add one thing: they keep sharing your location with the screen off. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
 
-**Android.** Open the website on the phone and tap **Get the Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store.
+**Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store.
 
 **iPhone.** Use Safari, then **Share > Add to Home Screen**. The real app needs a Mac with Xcode and an Apple developer account:
 

@@ -38,7 +38,7 @@ export function ZoneEditor({ map, zone, near, onSave, onCancel }: {
   useLayoutEffect(() => {
     if (mode === 'circle' || points.length >= 3) map.setZone(draft);
   }, []);
-  useClearance(map, panel, 124, () => map.fitZone());
+  useClearance(map, panel, 66, () => map.fitZone());
 
   useEffect(() => {
     map.setZone(mode === 'polygon' && points.length < 3 ? null : draft);
@@ -82,12 +82,12 @@ export function ZoneEditor({ map, zone, near, onSave, onCancel }: {
           map.fitZone();
         } else map.goTo(p, 15.5);
       }} />
-      <div className="editor-tip">
-        {mode === 'circle' ? 'Tap the map to move the circle' : points.length < 3 ? 'Tap the map to add corners' : 'Drag corners to adjust, or tap to add more'}
-      </div>
       <div ref={panel} className="panel editor">
         <Segmented label="Zone shape" value={mode} onChange={setMode}
           options={[{ value: 'circle', label: 'Circle' }, { value: 'polygon', label: 'Tap out a shape' }]} />
+        <div className="editor-tip">
+          {mode === 'circle' ? 'Tap the map to move the circle' : points.length < 3 ? 'Tap the map to add corners' : 'Drag corners to adjust, or tap to add more'}
+        </div>
         <div className="editor-tools">
           {mode === 'circle' ? (
             <label className="slider">
@@ -99,7 +99,7 @@ export function ZoneEditor({ map, zone, near, onSave, onCancel }: {
                   setCircle((c) => ({ ...c, radius: r < 200 ? Math.round(r / 5) * 5 : Math.round(r / 25) * 25 }));
                 }}
                 onPointerUp={() => map.fitZone()} onKeyUp={() => map.fitZone()} />
-              <output>{metres(size)} across</output>
+              <output>{metres(size)}<small>across</small></output>
             </label>
           ) : (
             <div className="shape-tools">

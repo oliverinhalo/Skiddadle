@@ -57,8 +57,9 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
 async function friends() {
   const ada = await phone('ada');
   await ada.goto(SITE);
+  await ada.press('Start a game');
   await ada.getByLabel('Your name').fill('Ada');
-  await ada.press('Start a new game');
+  await ada.press('Make the game');
   await ada.locator('.big-code').waitFor();
   const code = new URL(ada.url()).pathname.slice(1);
 
@@ -77,8 +78,9 @@ async function friends() {
 
   const cat = await phone('cat', { at: metres(-60, 40) });
   await cat.goto(SITE);
-  await cat.getByLabel('Your name').fill('Cat');
+  await cat.press('Join with a code');
   await cat.getByLabel('Game code').fill(code.toLowerCase());
+  await cat.getByLabel('Your name').fill('Cat');
   await cat.press('Join', { exact: true });
   await cat.locator('.waiting-line').waitFor();
 
@@ -154,7 +156,7 @@ async function layouts() {
       const spill = await page.evaluate(() => {
         const wide = [...document.querySelectorAll('button, input, h1, h2, p, output')].filter((e) => {
           const r = e.getBoundingClientRect();
-          return r.width && !e.closest('.targets, .map') && (r.left < -1 || r.right > innerWidth + 1);
+          return r.width && !e.closest('.targets, .map, .wordmark') && (r.left < -1 || r.right > innerWidth + 1);
         });
         return wide.map((e) => e.className || e.textContent);
       });
@@ -162,6 +164,7 @@ async function layouts() {
     };
     await page.goto(SITE);
     await fits('home');
+    await page.screenshot({ path: `${SHOTS}/home-${viewport.width}.png` });
     await page.press('Play against bots');
     await page.getByText(/^Zone set/).waitFor();
     await page.getByRole('button', { name: /More rules/ }).click();
@@ -199,7 +202,7 @@ async function updates() {
   await page.press('Menu');
   await page.press('Leave game');
   await page.press('Yes, leave');
-  await page.getByLabel('Your name').waitFor();
+  await page.getByRole('button', { name: 'Start a game' }).waitFor();
   await page.clock.fastForward('00:30');
   await page.waitForTimeout(1500);
   assert.equal(loads, 2, 'the page did not move to the new version');

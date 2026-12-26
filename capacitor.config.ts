@@ -17,7 +17,7 @@ const config: CapacitorConfig = {
   appId: 'app.skiddadle',
   appName: 'Skiddadle',
   webDir: 'app-shell',
-  backgroundColor: '#10162f',
+  backgroundColor: '#ff5a1f',
   server: { url, errorPath: 'index.html' },
   android: {
     // Without this, location updates stop after five minutes in the background.

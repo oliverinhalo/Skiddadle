@@ -55,23 +55,20 @@ export const RANGES = {
   powerups: [0, 5],
 } as const satisfies Partial<Record<keyof Settings, readonly [number, number]>>;
 
-export const PRESETS: { id: string; name: string; blurb: string; settings: Partial<Settings> }[] = [
+export const PRESETS: { id: string; name: string; settings: Partial<Settings> }[] = [
   {
     id: 'classic',
     name: 'Classic',
-    blurb: '30 min, pings every 2 min',
     settings: { duration: 30, pingEvery: 120, headStart: 120, shrinks: 4, finalPct: 15 },
   },
   {
     id: 'blitz',
     name: 'Blitz',
-    blurb: '10 min, pings every 30 sec',
     settings: { duration: 10, pingEvery: 30, headStart: 45, shrinks: 3, finalPct: 15 },
   },
   {
     id: 'epic',
     name: 'Epic',
-    blurb: '90 min, pings every 5 min',
     settings: { duration: 90, pingEvery: 300, headStart: 300, shrinks: 6, finalPct: 10 },
   },
 ];

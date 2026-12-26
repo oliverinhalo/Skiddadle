@@ -32,7 +32,7 @@ if (existsSync(res)) {
 }
 const ios = 'ios/App/App/Assets.xcassets';
 if (existsSync(ios)) {
-  await sharp(Buffer.from(square), { density: 300 }).resize(1024, 1024).flatten({ background: '#10162f' }).png()
+  await sharp(Buffer.from(square), { density: 300 }).resize(1024, 1024).flatten({ background: '#ff5a1f' }).png()
     .toFile(`${ios}/AppIcon.appiconset/AppIcon-512@2x.png`);
   for (const file of readdirSync(`${ios}/Splash.imageset`).filter((f) => f.endsWith('.png'))) {
     await splash(2732, 2732, `${ios}/Splash.imageset/${file}`);
@@ -42,6 +42,6 @@ if (existsSync(ios)) {
 async function splash(width, height, file) {
   const size = Math.round(Math.min(width, height) * 0.3);
   const icon = await sharp(Buffer.from(art(1)), { density: 300 }).resize(size, size).png().toBuffer();
-  await sharp({ create: { width, height, channels: 3, background: '#10162f' } })
+  await sharp({ create: { width, height, channels: 3, background: '#ff5a1f' } })
     .composite([{ input: icon }]).png().toFile(file);
 }

@@ -13,6 +13,7 @@ import { Icon } from '../ui/icons';
 import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, toast, useClearance } from '../ui/kit';
 import { toggleTheme, useTheme } from '../ui/theme';
 import { roughly } from './Game';
+import { NameForm } from './Home';
 import { ZoneEditor } from './ZoneEditor';
 
 const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
@@ -95,17 +96,17 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   return (
     <>
       <div className="corner">
+        <IconButton icon="back" label="Leave game" onClick={() => setLeaving(true)} />
         <IconButton icon={theme === 'night' ? 'sun' : 'moon'} label={theme === 'night' ? 'Day colours' : 'Night colours'} onClick={toggleTheme} />
       </div>
       <LobbyPanel map={map} panel={panel}>
-        <header className="lobby-head">
-          <IconButton icon="back" label="Leave game" onClick={() => setLeaving(true)} />
+        <header>
           {game.practice ? <h1 className="practice-title">Practice game</h1> : (
             <button type="button" className="big-code" aria-label={`Game code ${[...game.code].join(' ')}. Copy link.`}
               onClick={async () => {
                 await navigator.clipboard?.writeText(joinLink(game.code)).then(() => toast('Link copied'), () => {});
               }}>
-              {[...game.code].map((c, i) => <span key={i}>{c}</span>)}
+              {[...game.code].map((c, i) => <span key={i} style={{ '--i': i } as React.CSSProperties}>{c}</span>)}
             </button>
           )}
         </header>
@@ -117,7 +118,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
               if (how === 'copied') toast('Link copied. Paste it in your group chat.');
               if (how === 'failed') toast(`Tell everyone the code: ${game.code}`);
             }}><Icon name="share" /> Invite</button>
-            <button type="button" className="button" onClick={() => setQr(true)}><Icon name="qr" /> Show QR code</button>
+            <button type="button" className="button" onClick={() => setQr(true)}><Icon name="qr" /> QR code</button>
           </div>
         )}
 
@@ -148,8 +149,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
             <p>{blocker ?? (!game.practice && waiting.length
               ? `${waiting.map((p) => (p.id === you.id ? 'You' : p.name)).slice(0, 3).join(', ')}${waiting.length > 3 ? ` and ${waiting.length - 3} more` : ''} still ${waiting.length === 1 && waiting[0].id !== you.id ? 'needs' : 'need'} to turn on location.`
               : 'Everyone is ready.')}</p>
-            <button type="button" className="button primary" disabled={!!blocker} onClick={() => net.send({ t: 'start' })}>
-              Start the game
+            <button type="button" className="slab go" disabled={!!blocker} onClick={() => net.send({ t: 'start' })}>
+              Start the game <Icon name="arrow" size={28} turn={90} />
             </button>
           </footer>
         )}
@@ -211,6 +212,7 @@ function Players({ state }: { state: StateMsg }) {
   const { game, you, players } = state;
   const bots = players.filter((p) => p.bot).length;
   const [removing, setRemoving] = useState<PublicPlayer | null>(null);
+  const [naming, setNaming] = useState(false);
   return (
     <section>
       <h2>Players <span className="count">{players.length}</span></h2>
@@ -218,9 +220,11 @@ function Players({ state }: { state: StateMsg }) {
       <ul className="players">
         {players.map((p) => (
           <li key={p.id} className={p.online ? '' : 'away'}>
-            <span className={`avatar pin-${p.pin}`}>{p.bot ? <Icon name="bot" size={18} /> : [...p.name][0].toUpperCase()}</span>
+            <i className={`mark ${p.pin}`} />
             <span className="who">
-              <b>{p.name}{p.id === you.id && ' (you)'}</b>
+              {p.id === you.id
+                ? <button type="button" className="edit" aria-label={`${p.name}, you. Change your name.`} onClick={() => setNaming(true)}><b>{p.name} (you)</b></button>
+                : <b>{p.name}</b>}
               <small>
                 {p.id === game.hostId ? 'Host · ' : ''}
                 {p.bot ? 'Bot' : !p.online ? 'Away' : game.practice ? 'Ready' : p.gps === 'ok' ? 'Location on' : p.gps === 'denied' ? 'Location blocked' : 'Location off'}
@@ -240,6 +244,11 @@ function Players({ state }: { state: StateMsg }) {
       </ul>
       {you.host && game.practice && (
         <Stepper label="Bots" value={bots} shown={String(bots)} steps={upTo(1, 8)} onChange={(n) => net.send({ t: 'bots', n })} />
+      )}
+      {naming && (
+        <Sheet title="Change your name" onClose={() => setNaming(false)}>
+          <NameForm action="Save" onDone={(name) => { net.send({ t: 'name', name }); setNaming(false); }} />
+        </Sheet>
       )}
       {removing && (
         <Sheet title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
@@ -263,7 +272,7 @@ function Rules({ settings: s, playerCount }: { settings: Settings; playerCount: 
       <div className="presets">
         {PRESETS.map((p) => (
           <button key={p.id} type="button" aria-pressed={p === active} onClick={() => { play('tap'); set(p.settings); }}>
-            <b>{p.name}</b><small>{p.blurb}</small>
+            <b>{p.name}</b><em>{p.settings.duration}</em><small>minutes, ping every {seconds(p.settings.pingEvery!)}</small>
           </button>
         ))}
       </div>

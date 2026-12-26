@@ -118,7 +118,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
         : `Caught at ${clock(survived(p))}${by ? ` by ${by}` : ''}`;
     return (
       <li key={p.id}>
-        <span className={`avatar side-${p.startRole}`}>{[...p.name][0].toUpperCase()}</span>
+        <i className={`mark ${p.startRole}`} />
         <span className="who">
           <b>{p.name}{p.id === you.id && ' (you)'}</b>
           <small>{fate}{p.startRole === 'runner' && p.catches ? `, then caught ${p.catches}` : ''}</small>
@@ -152,7 +152,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
       </section>
       <p className="hint">Locations from this game are deleted within 6 hours.</p>
       <footer className="start-bar">
-        {you.host ? <button type="button" className="button primary" onClick={() => net.send({ t: 'again' })}>Play again</button>
+        {you.host ? <button type="button" className="slab go" onClick={() => net.send({ t: 'again' })}>Play again</button>
           : <p>Stay here to play again when the host is ready.</p>}
         <button type="button" className="button" onClick={() => net.leave()}>Leave</button>
       </footer>

@@ -8,13 +8,23 @@ const subs = new Set<() => void>();
 
 const current = (): Theme => choice ?? (dark.matches ? 'night' : 'day');
 
+/** What the clock and battery sit on in the apps, when it is not the plain background. */
+let under: 'light' | 'dark' | null = null;
+export function statusBarOn(shade: typeof under) {
+  under = shade;
+  paintStatusBar();
+}
+function paintStatusBar() {
+  if (!native) return;
+  const dark = under ? under === 'dark' : current() === 'night';
+  void import('@capacitor/status-bar').then(({ StatusBar, Style }) =>
+    StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light }),
+  ).catch(() => {});
+}
+
 function apply() {
   document.documentElement.dataset.theme = current();
-  if (native) {
-    void import('@capacitor/status-bar').then(({ StatusBar, Style }) =>
-      StatusBar.setStyle({ style: current() === 'night' ? Style.Dark : Style.Light }),
-    ).catch(() => {});
-  }
+  paintStatusBar();
   subs.forEach((fn) => fn());
 }
 dark.addEventListener('change', apply);

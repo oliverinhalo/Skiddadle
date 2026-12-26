@@ -46,8 +46,10 @@ export interface Trail {
   kind: 'pings' | 'track';
 }
 
-const SIDE = { hunter: { day: '#f5333f', night: '#ff5a5f' }, runner: { day: '#1f5bff', night: '#5c8dff' } };
-const EDGE = '#ffc400';
+const SIDE = { hunter: { day: '#ff5a1f', night: '#ff5a1f' }, runner: { day: '#111111', night: '#ffffff' } };
+/** The course is always drawn over the map in magenta. */
+const COURSE = { day: '#c4007a', night: '#ff5cbc' };
+const PAPER = { day: '#ffffff', night: '#0e0e0e' };
 const GLIDE = 1000;
 const EMPTY = { type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection;
 const ring = (points: LatLng[]) => {
@@ -118,16 +120,13 @@ export class MapEngine {
 
   private dress() {
     const { map, theme } = this;
-    map.addImage('hatch', hatch(theme), { pixelRatio: 2 });
     for (const id of ['outside', 'edge', 'next', 'trails']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.02 });
     const under = map.getLayer('street-name') ? 'street-name' : undefined;
-    map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': theme === 'day' ? '#1a2145' : '#03050f', 'fill-opacity': theme === 'day' ? 0.32 : 0.58 } }, under);
-    map.addLayer({ id: 'outside-hatch', type: 'fill', source: 'outside', paint: { 'fill-pattern': 'hatch' } }, under);
-    map.addLayer({ id: 'next-fill', type: 'fill', source: 'next', paint: { 'fill-color': theme === 'day' ? '#ffffff' : '#a9b8ff', 'fill-opacity': theme === 'day' ? 0.28 : 0.08 } }, under);
-    map.addLayer({ id: 'edge-glow', type: 'line', source: 'edge', paint: { 'line-color': EDGE, 'line-width': 14, 'line-blur': 12, 'line-opacity': theme === 'day' ? 0.55 : 0.7 } });
-    map.addLayer({ id: 'edge-case', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': theme === 'day' ? '#10162f' : '#0a0e24', 'line-width': 6 } });
-    map.addLayer({ id: 'edge', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': EDGE, 'line-width': 3.5 } });
-    map.addLayer({ id: 'next', type: 'line', source: 'next', layout: { 'line-join': 'round' }, paint: { 'line-color': theme === 'day' ? '#10162f' : '#ffffff', 'line-width': 2, 'line-dasharray': [2, 2], 'line-opacity': 0.75 } });
+    // Out of bounds is simply off the map: it fades back to blank paper.
+    map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': PAPER[theme], 'fill-opacity': theme === 'day' ? 0.8 : 0.78 } }, under);
+    map.addLayer({ id: 'edge-case', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': PAPER[theme], 'line-width': 9 } });
+    map.addLayer({ id: 'edge', type: 'line', source: 'edge', layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 4.5 } });
+    map.addLayer({ id: 'next', type: 'line', source: 'next', layout: { 'line-join': 'round' }, paint: { 'line-color': COURSE[theme], 'line-width': 2.5, 'line-dasharray': [3, 2] } });
     const colour = ['match', ['get', 'side'], 'hunter', SIDE.hunter[theme], SIDE.runner[theme]] as never;
     map.addLayer({ id: 'tracks', type: 'line', source: 'trails', filter: ['==', ['get', 'kind'], 'track'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': colour, 'line-width': 3, 'line-opacity': 0.65 } });
     map.addLayer({ id: 'ping-trail', type: 'line', source: 'trails', filter: ['==', ['get', 'kind'], 'pings'], layout: { 'line-cap': 'round' }, paint: { 'line-color': colour, 'line-width': 2.5, 'line-dasharray': [0.1, 2.2], 'line-opacity': 0.8 } });
@@ -360,21 +359,3 @@ export class MapEngine {
     return 100 / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
   }
 }
-
-/** Diagonal stripes for out of bounds, so it reads as closed without relying on colour. */
-function hatch(theme: Theme) {
-  const n = 24;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = n;
-  const g = canvas.getContext('2d')!;
-  g.strokeStyle = theme === 'day' ? 'rgba(16,22,47,.16)' : 'rgba(150,168,255,.10)';
-  g.lineWidth = 4;
-  for (const o of [-n, 0, n]) {
-    g.beginPath();
-    g.moveTo(o - 4, n + 4);
-    g.lineTo(o + n + 4, -4);
-    g.stroke();
-  }
-  return g.getImageData(0, 0, n, n);
-}
-
