@@ -20,11 +20,13 @@ const PINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1
 const HEAD_STARTS = [0, 15, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900];
 const GRACES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 const SIZES = [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80];
+/** "Ada, Ben and Cat", for reading as part of a sentence. */
+const listed = (names: string[]) => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
 const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 /** How wide the last circle will be: the same sum as the game does, before anything is random. */
-const finalAcross = (z: Zone, pct: number) => metres(2 * finalRadius(z, pct));
-const across = (z: Zone) => metres(z.type === 'circle' ? z.radius * 2 : 2 * Math.sqrt(zoneArea(z) / Math.PI));
+const finalWide = (z: Zone, pct: number) => metres(2 * finalRadius(z, pct));
+const wide = (z: Zone) => metres(z.type === 'circle' ? z.radius * 2 : 2 * Math.sqrt(zoneArea(z) / Math.PI));
 
 /** The last game started from this phone. It never leaves the phone until the host picks it again. */
 function lastSetup(): { zone: Zone; settings: Settings } | null {
@@ -115,15 +117,14 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
       </div>
       <LobbyPanel map={map} panel={panel}>
         <header className={game.practice ? '' : 'lobby-head'}>
-          {game.practice ? <h1 className="practice-title">Practice game</h1> : (
+          {game.practice ? <h1 className="practice-title">Practice game</h1> : <>
+            <h1 className="unseen">Game {game.code}</h1>
             <button type="button" className="big-code" aria-label={`Game code ${[...game.code].join(' ')}. Copy link.`}
               onClick={async () => {
                 await navigator.clipboard?.writeText(joinLink(game.code)).then(() => toast('Link copied'), () => {});
               }}>
               {[...game.code].map((c, i) => <span key={i} style={{ '--i': i } as React.CSSProperties}>{c}</span>)}
             </button>
-          )}
-          {!game.practice && <>
             <button type="button" className="button" onClick={async () => {
               const how = await shareGame(game.code);
               if (how === 'copied') toast('Link copied. Paste it in your group chat.');
@@ -141,8 +142,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
               <button type="button" className="zone-card" onClick={() => setEditing(true)}>
                 <Icon name="pin" />
                 <span>
-                  <b>Zone set, {across(game.zone)} across</b>
-                  <small>{game.settings.shrinks ? `Shrinks to ${finalAcross(game.zone, game.settings.finalPct)}. ` : ''}Tap to change it</small>
+                  <b>Zone set, {wide(game.zone)} wide</b>
+                  <small>{game.settings.shrinks ? `Shrinks to ${finalWide(game.zone, game.settings.finalPct)}. ` : ''}Tap to change it</small>
                 </span>
                 <Icon name="chevron" turn={-90} />
               </button>
@@ -155,7 +156,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
                 <Icon name="undo" />
                 <span>
                   <b>Same as last time</b>
-                  <small>{across(last.zone)} across, {minutes(last.settings.duration)}{last.settings.hunters ? `, ${last.settings.hunters} hunter${last.settings.hunters === 1 ? '' : 's'}` : ''}</small>
+                  <small>{wide(last.zone)} wide, {minutes(last.settings.duration)}{last.settings.hunters ? `, ${last.settings.hunters} hunter${last.settings.hunters === 1 ? '' : 's'}` : ''}</small>
                 </span>
                 <Icon name="chevron" turn={-90} />
               </button>
@@ -163,7 +164,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
           </section>
         ) : (
           <p className="waiting-line">
-            {game.zone ? `The zone is ${across(game.zone)} across. ` : ''}Waiting for {host?.name ?? 'the host'} to start.
+            {game.zone ? `The zone is ${wide(game.zone)} wide. ` : ''}Waiting for {host?.name ?? 'the host'} to start.
           </p>
         )}
 
@@ -173,7 +174,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
         {you.host && (
           <footer className="start-bar">
             <p>{!game.zone ? 'First, mark where everyone can play.' : blocker ?? (!game.practice && waiting.length
-              ? `${waiting.map((p) => (p.id === you.id ? 'You' : p.name)).slice(0, 3).join(', ')}${waiting.length > 3 ? ` and ${waiting.length - 3} more` : ''} still ${waiting.length === 1 && waiting[0].id !== you.id ? 'needs' : 'need'} to turn on location.`
+              ? `${listed([...waiting.map((p) => (p.id === you.id ? 'You' : p.name)).slice(0, 3), ...(waiting.length > 3 ? [`${waiting.length - 3} more`] : [])])} still ${waiting.length === 1 && waiting[0].id !== you.id ? 'needs' : 'need'} to turn on location.`
               : 'Everyone is ready.')}</p>
             {game.zone || game.practice ? (
               <button type="button" className="slab go" disabled={!!blocker} onClick={() => {
@@ -201,7 +202,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
       {leaving && (
         <Sheet title="Leave this game?" onClose={() => setLeaving(false)}>
           <p className="aside">{you.host && players.some((p) => !p.bot && p.id !== you.id) ? 'Someone else will become the host.' : 'You can come back with the same code.'}</p>
-          <button type="button" className="button primary" onClick={() => net.leave()}>Leave game</button>
+          <button type="button" className="slab course" onClick={() => net.leave()}>Leave game</button>
         </Sheet>
       )}
     </>
@@ -253,18 +254,19 @@ function Players({ state }: { state: StateMsg }) {
       <h2>Players <span className="count">{players.length}</span></h2>
       {you.host && <p className="hint">{game.rounds ? 'Random picks whoever has hunted least.' : 'Tap a side to choose it, or leave it random.'}</p>}
       <ul className="players">
-        {players.map((p) => (
+        {players.map((p) => {
+          const about = <small>
+            {p.id === game.hostId ? 'Host · ' : ''}
+            {p.bot ? 'Bot' : !p.online ? 'Offline' : game.practice ? 'Ready' : p.gps === 'ok' ? 'Location on' : p.gps === 'denied' ? 'Location blocked' : 'Location off'}
+            {game.rounds > 0 && !game.practice && ` · ${p.points} point${p.points === 1 ? '' : 's'}`}
+          </small>;
+          return (
           <li key={p.id} className={p.online ? '' : 'away'}>
             <i className={`mark ${p.pin}`} />
             <span className="who">
               {p.id === you.id
-                ? <button type="button" className="edit" aria-label={`${p.name}, you. Change your name.`} onClick={() => setNaming(true)}><b>{p.name} (you)</b></button>
-                : <b>{p.name}</b>}
-              <small>
-                {p.id === game.hostId ? 'Host · ' : ''}
-                {p.bot ? 'Bot' : !p.online ? 'Away' : game.practice ? 'Ready' : p.gps === 'ok' ? 'Location on' : p.gps === 'denied' ? 'Location blocked' : 'Location off'}
-                {game.rounds > 0 && !game.practice && ` · ${p.points} point${p.points === 1 ? '' : 's'}`}
-              </small>
+                ? <button type="button" className="edit" aria-label={`${p.name}, you. Change your name.`} onClick={() => setNaming(true)}><b>{p.name} (you)</b>{about}</button>
+                : <><b>{p.name}</b>{about}</>}
             </span>
             {you.host ? (
               <button type="button" className={`pin pin-${p.pin}`} aria-label={`${p.name} plays as ${PIN_NAMES[p.pin]}. Change.`}
@@ -276,7 +278,8 @@ function Players({ state }: { state: StateMsg }) {
               <IconButton icon="close" label={`Remove ${p.name}`} className="small" onClick={() => setRemoving(p)} />
             )}
           </li>
-        ))}
+          );
+        })}
       </ul>
       {you.host && game.practice && (
         <Stepper label="Bots" value={bots} shown={String(bots)} steps={upTo(1, 8)} onChange={(n) => net.send({ t: 'bots', n })} />
@@ -288,7 +291,7 @@ function Players({ state }: { state: StateMsg }) {
       )}
       {removing && (
         <Sheet title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
-          <button type="button" className="button primary" onClick={() => {
+          <button type="button" className="slab course" onClick={() => {
             net.send({ t: 'kick', id: removing.id });
             setRemoving(null);
           }}>Remove from game</button>
@@ -327,7 +330,7 @@ function Rules({ settings: s, zone, playerCount }: { settings: Settings; zone: Z
           <h3>Zone</h3>
           <Stepper label="Times it shrinks" value={s.shrinks} shown={s.shrinks ? String(s.shrinks) : 'Never'} steps={upTo(0, 8)} onChange={(shrinks) => set({ shrinks })} />
           {s.shrinks > 0 && <>
-            <Stepper label="Final size" value={s.finalPct} shown={zone ? finalAcross(zone, s.finalPct) : `${s.finalPct}%`} steps={SIZES} onChange={(finalPct) => set({ finalPct })} />
+            <Stepper label="Final size" value={s.finalPct} shown={zone ? finalWide(zone, s.finalPct) : `${s.finalPct}%`} steps={SIZES} onChange={(finalPct) => set({ finalPct })} />
             <Toggle label="Zone wanders" hint="Each new circle can drift, so the middle is not always safe" value={s.wander} onChange={(wander) => set({ wander })} />
           </>}
           <Stepper label="Time allowed outside" value={s.grace} shown={seconds(s.grace)} steps={GRACES} onChange={(grace) => set({ grace })} />
@@ -360,7 +363,7 @@ function RulesSummary({ s, zone, playerCount }: { s: Settings; zone: Zone | null
         <div><dt>Head start</dt><dd>{s.headStart ? seconds(s.headStart) : 'None'}</dd></div>
       </dl>
       <ul className="facts">
-        <li>{s.shrinks ? `The zone shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalAcross(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.` : 'The zone stays the same size.'}</li>
+        <li>{s.shrinks ? `The zone shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.` : 'The zone stays the same size.'}</li>
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
         <li>{s.huntersLive ? 'Runners see the hunters live.' : 'Runners get pings of the hunters.'}</li>
         <li>{s.infection ? 'Caught runners become hunters.' : 'Caught runners sit out.'}</li>
