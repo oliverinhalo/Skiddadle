@@ -1,0 +1,417 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Game, type Player, Refused } from '../src/server/game';
+import { type LatLng, distance, offset } from '../src/shared/geo';
+import type { ClientMsg, GameEvent } from '../src/shared/protocol';
+import type { Settings } from '../src/shared/settings';
+
+const CENTER = { lat: 51.5073, lng: -0.1657 };
+const at = (metres: number, bearing = 90) => offset(CENTER, metres, bearing);
+
+/** Small deterministic generator, so role picks and circles repeat. */
+function seeded(seed: number) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+}
+
+let now: number;
+let game: Game;
+let ada: Player, bob: Player, cat: Player;
+
+const send = (p: Player, m: ClientMsg) => game.handle(p.id, m, now);
+const go = (p: Player, to: LatLng, acc = 5) => send(p, { t: 'loc', ...to, acc });
+const events = (p: Player) => game.outbox.filter((o) => o.to === p.id).map((o) => o.event);
+const kinds = (p: Player) => events(p).map((e: GameEvent) => e.kind);
+const view = (p: Player) => game.viewFor(p, now);
+function wait(seconds: number) {
+  for (let i = 0; i < seconds; i++) {
+    now += 1000;
+    game.advance(now);
+  }
+}
+
+/** Ada hosts and hunts; Bob and Cat run. */
+function begin(patch: Partial<Settings> = {}) {
+  send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+  send(ada, {
+    t: 'settings',
+    patch: { duration: 10, pingEvery: 60, headStart: 30, shrinks: 0, infection: false, ...patch },
+  });
+  send(ada, { t: 'pin', id: ada.id, pin: 'hunter' });
+  send(ada, { t: 'start' });
+  go(ada, at(0));
+  go(bob, at(100));
+  go(cat, at(200));
+}
+
+beforeEach(() => {
+  now = 1_700_000_000_000;
+  game = new Game(Game.create('BCDFG', 'key', false, now), seeded(7));
+  ada = game.join('Ada', 'key', now);
+  bob = game.join('Bob', undefined, now);
+  cat = game.join('Cat', undefined, now);
+});
+
+describe('lobby', () => {
+  it('makes the first player host and keeps names unique', () => {
+    expect(view(ada).you.host).toBe(true);
+    expect(game.join(' bob ', undefined, now).name).toBe('bob 2');
+    expect(game.join('\u0000  ', undefined, now).name).toBe('Player');
+  });
+
+  it('lets only the host change things', () => {
+    expect(() => send(bob, { t: 'start' })).toThrow(Refused);
+    expect(() => send(bob, { t: 'settings', patch: { duration: 5 } })).toThrow(Refused);
+    expect(() => send(bob, { t: 'kick', id: cat.id })).toThrow(Refused);
+  });
+
+  it('will not start without a zone, or with one side empty', () => {
+    expect(() => send(ada, { t: 'start' })).toThrow(/zone/);
+    send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+    for (const p of [ada, bob, cat]) send(ada, { t: 'pin', id: p.id, pin: 'runner' });
+    expect(() => send(ada, { t: 'start' })).toThrow(/hunter/);
+    for (const p of [ada, bob, cat]) send(ada, { t: 'pin', id: p.id, pin: 'hunter' });
+    expect(() => send(ada, { t: 'start' })).toThrow(/runner/);
+  });
+
+  it('picks the asked-for number of hunters but always leaves a runner', () => {
+    send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+    send(ada, { t: 'settings', patch: { hunters: 20 } });
+    send(ada, { t: 'start' });
+    expect(game.d.players.filter((p) => p.role === 'hunter')).toHaveLength(2);
+  });
+
+  it('hands over when the host goes quiet', () => {
+    game.setOnline(ada.id, false, now);
+    now += 89_000;
+    game.advance(now);
+    expect(game.d.hostId).toBe(ada.id);
+    now += 2000;
+    game.advance(now);
+    expect(game.d.hostId).toBe(bob.id);
+  });
+});
+
+describe('who can see whom', () => {
+  it('never gives hunters a live runner position', () => {
+    begin();
+    wait(30);
+    const seen = view(ada);
+    expect(seen.live).toEqual({});
+    expect(seen.pings).toEqual({});
+    // Nothing in the whole message gives a runner away.
+    expect(JSON.stringify(seen)).not.toContain(String(at(100).lng).slice(0, 9));
+    expect(JSON.stringify(seen)).not.toContain(bob.token);
+    expect(JSON.stringify(seen)).not.toContain(`"${bob.tag}"`);
+  });
+
+  it('shows runners the hunters live, during the head start too', () => {
+    begin();
+    expect(view(bob).live[ada.id]).toBeDefined();
+    go(ada, at(5));
+    now += 1000;
+    go(ada, at(50));
+    expect(view(bob).live[ada.id][1]).toBeCloseTo(at(50).lng, 5);
+  });
+
+  it('gives hunters a frozen position at each ping', () => {
+    begin();
+    wait(89);
+    expect(view(ada).pings).toEqual({});
+    wait(1);
+    expect(kinds(ada)).toContain('pinged');
+    const first = view(ada).pings[bob.id][0];
+    expect(first.lng).toBeCloseTo(at(100).lng, 6);
+
+    go(bob, at(300));
+    wait(30);
+    expect(view(ada).pings[bob.id][0]).toEqual(first);
+    wait(30);
+    expect(view(ada).pings[bob.id][0].lng).toBeCloseTo(at(300).lng, 6);
+    expect(view(ada).pings[bob.id]).toHaveLength(2);
+    expect(view(bob).you.lastPing?.lng).toBeCloseTo(at(300).lng, 6);
+    expect(view(bob).pings).toEqual({});
+  });
+
+  it('honours the hunters-live and runners-together switches', () => {
+    begin({ huntersLive: false, runnersTogether: false });
+    expect(view(bob).live).toEqual({});
+    wait(90);
+    expect(view(bob).live).toEqual({});
+    expect(Object.keys(view(bob).pings)).toEqual([ada.id]);
+  });
+
+  it('puts late arrivals on the sidelines until the host places them', () => {
+    begin();
+    wait(31);
+    const dan = game.join('Dan', undefined, now);
+    expect(view(dan).you.role).toBe('out');
+    expect(view(dan).live[bob.id]).toBeUndefined();
+    send(ada, { t: 'role', id: dan.id, role: 'runner' });
+    expect(view(dan).you.tag).toMatch(/^\d{4}$/);
+  });
+});
+
+describe('the zone', () => {
+  it('warns, then exposes a runner who stays outside, and forgives them on return', () => {
+    begin({ grace: 20 });
+    wait(31);
+    go(bob, at(600));
+    wait(1);
+    expect(kinds(bob)).toContain('outside');
+    expect(kinds(cat)).not.toContain('outside');
+    expect(view(ada).live).toEqual({});
+    wait(20);
+    expect(view(ada).live[bob.id]).toBeDefined();
+    go(bob, at(400));
+    wait(1);
+    expect(kinds(bob)).toContain('back');
+    expect(view(ada).live).toEqual({});
+  });
+
+  it('can knock runners out instead', () => {
+    begin({ grace: 5, penalty: 'out' });
+    wait(31);
+    go(bob, at(600));
+    wait(7);
+    expect(view(bob).you.role).toBe('out');
+    expect(game.player(bob.id)?.caughtHow).toBe('zone');
+  });
+
+  it('allows for poor GPS near the edge', () => {
+    begin();
+    wait(31);
+    go(bob, at(512), 40);
+    wait(1);
+    expect(bob.outsideSince).toBeNull();
+  });
+
+  it('catches a runner who stands still while the edge passes them', () => {
+    begin({ shrinks: 1, finalPct: 10, wander: false });
+    now += 1000;
+    go(bob, at(0));
+    go(cat, at(450));
+    wait(30 + 300);
+    expect(kinds(cat)).toEqual(expect.arrayContaining(['zone', 'closing', 'outside', 'exposed']));
+    expect(kinds(bob)).not.toContain('outside');
+  });
+});
+
+describe('catching', () => {
+  it('needs the right tag, and locks out guessing', () => {
+    begin();
+    wait(31);
+    const wrong = ['0000', '0001', '0002', '0003', '0004', '0005', '0006'].filter(
+      (t) => t !== bob.tag && t !== cat.tag,
+    );
+    for (let i = 0; i < 5; i++) expect(() => send(ada, { t: 'catch', tag: wrong[i] })).toThrow(/No runner/);
+    expect(() => send(ada, { t: 'catch', tag: bob.tag })).toThrow(/Too many/);
+    now += 30_000;
+    send(ada, { t: 'catch', tag: bob.tag });
+    expect(view(ada).you.role).toBe('hunter');
+    expect(view(bob).you.role).toBe('out');
+    expect(ada.catches).toBe(1);
+  });
+
+  it('will not let hunters catch during the head start, or runners catch at all', () => {
+    begin();
+    send(ada, { t: 'catch', tag: bob.tag });
+    expect(bob.role).toBe('runner');
+    wait(31);
+    send(cat, { t: 'catch', tag: bob.tag });
+    expect(bob.role).toBe('runner');
+  });
+
+  it('turns caught runners into hunters when infection is on', () => {
+    begin({ infection: true });
+    wait(31);
+    go(ada, at(90));
+    send(bob, { t: 'caught' });
+    expect(bob.role).toBe('hunter');
+    expect(bob.caughtBy).toBe(ada.id);
+    expect(view(ada).live[bob.id]).toBeDefined();
+    send(bob, { t: 'catch', tag: cat.tag });
+    expect(game.d.winner).toBe('hunters');
+  });
+
+  it('lets the host undo a mistake', () => {
+    begin();
+    wait(31);
+    send(ada, { t: 'catch', tag: bob.tag });
+    send(ada, { t: 'role', id: bob.id, role: 'runner' });
+    expect(bob.role).toBe('runner');
+    expect(bob.caughtAt).toBeNull();
+    expect(ada.catches).toBe(0);
+  });
+});
+
+describe('power-ups', () => {
+  it('ghost skips one ping', () => {
+    begin();
+    send(bob, { t: 'ghost' });
+    expect(() => send(bob, { t: 'ghost' })).toThrow(Refused);
+    wait(90);
+    expect(Object.keys(view(ada).pings)).toEqual([cat.id]);
+    wait(60);
+    expect(Object.keys(view(ada).pings)).toContain(bob.id);
+  });
+
+  it('decoy sends a false position that looks like any other', () => {
+    begin();
+    expect(() => send(bob, { t: 'decoy', at: at(900) })).toThrow(/inside/);
+    send(bob, { t: 'decoy', at: at(400, 270) });
+    wait(90);
+    const { pings } = view(ada);
+    expect(pings[bob.id][0].lng).toBeCloseTo(at(400, 270).lng, 6);
+    expect(Object.keys(pings[bob.id][0]).sort()).toEqual(Object.keys(pings[cat.id][0]).sort());
+  });
+
+  it('scan pings everyone at once without moving the timer', () => {
+    begin();
+    wait(31);
+    const next = game.d.nextPing;
+    send(ada, { t: 'scan' });
+    expect(Object.keys(view(ada).pings)).toHaveLength(2);
+    expect(game.d.nextPing).toBe(next);
+    expect(() => send(ada, { t: 'scan' })).toThrow(/No scans/);
+  });
+});
+
+describe('ending', () => {
+  it('goes to the runners when time is up', () => {
+    begin();
+    wait(30 + 600);
+    expect(game.d.phase).toBe('ended');
+    expect(game.d.winner).toBe('runners');
+  });
+
+  it('ends when the last hunter or runner leaves', () => {
+    begin();
+    wait(31);
+    send(ada, { t: 'leave' });
+    expect(game.d.winner).toBe('runners');
+    expect(game.d.hostId).toBe(bob.id);
+  });
+
+  it('catches up after a long sleep with a single ping', () => {
+    begin();
+    now += 30_000 + 200_000;
+    game.advance(now);
+    game.advance(now);
+    expect(kinds(ada).filter((k) => k === 'pinged')).toHaveLength(1);
+    expect(game.d.nextPing).toBeGreaterThan(now);
+  });
+
+  it('can be played again with the same people and rules', () => {
+    begin();
+    wait(31);
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    expect(game.d.phase).toBe('lobby');
+    expect(game.d.players.map((p) => p.id)).toEqual([ada.id, bob.id, cat.id]);
+    expect(game.d.players[0].token).toBe(ada.token);
+    expect(game.d.settings.duration).toBe(10);
+    send(ada, { t: 'start' });
+    expect(game.d.phase).toBe('hiding');
+  });
+});
+
+describe('practice', () => {
+  it('plays itself to an end with bots', () => {
+    game = new Game(Game.create('BCDFG', 'key', true, now), seeded(3));
+    ada = game.join('Ada', 'key', now);
+    expect(game.d.players.filter((p) => p.bot)).toHaveLength(4);
+    send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 200 } });
+    send(ada, { t: 'pin', id: ada.id, pin: 'hunter' });
+    send(ada, { t: 'start' });
+    wait(16);
+    expect(Object.keys(view(ada).live)).toEqual([]);
+    const bot = game.d.players.find((p) => p.bot && p.role === 'runner')!;
+    go(ada, bot.fix!);
+    send(ada, { t: 'catch' });
+    expect(ada.catches).toBe(1);
+    wait(400);
+    expect(game.d.phase).toBe('ended');
+  });
+});
+
+describe('supply drops', () => {
+  /** With a 10 minute game, the first lands 100 seconds after the hunters are released. */
+  const land = () => {
+    wait(130);
+    return game.d.drop!;
+  };
+
+  it('lands inside the zone and goes to the first player there', () => {
+    begin();
+    const drop = land();
+    expect(distance(drop, CENTER)).toBeLessThan(500);
+    expect(view(ada).game.drop).toEqual(drop);
+    expect(kinds(cat)).toContain('dropped');
+
+    const had = bob.powerups.ghost + bob.powerups.decoy;
+    go(bob, offset(drop, 60, 0));
+    expect(game.d.drop).not.toBeNull();
+    now += 1000;
+    go(bob, offset(drop, 10, 0));
+    expect(game.d.drop).toBeNull();
+    expect(bob.powerups.ghost + bob.powerups.decoy).toBe(had + 1);
+    now += 1000;
+    go(ada, drop);
+    expect(ada.powerups.scan).toBe(1);
+  });
+
+  it('tells the other side it has gone, but not who has it', () => {
+    begin();
+    const drop = land();
+    go(bob, drop);
+    expect(events(cat).at(-1)).toMatchObject({ kind: 'looted', id: bob.id });
+    expect(events(ada).at(-1)).toEqual({ kind: 'looted', side: 'runners', id: null, what: null });
+  });
+
+  it('gives hunters a scan, expires, and can be switched off', () => {
+    begin();
+    go(ada, land());
+    expect(ada.powerups.scan).toBe(2);
+    wait(100);
+    const second = game.d.drop!;
+    expect(second).not.toBeNull();
+    wait(100);
+    expect(game.d.drop).not.toBe(second);
+
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    begin({ drops: false });
+    wait(300);
+    expect(game.d.drop).toBeNull();
+  });
+});
+
+describe('team calls', () => {
+  it('reach only the same side, only with that side\'s words, and not too often', () => {
+    begin();
+    game.outbox = [];
+    send(bob, { t: 'say', what: 'near' });
+    send(bob, { t: 'say', what: 'clear' });
+    now += 2000;
+    send(bob, { t: 'say', what: 'seen' });
+    send(bob, { t: 'say', what: 'toString' as never });
+    expect(events(cat)).toEqual([{ kind: 'said', id: bob.id, what: 'near' }]);
+    expect(events(ada)).toEqual([]);
+    expect(events(bob)).toEqual([]);
+  });
+});
+
+it('carries on a game saved before the last update', () => {
+  begin();
+  const old = structuredClone(game.d) as unknown as Record<string, unknown>;
+  delete old.drop;
+  delete old.nextDrop;
+  delete (old.settings as Record<string, unknown>).drops;
+  game = new Game(old as never, seeded(7));
+  wait(300);
+  expect(game.d.phase).toBe('active');
+  expect(game.d.drop).toBeNull();
+  expect(game.d.settings).toMatchObject({ drops: false, duration: 10 });
+});

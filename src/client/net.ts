@@ -1,0 +1,246 @@
+import { useSyncExternalStore } from 'react';
+import type {
+  ClientMsg,
+  GameEvent,
+  LivePositions,
+  Replay,
+  ServerMsg,
+  StateMsg,
+} from '../shared/protocol';
+import { SERVER, store } from './platform';
+
+export interface Snapshot {
+  /** The code in the address bar, whether or not we are in that game yet. */
+  code: string | null;
+  link: 'idle' | 'connecting' | 'open' | 'lost';
+  state: StateMsg | null;
+  replay: Replay | null;
+  /** Why we were sent back to the start, if we were. */
+  bye: string | null;
+}
+
+type Tokens = Record<string, { token: string; at: number }>;
+
+const BYE = {
+  gone: 'That game has finished or does not exist.',
+  kicked: 'The host removed you from the game.',
+  full: 'That game is full.',
+  replaced: 'You opened this game somewhere else.',
+} as const;
+
+class Net {
+  private snap: Snapshot = { code: null, link: 'idle', state: null, replay: null, bye: null };
+  private subs = new Set<() => void>();
+  private eventSubs = new Set<(e: GameEvent, s: StateMsg) => void>();
+  private errorSubs = new Set<(msg: string) => void>();
+  private ws: WebSocket | null = null;
+  private hello: ClientMsg | null = null;
+  private retry = 0;
+  private retryTimer = 0;
+  private heardAt = 0;
+  private skew = -Infinity;
+  /** Kept out of React: these move many times a second and only the map cares. */
+  live: LivePositions = {};
+
+  constructor() {
+    setInterval(() => this.beat(), 5000);
+    const wake = () => document.visibilityState === 'visible' && this.check();
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', () => this.check());
+  }
+
+  // ---- reading ---------------------------------------------------------------
+
+  get = () => this.snap;
+  subscribe = (fn: () => void) => {
+    this.subs.add(fn);
+    return () => void this.subs.delete(fn);
+  };
+  onEvent(fn: (e: GameEvent, s: StateMsg) => void) {
+    this.eventSubs.add(fn);
+    return () => void this.eventSubs.delete(fn);
+  }
+  onError(fn: (msg: string) => void) {
+    this.errorSubs.add(fn);
+    return () => void this.errorSubs.delete(fn);
+  }
+
+  /** Server time. Every message is a sample; the least delayed one is the truest. */
+  now = () => Date.now() + (this.skew === -Infinity ? 0 : this.skew);
+
+  private update(patch: Partial<Snapshot>) {
+    this.snap = { ...this.snap, ...patch };
+    this.subs.forEach((fn) => fn());
+  }
+
+  // ---- getting into a game -----------------------------------------------------
+
+  private tokens = () => store.get<Tokens>('games', {});
+
+  token(code: string): string | undefined {
+    return this.tokens()[code]?.token;
+  }
+
+  private remember(code: string, token: string | null) {
+    const all = this.tokens();
+    if (token) all[code] = { token, at: Date.now() };
+    else delete all[code];
+    const recent = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 8);
+    store.set('games', Object.fromEntries(recent));
+  }
+
+  /** Points the app at a code, and slips straight back in if we were already playing. */
+  visit(code: string | null) {
+    if (code === this.snap.code) return;
+    this.hangUp();
+    this.update({ code, link: 'idle', state: null, replay: null });
+    const path = code ? `/${code}` : '/';
+    if (location.pathname !== path) history.pushState(null, '', path);
+    const token = code && this.token(code);
+    if (token) this.open({ t: 'resume', token });
+  }
+
+  async create(name: string, practice: boolean) {
+    const res = await fetch(`${SERVER}/api/games`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ practice }),
+    });
+    if (!res.ok) throw new Error('Could not make a game. Try again.');
+    const { code, hostKey } = (await res.json()) as { code: string; hostKey: string };
+    this.update({ bye: null });
+    this.visit(code);
+    this.open({ t: 'join', name, hostKey });
+  }
+
+  async exists(code: string): Promise<boolean> {
+    const res = await fetch(`${SERVER}/api/games/${code}`);
+    if (res.status === 404) return false;
+    if (!res.ok) throw new Error('Could not reach the server. Check your signal.');
+    return true;
+  }
+
+  join(name: string) {
+    if (!this.snap.code) return;
+    this.update({ bye: null });
+    this.open({ t: 'join', name });
+  }
+
+  leave() {
+    this.send({ t: 'leave' });
+    if (this.snap.code) this.remember(this.snap.code, null);
+    this.visit(null);
+  }
+
+  dismissBye() {
+    this.update({ bye: null });
+  }
+
+  // ---- the socket ----------------------------------------------------------------
+
+  send(m: ClientMsg): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(m));
+    return true;
+  }
+
+  private open(hello: ClientMsg) {
+    this.hangUp();
+    this.hello = hello;
+    const code = this.snap.code!;
+    this.update({ link: this.snap.state ? 'lost' : 'connecting' });
+    const ws = new WebSocket(`${SERVER.replace(/^http/, 'ws')}/api/games/${code}/ws`);
+    this.ws = ws;
+    this.heardAt = Date.now();
+    ws.onopen = () => ws.send(JSON.stringify(this.hello));
+    ws.onmessage = (e) => {
+      if (this.ws !== ws) return;
+      this.heardAt = Date.now();
+      if (e.data !== 'pong') this.receive(JSON.parse(e.data as string) as ServerMsg);
+    };
+    ws.onclose = () => this.ws === ws && this.lost();
+  }
+
+  private receive(m: ServerMsg) {
+    switch (m.t) {
+      case 'welcome':
+        this.retry = 0;
+        this.hello = { t: 'resume', token: m.token };
+        this.remember(this.snap.code!, m.token);
+        break;
+      case 'state':
+        this.skew = Math.max(this.skew, m.now - Date.now());
+        this.live = m.live;
+        this.update({
+          state: m,
+          link: 'open',
+          replay: m.game.phase === 'ended' ? this.snap.replay : null,
+        });
+        break;
+      case 'pos':
+        this.skew = Math.max(this.skew, m.now - Date.now());
+        this.live = m.live;
+        break;
+      case 'event':
+        if (this.snap.state) for (const fn of this.eventSubs) fn(m.e, this.snap.state);
+        break;
+      case 'error':
+        for (const fn of this.errorSubs) fn(m.msg);
+        if (!this.snap.state) {
+          this.hangUp();
+          this.update({ link: 'idle' });
+        }
+        break;
+      case 'replay':
+        this.update({ replay: m.replay });
+        break;
+      case 'bye':
+        if (m.why !== 'replaced' && this.snap.code) this.remember(this.snap.code, null);
+        this.visit(null);
+        this.update({ bye: BYE[m.why] });
+        break;
+    }
+  }
+
+  private lost() {
+    this.ws = null;
+    if (!this.hello) return;
+    this.update({ link: this.snap.state ? 'lost' : 'connecting' });
+    const wait = Math.min(8000, 400 * 2 ** this.retry++) * (0.7 + Math.random() * 0.6);
+    clearTimeout(this.retryTimer);
+    this.retryTimer = window.setTimeout(() => this.hello && this.open(this.hello), wait);
+  }
+
+  private hangUp() {
+    clearTimeout(this.retryTimer);
+    const ws = this.ws;
+    this.ws = null;
+    this.hello = null;
+    this.live = {};
+    ws?.close();
+  }
+
+  /** Phones drop sockets silently, so listen for our own echo. */
+  private beat() {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (Date.now() - this.heardAt > 14_000) return this.reopen();
+    this.ws.send('ping');
+  }
+
+  private check() {
+    if (!this.hello) return;
+    if (!this.ws) {
+      this.retry = 0;
+      this.open(this.hello);
+    } else if (Date.now() - this.heardAt > 8000) {
+      this.reopen();
+    }
+  }
+
+  private reopen() {
+    if (this.hello) this.open(this.hello);
+  }
+}
+
+export const net = new Net();
+export const useNet = () => useSyncExternalStore(net.subscribe, net.get);

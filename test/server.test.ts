@@ -1,0 +1,170 @@
+import { type ChildProcess, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import type { ClientMsg, ServerMsg, StateMsg } from '../src/shared/protocol';
+
+/** Plays against the real Worker and Durable Object, in Cloudflare's own runtime. */
+const PORT = 8791;
+const URL = `http://127.0.0.1:${PORT}`;
+const state = mkdtempSync(join(tmpdir(), 'skiddadle-'));
+let server: ChildProcess;
+
+async function up() {
+  mkdirSync('dist', { recursive: true });
+  server = spawn(
+    process.execPath,
+    ['node_modules/wrangler/bin/wrangler.js', 'dev', '--port', String(PORT), '--inspector-port', '0', '--persist-to', state, '--show-interactive-dev-session=false'],
+    { stdio: 'ignore', detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } },
+  );
+  for (let i = 0; i < 150; i++) {
+    if (await fetch(`${URL}/api/where`).then((r) => r.ok, () => false)) return;
+    await sleep(200);
+  }
+  throw new Error('The server did not start.');
+}
+/** Killed, not asked nicely: this is also the crash test. */
+async function down() {
+  const gone = new Promise((done) => server.once('exit', done));
+  process.kill(-server.pid!, 'SIGKILL');
+  await gone;
+}
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+class Phone {
+  log: ServerMsg[] = [];
+  raw = '';
+  token = '';
+  id = '';
+  closed = false;
+  private ws: WebSocket;
+  constructor(code: string, hello: ClientMsg) {
+    this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/api/games/${code}/ws`);
+    this.ws.onopen = () => this.send(hello);
+    this.ws.onclose = () => (this.closed = true);
+    this.ws.onmessage = (e) => {
+      this.raw += e.data;
+      const m = JSON.parse(e.data as string) as ServerMsg;
+      this.log.push(m);
+      if (m.t === 'welcome') {
+        this.id = m.id;
+        this.token = m.token;
+      }
+    };
+  }
+  send(m: ClientMsg) {
+    this.ws.send(JSON.stringify(m));
+  }
+  get state() {
+    return this.log.findLast((m): m is StateMsg => m.t === 'state');
+  }
+  async until(test: () => unknown, what: string) {
+    for (let i = 0; i < 300; i++) {
+      if (test()) return;
+      await sleep(50);
+    }
+    throw new Error(`Timed out waiting for ${what}`);
+  }
+}
+
+const create = async () => {
+  const res = await fetch(`${URL}/api/games`, { method: 'POST', body: '{}' });
+  return (await res.json()) as { code: string; hostKey: string };
+};
+
+beforeAll(up, 40_000);
+afterAll(async () => {
+  await down();
+  rmSync(state, { recursive: true, force: true });
+});
+
+it('turns away codes that do not exist', async () => {
+  expect((await fetch(`${URL}/api/games/BBBBB`)).status).toBe(404);
+  expect((await fetch(`${URL}/api/games/hello`)).status).toBe(404);
+  const lost = new Phone('BBBBB', { t: 'join', name: 'Lost' });
+  await lost.until(() => lost.closed, 'close');
+  expect(lost.log).toContainEqual({ t: 'bye', why: 'gone' });
+});
+
+it('plays a game without leaking a runner, and survives a crash', async () => {
+  const { code, hostKey } = await create();
+  const ada = new Phone(code, { t: 'join', name: 'Ada', hostKey });
+  await ada.until(() => ada.state, 'Ada in');
+  const bob = new Phone(code, { t: 'join', name: 'Bob' });
+  const cat = new Phone(code, { t: 'join', name: 'Cat' });
+  await ada.until(() => ada.state!.players.length === 3, 'everyone in');
+
+  bob.send({ t: 'start' });
+  await bob.until(() => bob.log.some((m) => m.t === 'error'), 'refusal');
+
+  ada.send({ t: 'zone', zone: { type: 'circle', center: { lat: 51.5, lng: -0.1 }, radius: 500 } });
+  ada.send({ t: 'pin', id: ada.id, pin: 'hunter' });
+  ada.send({ t: 'settings', patch: { headStart: 0, pingEvery: 10, infection: false } });
+  ada.send({ t: 'start' });
+  await bob.until(() => bob.state!.game.phase === 'active', 'start');
+
+  ada.send({ t: 'loc', lat: 51.5, lng: -0.1, acc: 5 });
+  bob.send({ t: 'loc', lat: 51.50111, lng: -0.10222, acc: 5 });
+  // The path the Android app uses with the screen off.
+  const loc = (token: string) =>
+    fetch(`${URL}/api/games/${code}/loc`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify({ lat: 51.50333, lng: -0.10444, acc: 5 }),
+    });
+  expect((await loc('wrong')).status).toBe(401);
+  expect((await loc(cat.token)).status).toBe(200);
+
+  await bob.until(() => bob.log.some((m) => m.t === 'pos' && m.live[ada.id] && m.live[cat.id]), 'live positions');
+  expect(ada.raw).not.toMatch(/51\.50111|0\.10222|51\.50333|0\.10444/);
+  for (const secret of [bob.token, cat.token, hostKey, bob.state!.you.tag]) expect(ada.raw).not.toContain(`"${secret}"`);
+
+  await ada.until(() => ada.state!.pings[bob.id], 'first ping');
+  expect(ada.state!.pings[bob.id][0]).toMatchObject({ lat: 51.50111, lng: -0.10222 });
+  expect(ada.state!.live).toEqual({});
+
+  await down();
+  await up();
+  const again = new Phone(code, { t: 'resume', token: ada.token });
+  await again.until(() => again.state, 'Ada back');
+  expect(again.id).toBe(ada.id);
+  expect(again.state!.game.phase).toBe('active');
+  expect(again.state!.you).toMatchObject({ role: 'hunter', host: true });
+  expect(again.state!.players.find((p) => p.id === bob.id)!.online).toBe(false);
+  const pings = again.log.filter((m) => m.t === 'event' && m.e.kind === 'pinged').length;
+  await again.until(() => again.log.filter((m) => m.t === 'event' && m.e.kind === 'pinged').length > pings, 'the clock to carry on');
+
+  const bob2 = new Phone(code, { t: 'resume', token: bob.token });
+  await bob2.until(() => bob2.state?.you.tag, 'Bob back');
+  again.send({ t: 'catch', tag: bob2.state!.you.tag });
+  await bob2.until(() => bob2.state!.you.role === 'out', 'Bob caught');
+
+  again.send({ t: 'kick', id: cat.id });
+  await again.until(() => again.state!.game.phase === 'ended', 'the end');
+  expect(again.state!.game.winner).toBe('hunters');
+  again.send({ t: 'replay' });
+  await again.until(() => again.log.some((m) => m.t === 'replay'), 'replay');
+  const replay = again.log.find((m) => m.t === 'replay')!;
+  expect(Object.keys(replay.replay.tracks)).toEqual(expect.arrayContaining([ada.id, bob.id, cat.id]));
+}, 60_000);
+
+it('keeps one connection per player, and closes the door on kicked ones', async () => {
+  const { code, hostKey } = await create();
+  const ada = new Phone(code, { t: 'join', name: 'Ada', hostKey });
+  await ada.until(() => ada.state, 'Ada in');
+  const bob = new Phone(code, { t: 'join', name: 'Bob' });
+  await bob.until(() => bob.state, 'Bob in');
+  const twin = new Phone(code, { t: 'resume', token: bob.token });
+  await twin.until(() => twin.state, 'second tab');
+  await bob.until(() => bob.closed, 'first tab closed');
+  expect(bob.log).toContainEqual({ t: 'bye', why: 'replaced' });
+  expect(ada.state!.players.find((p) => p.id === bob.id)!.online).toBe(true);
+
+  ada.send({ t: 'kick', id: bob.id });
+  await twin.until(() => twin.closed, 'kick');
+  expect(twin.log).toContainEqual({ t: 'bye', why: 'kicked' });
+  const back = new Phone(code, { t: 'resume', token: bob.token });
+  await back.until(() => back.closed, 'refusal');
+  expect(ada.state!.players).toHaveLength(1);
+});

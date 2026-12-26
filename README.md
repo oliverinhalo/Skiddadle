@@ -1,1 +1,95 @@
 # Skiddadle
+
+Real-world hide and seek on a live map. One person starts a game and shares a five-letter code. Friends join from any phone, the host draws the zone, and the hunt is on.
+
+![Home, lobby, hunter, runner at night, and results](docs/screens.png)
+
+- **Runners** see the hunters live, and try to outlast the clock.
+- **Hunters** get a frozen snapshot of every runner at each ping, and nothing in between.
+- **The zone** is a circle or any shape you tap out, and it keeps shrinking. Stay outside too long and hunters see you live.
+- **Catching** is confirmed with a four-digit code on the runner's screen, so there are no arguments.
+- **Power-ups**: ghost (skip a ping), decoy (fake one), scan (ping everyone now).
+- **Supply drops** land in the zone during the game. The first player there gets a power-up, and the other side is told it has gone.
+- **Team calls** send a quick message to your own side.
+- **Afterwards**, watch the whole game replay on the map.
+
+The host can change the game length, number of hunters, ping interval, head start, number of shrinks, final size, penalties, who sees whom, and what happens to caught runners.
+
+To try it alone, choose **Play against bots** and tap the map to walk.
+
+## Run it on your computer
+
+You need [Node.js 24](https://nodejs.org) or later.
+
+```sh
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Browsers only share location with `localhost` or `https` pages, so to test on real phones, put it online.
+
+## Set it up once
+
+After this, every change that reaches the `main` branch is tested, put online and shown to everyone by itself.
+
+1. **Make a free [Cloudflare account](https://dash.cloudflare.com/sign-up).** Open **Workers & Pages** once, so Cloudflare gives you a `workers.dev` address.
+2. **Make a token.** Go to [API Tokens](https://dash.cloudflare.com/profile/api-tokens), choose **Create Token**, then the **Edit Cloudflare Workers** template. Pick your account, choose **All zones**, create it and copy it.
+3. **Give it to GitHub.** In this repository, open **Settings > Secrets and variables > Actions**, choose **New repository secret**, name it `CLOUDFLARE_API_TOKEN` and paste the token.
+4. **Run it.** Open **Actions > Ship > Run workflow**. Your address is on the summary page when it finishes.
+
+Two optional extras, in the same place:
+
+| Name | Kind | What it does |
+|---|---|---|
+| `ANDROID_KEY` | Secret | Signs the Android app, so that new versions install over old ones and join links open in the app. It is a base64 PKCS12 key with the alias and password `skiddadle`, and its SHA-256 fingerprint belongs in `public/.well-known/assetlinks.json` |
+| `SERVER_URL` | Variable | Your own domain, such as `https://play.example.com`, once you have added it to the Worker in Cloudflare |
+
+If your token can reach more than one Cloudflare account, also add the secret `CLOUDFLARE_ACCOUNT_ID`.
+
+## What updates by itself
+
+| | How it updates |
+|---|---|
+| Website | Goes live a few minutes after a change reaches `main`. Open pages move to the new version when nobody is mid-game |
+| Android and iPhone apps | They show the live website, so they change with it. Nothing to download |
+| Android download | Rebuilt and published under **Releases** only when the app shell itself changes, such as a new icon or permission |
+
+If a test fails, nothing is published and the old version stays up. A game in progress survives an update: players reconnect and carry on.
+
+## Phone apps
+
+The website works everywhere. The apps add one thing: they keep sharing your location with the screen off. In a browser, sharing stops when the phone locks, so the website holds the screen on during a game.
+
+**Android.** Open the website on the phone and tap **Android app**, or send friends the file from **Releases**. Android asks before it installs an app from outside the Play Store.
+
+**iPhone.** Use Safari, then **Share > Add to Home Screen**. The real app needs a Mac with Xcode and an Apple developer account:
+
+```sh
+SERVER_URL=https://skiddadle.your-name.workers.dev npm run ios
+```
+
+Use `npm run android` the same way for Android Studio.
+
+## How it fits together
+
+| | |
+|---|---|
+| `src/shared` | Rules, geometry and message types used by both sides |
+| `src/server/game.ts` | The whole game as plain code, with no networking. `canSeeLive` and `canSeePings` decide who sees whom |
+| `src/server/index.ts` | The Cloudflare Worker, with one Durable Object per game code |
+| `src/client` | The website and apps: React, with MapLibre for the map |
+| `android`, `ios` | Capacitor shells that open the live website |
+| `.github/workflows/ship.yml` | Tests, deploys, checks the live site, then publishes the Android app |
+
+```sh
+npm test            # rules, geometry, and a real server that gets killed mid-game
+npm run typecheck
+npm run build && npm run e2e   # whole games in real browsers
+```
+
+## Privacy
+
+- Locations are sent only while a game is running.
+- The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed. It is not hidden in the app: it is not there.
+- Everything about a game is deleted 6 hours after it ends, or after 24 hours unused.
+- There are no accounts, adverts or tracking. Map tiles come from [OpenFreeMap](https://openfreemap.org), using OpenStreetMap data. If the host searches for a place, your server looks it up with [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), sending only the words typed and the map position rounded to about 10 km.

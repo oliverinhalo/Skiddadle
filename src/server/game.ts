@@ -1,0 +1,962 @@
+import { type LatLng, bearing, distance, offset } from '../shared/geo';
+import {
+  BOT_TAG_RANGE,
+  type CatchHow,
+  type ClientMsg,
+  DROP_RANGE,
+  type Drop,
+  type GameEvent,
+  type Gps,
+  type LivePositions,
+  MAX_PLAYERS,
+  NAME_LENGTH,
+  type Phase,
+  type Pin,
+  type Ping,
+  type PublicPlayer,
+  type Role,
+  SAYINGS,
+  type Saying,
+  type Side,
+  type StateMsg,
+} from '../shared/protocol';
+import { DEFAULTS, type Settings, mergeSettings } from '../shared/settings';
+import {
+  type Zone,
+  type ZonePlan,
+  checkZone,
+  circleAt,
+  edgeDistance,
+  insideBase,
+  insideZone,
+  planZone,
+  zoneStateAt,
+} from '../shared/zone';
+
+const PING_HISTORY = 5;
+const LOST_AFTER = 60_000;
+const HOST_GRACE = 90_000;
+const KEEP_RESULTS = 6 * 3600_000;
+const KEEP_IDLE = 24 * 3600_000;
+const TAG_TRIES = 5;
+const TAG_LOCK = 30_000;
+const SAY_EVERY = 1500;
+
+interface Fix extends LatLng {
+  acc: number;
+  at: number;
+}
+
+export interface Player {
+  id: string;
+  token: string;
+  name: string;
+  pin: Pin;
+  role: Role;
+  startRole: Role;
+  online: boolean;
+  offlineAt: number;
+  gps: Gps;
+  bot: boolean;
+  fix: Fix | null;
+  /** Last point counted towards distance, so GPS jitter does not add up. */
+  anchor: LatLng | null;
+  trackedAt: number;
+  distance: number;
+  catches: number;
+  caughtAt: number | null;
+  caughtBy: string | null;
+  caughtHow: CatchHow | null;
+  tag: string;
+  powerups: { ghost: number; decoy: number; scan: number };
+  armed: 'ghost' | 'decoy' | null;
+  decoyAt: LatLng | null;
+  pings: Ping[];
+  outsideSince: number | null;
+  exposed: boolean;
+  misses: number;
+  lockedUntil: number;
+  saidAt: number;
+  /** Bots only. */
+  target: LatLng | null;
+}
+
+export interface GameData {
+  code: string;
+  hostKey: string;
+  practice: boolean;
+  phase: Phase;
+  settings: Settings;
+  zone: Zone | null;
+  plan: ZonePlan | null;
+  hostId: string;
+  players: Player[];
+  createdAt: number;
+  touchedAt: number;
+  startedAt: number;
+  hideUntil: number;
+  endsAt: number;
+  endedAt: number;
+  nextPing: number;
+  drop: Drop | null;
+  nextDrop: number;
+  /** Last zone stage announced, and last one announced as closing. */
+  stageSeen: number;
+  closingSeen: number;
+  winner: Side | null;
+  tickedAt: number;
+}
+
+export interface Outgoing {
+  to: string;
+  event: GameEvent;
+}
+
+export class Refused extends Error {}
+
+const BOT_NAMES = ['Pixel', 'Biscuit', 'Comet', 'Noodle', 'Ziggy', 'Pepper', 'Turbo', 'Waffles'];
+
+/**
+ * The whole game, with no I/O. The Durable Object feeds it messages and time,
+ * then sends whatever `outbox`, `tracks` and `viewFor` say.
+ */
+export class Game {
+  outbox: Outgoing[] = [];
+  tracks: { id: string; at: number; lat: number; lng: number }[] = [];
+  /** Something beyond live positions changed, so everyone needs a fresh state. */
+  dirty = false;
+  clearTracks = false;
+
+  constructor(
+    public d: GameData,
+    private random: () => number = Math.random,
+  ) {
+    // A game saved by an older version carries on under the rules it started with.
+    if (d.nextDrop === undefined) {
+      d.drop = null;
+      d.nextDrop = 0;
+      d.settings = { ...DEFAULTS, ...(d.settings as Partial<Settings>), drops: !this.running };
+      for (const p of d.players) p.saidAt = 0;
+    }
+  }
+
+  static create(code: string, hostKey: string, practice: boolean, now: number): GameData {
+    return {
+      code,
+      hostKey,
+      practice,
+      phase: 'lobby',
+      settings: practice
+        ? { ...DEFAULTS, duration: 5, pingEvery: 20, headStart: 15, shrinks: 3, hunters: 1, powerups: 2 }
+        : { ...DEFAULTS },
+      zone: null,
+      plan: null,
+      hostId: '',
+      players: [],
+      createdAt: now,
+      touchedAt: now,
+      startedAt: 0,
+      hideUntil: 0,
+      endsAt: 0,
+      endedAt: 0,
+      nextPing: 0,
+      drop: null,
+      nextDrop: 0,
+      stageSeen: 0,
+      closingSeen: 0,
+      winner: null,
+      tickedAt: now,
+    };
+  }
+
+  get running() {
+    return this.d.phase === 'hiding' || this.d.phase === 'active';
+  }
+
+  player(id: string) {
+    return this.d.players.find((p) => p.id === id);
+  }
+
+  private having(role: Role) {
+    return this.d.players.filter((p) => p.role === role);
+  }
+
+  private tell(event: GameEvent, who: (p: Player) => boolean = () => true) {
+    for (const p of this.d.players) if (!p.bot && who(p)) this.outbox.push({ to: p.id, event });
+  }
+
+  // ---- joining and leaving -------------------------------------------------
+
+  join(name: string, hostKey: string | undefined, now: number): Player {
+    const { d } = this;
+    if (d.players.length >= MAX_PLAYERS) throw new Refused('This game is full.');
+    const p = this.newPlayer(this.freeName(cleanName(name)), false);
+    if (this.running) {
+      // Late arrivals wait for the host to give them a side.
+      p.role = p.startRole = 'out';
+    }
+    d.players.push(p);
+    if (!d.hostId || (hostKey && hostKey === d.hostKey && !this.player(d.hostId))) d.hostId = p.id;
+    if (d.practice && d.players.length === 1) this.setBots(4);
+    this.tell({ kind: 'joined', id: p.id }, (q) => q.id !== p.id);
+    if (this.running) this.tell({ kind: 'late', id: p.id }, (q) => q.id === d.hostId);
+    this.changed(now);
+    return p;
+  }
+
+  private newPlayer(name: string, bot: boolean): Player {
+    return {
+      id: randomId(6),
+      token: randomId(24),
+      name,
+      pin: 'auto',
+      role: 'runner',
+      startRole: 'runner',
+      online: true,
+      offlineAt: 0,
+      gps: bot ? 'ok' : 'none',
+      bot,
+      fix: null,
+      anchor: null,
+      trackedAt: 0,
+      distance: 0,
+      catches: 0,
+      caughtAt: null,
+      caughtBy: null,
+      caughtHow: null,
+      tag: '',
+      powerups: { ghost: 0, decoy: 0, scan: 0 },
+      armed: null,
+      decoyAt: null,
+      pings: [],
+      outsideSince: null,
+      exposed: false,
+      misses: 0,
+      lockedUntil: 0,
+      saidAt: 0,
+      target: null,
+    };
+  }
+
+  private freeName(name: string) {
+    const taken = new Set(this.d.players.map((p) => p.name.toLowerCase()));
+    if (!taken.has(name.toLowerCase())) return name;
+    for (let i = 2; ; i++) {
+      const next = `${name.slice(0, NAME_LENGTH - 3)} ${i}`;
+      if (!taken.has(next.toLowerCase())) return next;
+    }
+  }
+
+  setOnline(id: string, online: boolean, now: number) {
+    const p = this.player(id);
+    if (!p || p.online === online) return;
+    p.online = online;
+    p.offlineAt = online ? 0 : now;
+    this.changed(now);
+  }
+
+  leave(id: string, now: number) {
+    const { d } = this;
+    const p = this.player(id);
+    if (!p) return;
+    this.tell({ kind: 'left', id }, (q) => q.id !== id);
+    if (d.phase === 'lobby') {
+      d.players = d.players.filter((q) => q.id !== id);
+    } else {
+      p.online = false;
+      p.offlineAt = now;
+      if (this.running) {
+        if (p.role === 'runner') this.takeOut(p, null, 'left', now, true);
+        else p.role = 'out';
+      }
+    }
+    if (d.hostId === id) this.passHost(id);
+    this.checkWin(now);
+    this.changed(now);
+  }
+
+  private passHost(from: string) {
+    const next = this.d.players.find((p) => p.id !== from && p.online && !p.bot);
+    if (!next) return;
+    this.d.hostId = next.id;
+    this.tell({ kind: 'host', id: next.id });
+  }
+
+  // ---- messages --------------------------------------------------------------
+
+  handle(id: string, m: ClientMsg, now: number) {
+    const p = this.player(id);
+    if (!p) return;
+    const { d } = this;
+    d.touchedAt = now;
+    const host = () => {
+      if (d.hostId !== id) throw new Refused('Only the host can do that.');
+    };
+    const lobby = () => {
+      if (d.phase !== 'lobby') throw new Refused('The game has already started.');
+    };
+
+    switch (m.t) {
+      case 'loc':
+        return this.locate(p, m, now);
+      case 'gps':
+        if (m.gps !== 'ok' && m.gps !== 'denied' && m.gps !== 'none') return;
+        if (p.gps === m.gps) return;
+        p.gps = m.gps;
+        break;
+      case 'name': {
+        lobby();
+        const name = cleanName(m.name);
+        if (name === p.name) return;
+        p.name = '';
+        p.name = this.freeName(name);
+        break;
+      }
+      case 'leave':
+        return this.leave(id, now);
+      case 'settings':
+        host();
+        lobby();
+        d.settings = mergeSettings(d.settings, m.patch);
+        break;
+      case 'zone': {
+        host();
+        lobby();
+        const zone = checkZone(m.zone);
+        if (typeof zone === 'string') throw new Refused(zone);
+        d.zone = zone;
+        break;
+      }
+      case 'pin': {
+        host();
+        lobby();
+        const q = this.player(m.id);
+        if (!q || !['auto', 'hunter', 'runner'].includes(m.pin)) return;
+        q.pin = m.pin;
+        break;
+      }
+      case 'bots':
+        host();
+        lobby();
+        if (!d.practice) throw new Refused('Bots only play in practice games.');
+        this.setBots(m.n);
+        break;
+      case 'kick':
+        host();
+        if (m.id === id) return;
+        return this.leave(m.id, now);
+      case 'role': {
+        host();
+        const q = this.player(m.id);
+        if (!q || !this.running || !['hunter', 'runner', 'out'].includes(m.role)) return;
+        this.assign(q, m.role, now);
+        break;
+      }
+      case 'start':
+        host();
+        lobby();
+        this.start(now);
+        break;
+      case 'end':
+        host();
+        if (!this.running) return;
+        this.end(this.having('runner').length ? 'runners' : 'hunters', now);
+        break;
+      case 'again':
+        host();
+        if (d.phase !== 'ended') return;
+        this.reset();
+        break;
+      case 'catch':
+        this.tryCatch(p, m.tag, now);
+        break;
+      case 'caught':
+        if (d.phase !== 'active' || p.role !== 'runner') return;
+        this.takeOut(p, this.nearestHunter(p, 150), 'tag', now);
+        break;
+      case 'ghost':
+        this.spend(p, 'ghost');
+        p.armed = 'ghost';
+        break;
+      case 'decoy': {
+        const at = m.at;
+        if (!at || !Number.isFinite(at.lat) || !Number.isFinite(at.lng) || !d.plan) return;
+        if (!insideZone(zoneStateAt(d.plan, now), at, now)) {
+          throw new Refused('Put the decoy inside the zone.');
+        }
+        this.spend(p, 'decoy');
+        p.armed = 'decoy';
+        p.decoyAt = { lat: at.lat, lng: at.lng };
+        break;
+      }
+      case 'scan':
+        if (d.phase !== 'active' || p.role !== 'hunter') return;
+        if (p.powerups.scan < 1) throw new Refused('No scans left.');
+        p.powerups.scan--;
+        this.tell({ kind: 'scan', id });
+        this.ping(now);
+        break;
+      case 'say': {
+        // Checked against the sender's own side, so a call can only be one of theirs.
+        if (!this.running || p.role === 'out' || !Object.hasOwn(SAYINGS[p.role], m.what)) return;
+        if (now - p.saidAt < SAY_EVERY) return;
+        p.saidAt = now;
+        const what: Saying = m.what;
+        return this.tell({ kind: 'said', id, what }, (q) => q.role === p.role && q.id !== id);
+      }
+      default:
+        return;
+    }
+    this.changed(now);
+  }
+
+  private spend(p: Player, kind: 'ghost' | 'decoy') {
+    if (!this.running || p.role !== 'runner') throw new Refused('Only runners can use that.');
+    if (p.armed) throw new Refused('You already have one ready for the next ping.');
+    if (p.powerups[kind] < 1) throw new Refused('None left.');
+    p.powerups[kind]--;
+  }
+
+  private changed(now: number) {
+    this.d.touchedAt = now;
+    this.dirty = true;
+  }
+
+  // ---- match flow ------------------------------------------------------------
+
+  start(now: number) {
+    const { d } = this;
+    if (!d.zone) throw new Refused('Set the zone first.');
+    if (d.players.length < 2) throw new Refused('You need at least 2 players.');
+
+    const hunters = new Set(d.players.filter((p) => p.pin === 'hunter').map((p) => p.id));
+    const pool = d.players.filter((p) => p.pin === 'auto');
+    const want = Math.min(d.settings.hunters, d.players.length - 1);
+    while (hunters.size < want && pool.length) {
+      const [pick] = pool.splice(Math.floor(this.random() * pool.length), 1);
+      hunters.add(pick.id);
+    }
+    if (!hunters.size) throw new Refused('Everyone is set as a runner. Pick a hunter.');
+    if (hunters.size === d.players.length) throw new Refused('Everyone is set as a hunter. Pick a runner.');
+
+    const s = d.settings;
+    d.phase = 'hiding';
+    d.startedAt = now;
+    d.hideUntil = now + s.headStart * 1000;
+    d.endsAt = d.hideUntil + s.duration * 60_000;
+    d.nextPing = d.hideUntil + s.pingEvery * 1000;
+    d.plan = planZone(
+      d.zone,
+      d.hideUntil,
+      d.endsAt,
+      { stages: s.shrinks, finalPct: s.finalPct, wander: s.wander },
+      this.random,
+    );
+    d.drop = null;
+    d.nextDrop = d.hideUntil + this.dropEvery;
+    d.stageSeen = 0;
+    d.closingSeen = 0;
+    d.winner = null;
+    d.tickedAt = now;
+    this.clearTracks = true;
+    for (const p of d.players) {
+      p.role = p.startRole = hunters.has(p.id) ? 'hunter' : 'runner';
+      p.powerups =
+        p.role === 'hunter'
+          ? { ghost: 0, decoy: 0, scan: s.powerups }
+          : { ghost: s.powerups, decoy: s.powerups, scan: 0 };
+      p.tag = p.role === 'runner' ? this.freeTag() : '';
+      p.fix = p.bot ? { ...this.randomSpot(now), acc: 5, at: now } : null;
+    }
+    this.tell({ kind: 'started' });
+    this.changed(now);
+  }
+
+  private freeTag() {
+    for (;;) {
+      const tag = String(Math.floor(this.random() * 10_000)).padStart(4, '0');
+      if (!this.d.players.some((p) => p.tag === tag)) return tag;
+    }
+  }
+
+  private reset() {
+    const { d } = this;
+    d.phase = 'lobby';
+    d.plan = null;
+    d.drop = null;
+    d.winner = null;
+    d.startedAt = d.hideUntil = d.endsAt = d.endedAt = d.nextPing = 0;
+    d.players = d.players
+      .filter((p) => p.online || p.bot)
+      .map((p) => ({
+        ...this.newPlayer(p.name, p.bot),
+        id: p.id,
+        token: p.token,
+        pin: p.pin,
+        gps: p.gps,
+      }));
+    this.clearTracks = true;
+  }
+
+  /** Moves the clock on. Safe to call late, early or twice. */
+  advance(now: number) {
+    const { d } = this;
+    const host = this.player(d.hostId);
+    if (host && !host.online && now - host.offlineAt >= HOST_GRACE) {
+      const before = d.hostId;
+      this.passHost(before);
+      if (d.hostId !== before) this.dirty = true;
+    }
+    if (!this.running) return;
+
+    const dt = Math.min(5, Math.max(0, (now - d.tickedAt) / 1000));
+    d.tickedAt = now;
+    if (d.practice && dt > 0) this.moveBots(dt, now);
+
+    if (d.phase === 'hiding' && now >= d.hideUntil) {
+      d.phase = 'active';
+      this.tell({ kind: 'released' });
+      this.dirty = true;
+    }
+    if (d.phase !== 'active') return;
+
+    if (now >= d.endsAt) return this.end('runners', now);
+
+    if (now >= d.nextPing) {
+      this.ping(now);
+      const every = d.settings.pingEvery * 1000;
+      while (d.nextPing <= now) d.nextPing += every;
+    }
+    this.announceZone(now);
+    this.moveDrops(now);
+    this.checkEdges(now);
+    this.checkWin(now);
+  }
+
+  /** About five a game, whatever its length. */
+  private get dropEvery() {
+    return Math.min(600, Math.max(45, this.d.settings.duration * 10)) * 1000;
+  }
+
+  private moveDrops(now: number) {
+    const { d } = this;
+    if (!d.settings.drops) return;
+    if (d.drop && now >= d.drop.until) {
+      d.drop = null;
+      this.dirty = true;
+    }
+    if (now < d.nextDrop) return;
+    while (d.nextDrop <= now) d.nextDrop += this.dropEvery;
+    // Nothing worth racing for lands in the last moments.
+    if (d.endsAt - now < 30_000) return;
+    d.drop = { ...this.randomSpot(now), at: now, until: Math.min(d.nextDrop, d.endsAt) };
+    this.tell({ kind: 'dropped' });
+    this.dirty = true;
+  }
+
+  private tryLoot(p: Player) {
+    const { d } = this;
+    if (!d.drop || !p.fix || p.role === 'out' || d.phase !== 'active') return;
+    // Allow for poor GPS, but only a little: this is a race.
+    if (distance(p.fix, d.drop) > DROP_RANGE + Math.min(15, p.fix.acc / 2)) return;
+    const what = p.role === 'hunter' ? 'scan' : this.random() < 0.5 ? 'ghost' : 'decoy';
+    const side = p.role === 'hunter' ? 'hunters' : 'runners';
+    d.drop = null;
+    p.powerups[what]++;
+    this.tell({ kind: 'looted', side, id: p.id, what }, (q) => q.role === p.role);
+    this.tell({ kind: 'looted', side, id: null, what: null }, (q) => q.role !== p.role);
+    this.dirty = true;
+  }
+
+  private announceZone(now: number) {
+    const { d } = this;
+    const z = zoneStateAt(d.plan!, now);
+    if (!z.stages) return;
+    if (z.stage !== d.stageSeen) {
+      d.stageSeen = z.stage;
+      this.tell({ kind: 'zone', stage: z.stage });
+      this.dirty = true;
+    }
+    if (now >= z.start && d.closingSeen !== z.stage) {
+      d.closingSeen = z.stage;
+      this.tell({ kind: 'closing' });
+    }
+  }
+
+  private checkEdges(now: number) {
+    const { d } = this;
+    const z = zoneStateAt(d.plan!, now);
+    for (const p of this.having('runner')) {
+      if (!p.fix) continue;
+      // Give imprecise GPS the benefit of the doubt.
+      const outside = edgeDistance(z, p.fix, now) < -Math.min(20, p.fix.acc / 2);
+      if (!outside) {
+        if (p.outsideSince === null) continue;
+        p.outsideSince = null;
+        p.exposed = false;
+        this.tell({ kind: 'back' }, (q) => q.id === p.id);
+        this.dirty = true;
+      } else if (p.outsideSince === null) {
+        p.outsideSince = now;
+        this.tell({ kind: 'outside' }, (q) => q.id === p.id);
+        this.dirty = true;
+      } else if (!p.exposed && now - p.outsideSince >= d.settings.grace * 1000) {
+        if (d.settings.penalty === 'out') {
+          this.takeOut(p, null, 'zone', now);
+        } else {
+          p.exposed = true;
+          this.tell({ kind: 'exposed', id: p.id }, (q) => q.id === p.id || q.role !== 'runner');
+        }
+        this.dirty = true;
+      }
+    }
+  }
+
+  private ping(now: number) {
+    const { d } = this;
+    const slipped = new Set<string>();
+    for (const p of d.players) {
+      if (p.role === 'out') continue;
+      const armed = p.role === 'runner' ? p.armed : null;
+      p.armed = null;
+      if (armed === 'ghost') {
+        slipped.add(p.id);
+        this.tell({ kind: 'ghosted', id: p.id }, (q) => q.role !== 'runner' || q.id === p.id);
+        continue;
+      }
+      let ping: Ping | null = null;
+      if (armed === 'decoy' && p.decoyAt) {
+        ping = { ...p.decoyAt, at: now, age: 0 };
+        p.decoyAt = null;
+      } else if (p.fix) {
+        ping = { lat: p.fix.lat, lng: p.fix.lng, at: now, age: Math.round((now - p.fix.at) / 1000) };
+      }
+      if (ping) p.pings = [ping, ...p.pings].slice(0, PING_HISTORY);
+    }
+    this.tell({ kind: 'pinged' }, (q) => !slipped.has(q.id));
+    this.dirty = true;
+  }
+
+  // ---- catching --------------------------------------------------------------
+
+  private tryCatch(p: Player, tag: string | undefined, now: number) {
+    const { d } = this;
+    if (d.phase !== 'active' || p.role !== 'hunter') return;
+    if (tag === undefined) {
+      const bot = this.having('runner').find(
+        (q) => q.bot && q.fix && p.fix && distance(q.fix, p.fix) <= BOT_TAG_RANGE,
+      );
+      if (!d.practice || !bot) throw new Refused('Nobody close enough. Keep moving.');
+      return this.takeOut(bot, p, 'tag', now);
+    }
+    if (now < p.lockedUntil) {
+      throw new Refused(`Too many tries. Wait ${Math.ceil((p.lockedUntil - now) / 1000)} seconds.`);
+    }
+    const q = this.having('runner').find((r) => r.tag === tag);
+    if (!q) {
+      if (++p.misses >= TAG_TRIES) {
+        p.misses = 0;
+        p.lockedUntil = now + TAG_LOCK;
+      }
+      throw new Refused('No runner has that tag code.');
+    }
+    p.misses = 0;
+    this.takeOut(q, p, 'tag', now);
+  }
+
+  private nearestHunter(p: Player, within: number): Player | null {
+    let best: Player | null = null;
+    let bestD = within;
+    for (const h of this.having('hunter')) {
+      if (!h.fix || !p.fix) continue;
+      const m = distance(h.fix, p.fix);
+      if (m <= bestD) {
+        best = h;
+        bestD = m;
+      }
+    }
+    return best;
+  }
+
+  private takeOut(p: Player, by: Player | null, how: CatchHow, now: number, gone = false) {
+    p.caughtAt = now;
+    p.caughtBy = by?.id ?? null;
+    p.caughtHow = how;
+    if (by) by.catches++;
+    this.toSidelines(p, this.d.settings.infection && !gone ? 'hunter' : 'out');
+    this.tell({ kind: 'caught', id: p.id, by: p.caughtBy, how });
+    this.checkWin(now);
+    this.changed(now);
+  }
+
+  private toSidelines(p: Player, role: Role) {
+    p.role = role;
+    p.tag = '';
+    p.armed = null;
+    p.decoyAt = null;
+    p.pings = [];
+    p.outsideSince = null;
+    p.exposed = false;
+    p.powerups = { ghost: 0, decoy: 0, scan: 0 };
+    p.target = null;
+  }
+
+  /** Host override: fixes mistakes and places late arrivals. */
+  private assign(p: Player, role: Role, now: number) {
+    if (p.role === role) return;
+    if (p.role === 'runner') return this.takeOut(p, null, 'host', now, role === 'out');
+    const neverPlayed = p.startRole === 'out';
+    this.toSidelines(p, role);
+    if (neverPlayed) p.startRole = role;
+    if (role === 'runner') {
+      const by = p.caughtBy && this.player(p.caughtBy);
+      if (by) by.catches = Math.max(0, by.catches - 1);
+      p.caughtAt = p.caughtBy = p.caughtHow = null;
+      p.tag = this.freeTag();
+      if (p.startRole === 'hunter') p.startRole = 'runner';
+    }
+    this.checkWin(now);
+  }
+
+  private checkWin(now: number) {
+    if (!this.running) return;
+    if (!this.having('runner').length) this.end('hunters', now);
+    else if (!this.having('hunter').length) this.end('runners', now);
+  }
+
+  private end(winner: Side, now: number) {
+    const { d } = this;
+    if (d.phase === 'ended') return;
+    d.phase = 'ended';
+    d.winner = winner;
+    d.endedAt = now;
+    for (const p of d.players) {
+      p.exposed = false;
+      p.outsideSince = null;
+    }
+    this.tell({ kind: 'ended', winner });
+    this.changed(now);
+  }
+
+  // ---- movement --------------------------------------------------------------
+
+  private locate(p: Player, m: { lat: number; lng: number; acc: number }, now: number) {
+    if (!this.running || p.role === 'out') return;
+    if (!Number.isFinite(m.lat) || !Number.isFinite(m.lng)) return;
+    if (Math.abs(m.lat) > 85 || Math.abs(m.lng) > 180) return;
+    const acc = Number.isFinite(m.acc) ? Math.max(1, Math.min(5000, m.acc)) : 50;
+    if (p.fix) {
+      const age = now - p.fix.at;
+      if (age < 400) return;
+      // A wildly vague fix is only worth having once the good one has gone stale.
+      if (acc > 100 && acc > p.fix.acc * 2 && age < 20_000) return;
+    }
+    p.fix = { lat: m.lat, lng: m.lng, acc, at: now };
+    if (p.gps !== 'ok') {
+      p.gps = 'ok';
+      this.dirty = true;
+    }
+    this.record(p, now);
+  }
+
+  private record(p: Player, now: number) {
+    const fix = p.fix!;
+    this.tryLoot(p);
+    if (!p.anchor) p.anchor = { lat: fix.lat, lng: fix.lng };
+    const moved = distance(p.anchor, fix);
+    if (moved > Math.max(8, Math.min(40, fix.acc))) {
+      p.distance += moved;
+      p.anchor = { lat: fix.lat, lng: fix.lng };
+    }
+    if (now - p.trackedAt >= 5000) {
+      p.trackedAt = now;
+      this.tracks.push({ id: p.id, at: now, lat: fix.lat, lng: fix.lng });
+    }
+  }
+
+  // ---- bots ------------------------------------------------------------------
+
+  setBots(n: number) {
+    const { d } = this;
+    const want = Number.isFinite(n) ? Math.max(0, Math.min(BOT_NAMES.length, Math.round(n))) : 0;
+    const bots = d.players.filter((p) => p.bot);
+    const keep = bots.slice(0, want);
+    d.players = d.players.filter((p) => !p.bot || keep.includes(p));
+    for (const name of BOT_NAMES) {
+      if (d.players.filter((p) => p.bot).length >= want) break;
+      if (!d.players.some((p) => p.name === name)) d.players.push(this.newPlayer(name, true));
+    }
+  }
+
+  private randomSpot(now: number): LatLng {
+    const z = zoneStateAt(this.d.plan!, now);
+    // Aim for ground that will survive the next shrink.
+    const k = z.to;
+    for (let i = 0; i < 30; i++) {
+      const at = offset(k.c, Math.sqrt(this.random()) * k.r * 0.9, this.random() * 360);
+      if (insideBase(z.base, at)) return at;
+    }
+    return circleAt(z, now).c;
+  }
+
+  private moveBots(dt: number, now: number) {
+    const hunters = this.having('hunter').filter((p) => p.fix);
+    for (const b of this.d.players) {
+      if (!b.bot || b.role === 'out' || !b.fix) continue;
+      if (b.role === 'hunter' && this.d.phase === 'hiding') continue;
+      let speed = b.role === 'hunter' ? 2.7 : 1.7;
+
+      if (b.role === 'runner') {
+        const threat = hunters.find((h) => distance(h.fix!, b.fix!) < 45);
+        if (threat) {
+          speed = 2.9;
+          const away = offset(b.fix, 40, bearing(threat.fix!, b.fix) + (this.random() - 0.5) * 60);
+          b.target = insideZone(zoneStateAt(this.d.plan!, now), away, now) ? away : this.randomSpot(now);
+        }
+        if (this.random() < 0.002 * dt && b.powerups.ghost && !b.armed) {
+          b.powerups.ghost--;
+          b.armed = 'ghost';
+        }
+      } else {
+        // Bot hunters play fair: they chase pings and exposed runners, or what they could plainly see.
+        const seen = this.having('runner').filter((r) => r.fix && distance(r.fix, b.fix!) < 30);
+        const near = (a: LatLng) => distance(a, b.fix!);
+        if (seen.length) {
+          const prey = seen.sort((x, y) => near(x.fix!) - near(y.fix!))[0];
+          b.target = prey.fix;
+          if (near(prey.fix!) < 7) {
+            this.takeOut(prey, b, 'tag', now);
+            if (!this.running) return;
+            b.target = null;
+            continue;
+          }
+        } else if (!b.target) {
+          const fresh = this.having('runner')
+            .map((r) => r.pings[0])
+            .filter((g) => g && now - g.at < this.d.settings.pingEvery * 1000)
+            .sort((x, y) => near(x) - near(y));
+          b.target = fresh[0] && near(fresh[0]) > 15 ? fresh[0] : this.randomSpot(now);
+        }
+      }
+
+      if (!b.target || distance(b.fix, b.target) < 4) b.target = null;
+      const lure = this.d.drop && this.random() < 0.3 ? { lat: this.d.drop.lat, lng: this.d.drop.lng } : null;
+      const target = b.target ?? (b.target = lure ?? this.randomSpot(now));
+      const step = Math.min(speed * dt, distance(b.fix, target));
+      b.fix = { ...offset(b.fix, step, bearing(b.fix, target)), acc: 5, at: now };
+      this.record(b, now);
+    }
+  }
+
+  // ---- what each player may see ------------------------------------------------
+
+  /**
+   * The one place that decides who sees whom live. Hunters never get a runner here
+   * unless that runner stayed outside the zone past the grace period.
+   */
+  private canSeeLive(viewer: Player, target: Player): boolean {
+    if (!this.running || viewer.id === target.id || target.role === 'out') return false;
+    if (target.role === 'hunter') return viewer.role !== 'runner' || this.d.settings.huntersLive;
+    if (viewer.role === 'runner') return this.d.settings.runnersTogether;
+    return target.exposed;
+  }
+
+  private canSeePings(viewer: Player, target: Player): boolean {
+    if (!this.running || viewer.id === target.id || !target.pings.length) return false;
+    if (target.role === 'runner') return viewer.role !== 'runner';
+    return target.role === 'hunter' && viewer.role === 'runner' && !this.d.settings.huntersLive;
+  }
+
+  liveFor(viewer: Player): LivePositions {
+    const live: LivePositions = {};
+    for (const p of this.d.players) {
+      if (p.fix && this.canSeeLive(viewer, p)) {
+        live[p.id] = [round(p.fix.lat), round(p.fix.lng), Math.round(p.fix.acc)];
+      }
+    }
+    return live;
+  }
+
+  viewFor(viewer: Player, now: number): StateMsg {
+    const { d } = this;
+    const pings: StateMsg['pings'] = {};
+    for (const p of d.players) if (this.canSeePings(viewer, p)) pings[p.id] = p.pings;
+    return {
+      t: 'state',
+      now,
+      game: {
+        code: d.code,
+        phase: d.phase,
+        practice: d.practice,
+        settings: d.settings,
+        zone: d.zone,
+        live: d.plan && zoneStateAt(d.plan, d.phase === 'ended' ? d.endedAt : now),
+        hostId: d.hostId,
+        startedAt: d.startedAt,
+        hideUntil: d.hideUntil,
+        endsAt: d.endsAt,
+        endedAt: d.endedAt,
+        nextPing: d.nextPing,
+        drop: d.drop,
+        winner: d.winner,
+      },
+      you: {
+        id: viewer.id,
+        role: viewer.role,
+        host: d.hostId === viewer.id,
+        tag: viewer.tag,
+        powerups: viewer.powerups,
+        armed: viewer.armed,
+        lastPing: viewer.role === 'runner' ? (viewer.pings[0] ?? null) : null,
+        outsideSince: viewer.outsideSince,
+      },
+      players: d.players.map((p): PublicPlayer => ({
+        id: p.id,
+        name: p.name,
+        role: p.role,
+        startRole: p.startRole,
+        pin: p.pin,
+        online: p.online,
+        gps: p.gps,
+        bot: p.bot,
+        lost: d.phase === 'active' && p.role !== 'out' && (!p.fix || now - p.fix.at > LOST_AFTER),
+        exposed: p.exposed,
+        catches: p.catches,
+        distance: d.phase === 'ended' ? Math.round(p.distance) : 0,
+        caughtAt: p.caughtAt,
+        caughtBy: p.caughtBy,
+        caughtHow: p.caughtHow,
+      })),
+      pings,
+      live: this.liveFor(viewer),
+    };
+  }
+
+  /** When everything about this game should be erased. */
+  expiresAt(): number {
+    const { d } = this;
+    return d.phase === 'ended' ? d.endedAt + KEEP_RESULTS : d.touchedAt + KEEP_IDLE;
+  }
+
+  /** The next time `advance` must run even if nobody sends anything. */
+  nextWake(now: number): number {
+    if (this.running) return now + 10_000;
+    const host = this.player(this.d.hostId);
+    const waiting = host && !host.online && this.d.players.some((p) => p.online && !p.bot);
+    const at = waiting ? Math.min(this.expiresAt(), host.offlineAt + HOST_GRACE) : this.expiresAt();
+    return Math.max(now + 1000, at);
+  }
+}
+
+const round = (n: number) => Math.round(n * 1e6) / 1e6;
+
+export function cleanName(name: unknown): string {
+  const s = typeof name === 'string' ? name : '';
+  const clean = s.replace(/[\p{C}\s]+/gu, ' ').trim();
+  return [...clean].slice(0, NAME_LENGTH).join('').trim() || 'Player';
+}
+
+export function randomId(n: number): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(n));
+  return Array.from(bytes, (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+}

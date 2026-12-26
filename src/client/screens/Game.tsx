@@ -1,0 +1,159 @@
+import { useEffect, useRef, useState } from 'react';
+import { type GameEvent, type PowerUp, SAYINGS, type StateMsg } from '../../shared/protocol';
+import { insideBase, zoneCenter } from '../../shared/zone';
+import { offset } from '../../shared/geo';
+import { notify, play } from '../fx';
+import { locator, useMe } from '../location';
+import { MapEngine } from '../map/engine';
+import { net, useNet } from '../net';
+import { SERVER, keepAwake } from '../platform';
+import { toast } from '../ui/kit';
+import { useTheme } from '../ui/theme';
+import { Lobby } from './Lobby';
+import { Play } from './Play';
+import { Results } from './Results';
+
+export function Game({ state }: { state: StateMsg }) {
+  const { link } = useNet();
+  const { gps } = useMe();
+  const theme = useTheme();
+  const box = useRef<HTMLDivElement>(null);
+  const [map, setMap] = useState<MapEngine | null>(null);
+  const { game, you } = state;
+  const running = game.phase === 'hiding' || game.phase === 'active';
+
+  useEffect(() => {
+    const engine = new MapEngine(box.current!, theme);
+    setMap(engine);
+    // End-to-end tests read the camera through this.
+    if (import.meta.env.DEV) (window as unknown as { __map: MapEngine }).__map = engine;
+    return () => engine.destroy();
+  }, []);
+  useEffect(() => map?.setTheme(theme), [map, theme]);
+  useEffect(() => net.onEvent(announce), []);
+
+  // Location: asked for in the lobby, shared only while the game is running.
+  useEffect(() => {
+    if (!game.practice) void locator.resume();
+  }, [game.practice]);
+  useEffect(() => {
+    if (game.practice || link !== 'open') return;
+    const status = gps === 'asking' ? 'none' : gps;
+    const mine = state.players.find((p) => p.id === you.id);
+    if (mine && mine.gps !== status) net.send({ t: 'gps', gps: status });
+  }, [gps, link, game.practice]);
+  useEffect(() => {
+    if (running && game.practice && game.zone && !locator.walking) {
+      const mid = zoneCenter(game.zone);
+      const spot = offset(mid, 60, Math.random() * 360);
+      locator.beginWalk(insideBase(game.zone, spot) ? spot : mid);
+    }
+    locator.share(running && you.role !== 'out');
+    void keepAwake(running);
+  }, [running, you.role]);
+  useEffect(() => () => {
+    locator.share(false);
+    void keepAwake(false);
+  }, []);
+
+  return (
+    <main className={`game phase-${game.phase} role-${you.role}`}>
+      <div ref={box} className="map" />
+      {map && (
+        running ? <Play map={map} state={state} />
+          : game.phase === 'ended' ? <Results map={map} state={state} />
+          : <Lobby map={map} state={state} />
+      )}
+      {link === 'lost' && <div className="offline" role="alert">Reconnecting</div>}
+    </main>
+  );
+}
+export default Game;
+
+/** Where to point the map before anyone has shared a location. */
+export async function roughly(): Promise<{ lat: number; lng: number } | null> {
+  try {
+    const at = (await (await fetch(`${SERVER}/api/where`)).json()) as { lat?: number; lng?: number };
+    return at.lat !== undefined && at.lng !== undefined ? { lat: at.lat, lng: at.lng } : null;
+  } catch {
+    return null;
+  }
+}
+
+const PRIZE: Record<PowerUp, string> = { ghost: 'a ghost', decoy: 'a decoy', scan: 'a scan' };
+const CALLS: Record<string, string> = { ...SAYINGS.runner, ...SAYINGS.hunter };
+
+function announce(e: GameEvent, s: StateMsg) {
+  const mine = (id: string | null) => id === s.you.id;
+  const name = (id: string | null) => s.players.find((p) => p.id === id)?.name ?? 'Someone';
+  const say = (text: string, tone?: Parameters<typeof toast>[1]) => {
+    toast(text, tone);
+    notify(text);
+  };
+  switch (e.kind) {
+    case 'joined':
+      return s.game.phase === 'lobby' ? toast(`${name(e.id)} joined`) : undefined;
+    case 'left':
+      return toast(`${name(e.id)} left`);
+    case 'late':
+      return toast(`${name(e.id)} joined late. Give them a side in the menu.`);
+    case 'host':
+      return toast(mine(e.id) ? 'You are the host now' : `${name(e.id)} is the host now`);
+    case 'started':
+      return play('go');
+    case 'released':
+      play('go');
+      return say(s.you.role === 'hunter' ? 'Go! The hunt is on.' : 'The hunters are loose!', 'hunter');
+    case 'pinged':
+      play('ping');
+      return s.you.role === 'runner'
+        ? say('Pinged! Hunters just got your position.')
+        : say('New positions are in');
+    case 'ghosted':
+      return say(mine(e.id) ? 'You slipped that ping' : `${name(e.id)} slipped that ping`, 'runner');
+    case 'scan':
+      return toast(mine(e.id) ? 'Scan sent' : `${name(e.id)} used a scan`, 'hunter');
+    case 'dropped':
+      play('drop');
+      return say('A supply drop has landed. First one there gets it.', 'warn');
+    case 'looted':
+      if (e.id && e.what) {
+        play(mine(e.id) ? 'back' : 'tap');
+        return toast(`${mine(e.id) ? 'You' : name(e.id)} picked up ${PRIZE[e.what]}`, mine(e.id) ? 'warn' : 'plain');
+      }
+      return say(e.side === 'runners' ? 'A runner took the supply drop' : 'A hunter took the supply drop', e.side === 'runners' ? 'runner' : 'hunter');
+    case 'said':
+      play('said');
+      return say(`${name(e.id)}: ${CALLS[e.what]}`, s.you.role === 'hunter' ? 'hunter' : 'runner');
+    case 'zone':
+      return e.stage > 1 ? toast('The next zone is on the map') : undefined;
+    case 'closing':
+      play('back');
+      return say('The zone is closing', 'warn');
+    case 'outside':
+      play('alert');
+      return notify('You are outside the zone. Get back in!');
+    case 'back':
+      play('back');
+      return toast('Back in the zone');
+    case 'exposed':
+      play('alert');
+      return say(
+        mine(e.id) ? 'Hunters can see you live until you get back in' : `${name(e.id)} is outside the zone. You can see them live.`,
+        'warn',
+      );
+    case 'caught': {
+      play('caught');
+      const who = mine(e.id) ? 'You were' : `${name(e.id)} was`;
+      if (e.how === 'left') return;
+      if (e.how === 'zone') return say(`${who} knocked out by the zone`, 'hunter');
+      return say(e.by ? `${who} caught by ${mine(e.by) ? 'you' : name(e.by)}` : `${who} caught`, 'hunter');
+    }
+    case 'ended': {
+      const me = s.players.find((p) => p.id === s.you.id);
+      const side = me?.startRole === 'hunter' ? 'hunters' : 'runners';
+      play(side === e.winner ? 'win' : 'lose');
+      return notify(e.winner === 'runners' ? 'Time is up. Runners win!' : 'Everyone is caught. Hunters win!');
+    }
+  }
+}
