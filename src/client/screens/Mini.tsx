@@ -21,13 +21,10 @@ function Small({ map: engine, state }: { map: MapEngine; state: StateMsg }) {
 
   useEffect(() => {
     const before = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
-    engine.asleep = false;
     map.jumpTo({ pitch: 0, bearing: 0 });
     return () => {
-      // The game can end by itself while this is small, and the map goes with it.
-      if (!map.getContainer().isConnected) return;
-      map.jumpTo(before);
-      engine.asleep = !!document.querySelector('.pocket');
+      // The game can go away by itself while this is small, and the map goes with it.
+      if (map.getContainer().isConnected) map.jumpTo(before);
     };
   }, [engine]);
 
