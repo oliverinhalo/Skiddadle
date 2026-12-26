@@ -261,6 +261,7 @@ function Help({ onClose }: { onClose: () => void }) {
         <li><span><b>Close in.</b> The zone keeps shrinking. Stay outside too long and hunters see you live.</span></li>
         <li><span><b>Grab supply drops.</b> They land in the zone, and the first player there gets a power-up.</span></li>
         <li><span><b>Catch.</b> Touch a runner, then type the 4 digits on their screen. If anyone is still free when time is up, the runners win.</span></li>
+        <li><span><b>Mix it up.</b> The host can add objectives for the runners to reach in time, or give the hunters only a compass to go by.</span></li>
       </ol>
       {!native && (
         <p className="aside">

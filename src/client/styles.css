@@ -237,8 +237,8 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .zone-card { width: calc(100% + var(--gap) * 2); margin: 0 calc(var(--gap) * -1); display: flex; align-items: center; gap: var(--s4); min-height: 64px; padding: var(--s3) var(--gap); text-align: left; border-bottom: 1px solid var(--line); }
 .lobby .zone-cards { margin-top: calc(var(--s6) * -1); }
 .zone-cards:empty { display: none; }
-/* Close under the zone, so that more than one player shows before anyone scrolls. */
-.zone-cards:not(:empty) + section { margin-top: calc(var(--s4) * -1); }
+/* Close under what is above, so that a player shows before anyone scrolls. */
+.zone-cards:not(:empty) + section, .lobby .talk-line + section { margin-top: calc(var(--s4) * -1); }
 .zone-card > .icon:first-child { color: var(--course); }
 .zone-card span { flex: 1; }
 .zone-card b { display: block; font-weight: 720; line-height: 1.25; }
