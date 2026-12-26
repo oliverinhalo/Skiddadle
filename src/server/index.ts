@@ -265,6 +265,10 @@ export class GameRoom extends DurableObject<Env> {
         socket.close(4001, 'left');
       }
     }
+
+    // Everyone else can wait a moment, but the next tap goes on from what this one did.
+    const p = this.game.player(id);
+    if (p && this.game.dirty && m.t !== 'loc' && m.t !== 'leave') this.send(ws, this.game.viewFor(p, now));
   }
 
   private flooding(ws: WebSocket): boolean {
