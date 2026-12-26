@@ -1421,7 +1421,7 @@ export class Game {
     if (target.role === 'out') return false;
     if (target.role === 'hunter') return this.side(viewer) !== 'runner' || this.d.settings.huntersLive;
     if (viewer.role === 'runner') return this.d.settings.runnersTogether;
-    return target.exposed;
+    return target.exposed && !viewer.wait;
   }
 
   private canSeePings(viewer: Player, target: Player): boolean {

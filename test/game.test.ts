@@ -1329,6 +1329,19 @@ describe('rescue', () => {
     expect(held(dan)).toEqual([0, 0]);
   });
 
+  it('does not show a caught runner where a free one is, even one the hunters can see', () => {
+    catchBob({ grace: 5, penalty: 'reveal' });
+    for (let i = 0; i < 12; i++) {
+      go(cat, at(5000));
+      wait(1);
+    }
+    expect(Object.keys(view(ada).live)).toContain(cat.id);
+    expect(Object.keys(view(bob).live)).toEqual([ada.id]);
+    // Somebody who needs help is for everyone to see.
+    send(cat, { t: 'pause', help: true });
+    expect(Object.keys(view(bob).live)).toContain(cat.id);
+  });
+
   it('allows for poor GPS, drains slowly, and ignores hunters and phones that went quiet', () => {
     catchBob();
     stand(cat, at(125), 5);
