@@ -9,6 +9,7 @@ import { net, useNet } from '../net';
 import { SERVER, keepAwake, native } from '../platform';
 import { toast } from '../ui/kit';
 import { useTheme } from '../ui/theme';
+import { speak } from '../voice';
 import { Lobby } from './Lobby';
 import { Play } from './Play';
 import { Results } from './Results';
@@ -101,6 +102,8 @@ function announce(e: GameEvent, s: StateMsg) {
   const say = (text: string, tone?: Parameters<typeof toast>[1]) => {
     toast(text, tone);
     notify(text);
+    // Pings and the zone edge have better words of their own. See the callouts in Play.
+    if (e.kind !== 'pinged' || s.you.role === 'runner') speak(text);
   };
   switch (e.kind) {
     case 'joined':
