@@ -1,6 +1,5 @@
-import QR from 'qrcode';
 import {
-  type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState,
   useSyncExternalStore,
 } from 'react';
 import { useBack } from '../back';
@@ -196,14 +195,24 @@ export function Sheet({ title, onClose, children, className = '' }: {
   );
 }
 
+/** Not part of the first download. A lobby fetches it early, so that it is there when somebody asks for the code. */
+export const loadQr = () => import('qrcode');
+
 export function QrCode({ text }: { text: string }) {
-  const { size, path } = useMemo(() => {
-    const { modules } = QR.create(text, { errorCorrectionLevel: 'M' });
-    let d = '';
-    for (let y = 0; y < modules.size; y++) {
-      for (let x = 0; x < modules.size; x++) if (modules.get(y, x)) d += `M${x} ${y}h1v1h-1z`;
-    }
-    return { size: modules.size, path: d };
+  const [{ size, path }, setCode] = useState({ size: 1, path: '' });
+  // Before the first paint if it is here already. If not, its white square keeps the place.
+  useLayoutEffect(() => {
+    let here = true;
+    loadQr().then(({ default: QR }) => {
+      if (!here) return;
+      const { modules } = QR.create(text, { errorCorrectionLevel: 'M' });
+      let d = '';
+      for (let y = 0; y < modules.size; y++) {
+        for (let x = 0; x < modules.size; x++) if (modules.get(y, x)) d += `M${x} ${y}h1v1h-1z`;
+      }
+      setCode({ size: modules.size, path: d });
+    }, () => here && toast('The code to scan did not load. Use the letters below it.', 'warn'));
+    return () => void (here = false);
   }, [text]);
   return (
     <svg className="qr" viewBox={`-3 -3 ${size + 6} ${size + 6}`} role="img" aria-label="QR code to join this game" shapeRendering="crispEdges">

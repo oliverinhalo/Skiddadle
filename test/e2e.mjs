@@ -80,6 +80,11 @@ async function friends() {
   await ada.press('Make the game');
   await ada.locator('.big-code').waitFor();
   const code = new URL(ada.url()).pathname.slice(1);
+  // Drawing the code to scan takes a download of its own.
+  await ada.locator('.big-code').click();
+  await ada.locator('.qr path[d^="M"]').waitFor();
+  await ada.screenshot({ path: `${SHOTS}/qr.png` });
+  await ada.press('Close');
 
   await ada.press('Draw the zone');
   await ada.getByLabel('Find a place').fill('hyde park');

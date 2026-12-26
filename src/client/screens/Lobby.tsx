@@ -11,7 +11,7 @@ import { isIOS, joinLink, native, shareGame } from '../platform';
 import { metres, minutes, seconds } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
-import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, toast, useClearance } from '../ui/kit';
+import { IconButton, QrCode, Segmented, Sheet, Stepper, Toggle, loadQr, toast, useClearance } from '../ui/kit';
 import { toggleTheme, useTheme } from '../ui/theme';
 import { lastGame, rememberGame, zoneWidth } from '../zones';
 import { roughly } from './Game';
@@ -86,6 +86,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
     if (!editing) map.setGhost(game.zone && shrinks ? { c: zoneCenter(game.zone), r: finalRadius(game.zone, finalPct) } : null);
   }, [map, zoneKey, editing, shrinks, finalPct]);
   useEffect(() => () => map.setGhost(null), [map]);
+  useEffect(() => void loadQr().catch(() => {}), []);
   useEffect(() => {
     map.setPips(me && !game.practice ? [{ id: 'me', kind: 'me', side: 'runner', ...me }] : []);
   }, [map, me, game.practice]);
