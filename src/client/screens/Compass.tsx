@@ -6,7 +6,7 @@ import { wayWords } from '../callouts';
 import { compass, useCompass } from '../compass';
 import { turnBetween } from '../heading';
 import type { Me } from '../location';
-import { type Seen, type Sight, reach, sightsFrom } from '../sights';
+import { type Sight, type Spotted, reach, sightsFrom } from '../sights';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import './compass.css';
@@ -64,22 +64,11 @@ function useShortWay(way: number) {
   return next;
 }
 
-export function Compass({ state, me, now, seen, panel }: {
-  state: StateMsg; me: Me | null; now: number; seen: Seen[]; panel: RefObject<HTMLElement | null>;
-}) {
-  const box = useRef<HTMLDivElement>(null);
+export function Compass({ state, me, now, seen }: { state: StateMsg; me: Me | null; now: number; seen: Spotted[] }) {
   const dial = useRef<HTMLDivElement>(null);
   const { state: sensor, poor } = useCompass(true);
   const [pick, setPick] = useState<string | null>(null);
   useSpin(dial, me?.heading ?? null);
-  // It fills whatever the panel leaves free.
-  useLayoutEffect(() => {
-    const el = panel.current;
-    if (!el) return;
-    const watch = new ResizeObserver(() => box.current?.style.setProperty('--below', `${el.offsetHeight}px`));
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [panel]);
 
   const facing = compass.way ?? me?.heading ?? null;
   const sights = me ? sightsFrom(state, seen, me, now) : [];
@@ -87,7 +76,17 @@ export function Compass({ state, me, now, seen, panel }: {
   const lined = !!main && facing !== null && Math.abs(turnBetween(facing, main.way)) < 12;
 
   return (
-    <section ref={box} className={`compass side-${state.you.role}`} aria-label="Compass">
+    <section className={`compass side-${state.you.role}`} aria-label="Compass">
+      <p className="bearings">
+        {sensor === 'ask' ? <button type="button" className="button primary" onClick={() => compass.allow()}>Turn on the compass</button>
+          : sensor === 'on' ? (poor
+            ? <b>Unsure of north. Swing your phone in a figure of eight.</b>
+            : facing !== null && <>You are facing {wayWords(facing, null)}</>)
+          : sensor === 'none' ? (facing === null
+            ? <b>No compass here. Walk a few steps to turn the dial.</b>
+            : <>No compass here, so the dial turns as you walk</>)
+          : null}
+      </p>
       <div ref={dial} className={`dial ${lined ? 'lined' : ''}`}>
         <div className="rose">
           <Rose />
@@ -117,16 +116,6 @@ export function Compass({ state, me, now, seen, panel }: {
           </>}
         </div>
       </div>
-      <p className="bearings">
-        {sensor === 'ask' ? <button type="button" className="button primary" onClick={() => compass.allow()}>Turn on the compass</button>
-          : sensor === 'on' ? (poor
-            ? <b>Unsure of north. Swing your phone in a figure of eight.</b>
-            : facing !== null && <>You are facing {wayWords(facing, null)}</>)
-          : sensor === 'none' ? (facing === null
-            ? <b>No compass here. Walk a few steps to turn the dial.</b>
-            : <>No compass here, so the dial turns as you walk</>)
-          : null}
-      </p>
     </section>
   );
 }
@@ -160,17 +149,15 @@ function Rose() {
 }
 
 /** Under the map of a compass-only game, where there would otherwise be runners to choose from. */
-export function LeadReadout({ lead, me, now, up, nextPing, started }: {
-  lead: Lead | null; me: LatLng | null; now: number; up: number; nextPing: number; started: boolean;
+export function LeadReadout({ lead, me, now, up, nextPing }: {
+  lead: Lead | null; me: LatLng | null; now: number; up: number; nextPing: number;
 }) {
   // Only the phone knows where it stood when the direction came in.
   const stood = useRef<{ at: number; me: LatLng } | null>(null);
   useEffect(() => {
     stood.current = lead && me && now - lead.at < 10_000 ? { at: lead.at, me } : null;
   }, [lead?.at]);
-  if (!lead) {
-    return <p className="empty"><b>{started ? 'Nobody to point at.' : 'No direction yet.'}</b> {started ? 'The next ping' : 'Head for the middle. The first ping'} lands in {clock(nextPing - now)}.</p>;
-  }
+  if (!lead) return <p className="empty"><b>No direction just now.</b> Head for the middle. The next ping gives you one.</p>;
   const from = stood.current?.at === lead.at ? stood.current.me : null;
   return (
     <div className="readout">

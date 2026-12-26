@@ -18,7 +18,8 @@ export interface Sight {
   number?: number;
 }
 
-export interface Seen {
+/** Someone on the map, live or from their last ping. */
+export interface Spotted {
   p: PublicPlayer;
   at: LatLng;
   live: boolean;
@@ -29,7 +30,7 @@ export interface Seen {
 const CLOSE = 150;
 
 /** Everything this player may see and which way it is, with whatever matters most to them first. */
-export function sightsFrom({ game, you, players, marks }: StateMsg, seen: Seen[], me: LatLng, now: number): Sight[] {
+export function sightsFrom({ game, you, players, marks }: StateMsg, seen: Spotted[], me: LatLng, now: number): Sight[] {
   const runner = you.role === 'runner';
   const to = (at: LatLng) => ({ way: bearing(me, at), metres: distance(me, at) });
   const near = (a: Sight, b: Sight) => a.metres - b.metres;

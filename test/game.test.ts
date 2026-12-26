@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
-import type { ClientMsg, GameEvent } from '../src/shared/protocol';
-import { DEFAULTS, type Settings, huntersFor } from '../src/shared/settings';
+import { type ClientMsg, type GameEvent, LINES_KEPT, OBJECTIVES_OPEN } from '../src/shared/protocol';
+import { DEFAULTS, type Settings, huntersFor, objectivesFor } from '../src/shared/settings';
+import { insideBase } from '../src/shared/zone';
 
 const CENTER = { lat: 51.5073, lng: -0.1657 };
 const at = (metres: number, bearing = 90) => offset(CENTER, metres, bearing);
@@ -108,6 +109,16 @@ describe('lobby', () => {
     const again = game.join('Ada', 'key', now);
     expect(view(again).you.host).toBe(true);
     expect(view(ada).you.host).toBe(false);
+  });
+
+  it('keeps the same host when everybody drops out and comes back, in whatever order', () => {
+    for (const p of [ada, bob, cat]) game.setOnline(p.id, false, now);
+    for (const p of [cat, ada, bob]) game.setOnline(p.id, true, now + 2000);
+    expect(view(ada).you.host).toBe(true);
+    game.setOnline(ada.id, false, now);
+    game.setOnline(bob.id, false, now);
+    game.setOnline(bob.id, true, now + 2000);
+    expect(view(ada).you.host).toBe(true);
   });
 
   it('picks a hunter who is there', () => {
@@ -796,4 +807,389 @@ describe('playing several rounds', () => {
     expect(again.d.rounds).toBe(1);
     expect(again.player(bob.id)!.points).toBe(3);
   });
+});
+
+describe('messages', () => {
+  const write = (p: Player, to: 'team' | 'all', text: string) => send(p, { t: 'text', to, text });
+  const texts = (p: Player) => game.linesFor(p).map((l) => l.text);
+  /** What has just been sent out, by reader. */
+  const sent = () => game.post.splice(0).map((q) => [game.player(q.to)!.name, q.line.text]);
+
+  it('reach your own side only, and come back to the writer', () => {
+    begin();
+    write(bob, 'team', '  behind\n\tthe   shed ');
+    expect(sent()).toEqual([['Bob', 'behind the shed'], ['Cat', 'behind the shed']]);
+    write(ada, 'team', 'spread out');
+    expect(sent()).toEqual([['Ada', 'spread out']]);
+    expect(game.linesFor(bob)).toEqual([{ id: 1, from: bob.id, name: 'Bob', to: 'team', text: 'behind the shed', at: now }]);
+    expect(JSON.stringify([view(ada), game.linesFor(ada), events(ada)])).not.toContain('shed');
+  });
+
+  it('never cross over when somebody changes side, comes back, or plays again', () => {
+    begin({ infection: true });
+    wait(31);
+    write(cat, 'team', 'I am in the oak');
+    write(ada, 'team', 'I will watch the gate');
+    send(bob, { t: 'caught' });
+    expect(bob.role).toBe('hunter');
+    // Bob heard about the oak as a runner, and hears hunters from now on, but not what they said before.
+    expect(texts(bob)).toEqual(['I am in the oak']);
+    write(cat, 'team', 'moving to the pond');
+    write(ada, 'team', 'Bob, come here');
+    expect(texts(bob)).toEqual(['I am in the oak', 'Bob, come here']);
+    expect(texts(cat)).toEqual(['I am in the oak', 'moving to the pond']);
+
+    game = new Game(JSON.parse(JSON.stringify(game.d)));
+    [ada, bob, cat] = game.d.players;
+    expect(texts(ada)).toEqual(['I will watch the gate', 'Bob, come here']);
+    write(ada, 'all', 'last one!');
+    send(ada, { t: 'end' });
+    send(ada, { t: 'again' });
+    [ada, bob, cat] = game.d.players;
+    for (const p of [ada, bob, cat, game.join('Dan', undefined, now)]) expect(texts(p)).toEqual(['last one!']);
+  });
+
+  it('keep caught players and strangers apart from everyone, and from each other', () => {
+    begin();
+    wait(31);
+    const eve = game.join('Eve', undefined, now);
+    const dan = game.join('Dan', undefined, now);
+    send(ada, { t: 'catch', tag: bob.tag });
+    write(bob, 'team', 'Cat is up the tree');
+    write(eve, 'team', 'hello?');
+    expect(sent()).toEqual([['Bob', 'Cat is up the tree'], ['Eve', 'hello?'], ['Dan', 'hello?']]);
+    expect(texts(dan)).toEqual(['hello?']);
+  });
+
+  it('to everyone are for the host and whoever they allow', () => {
+    expect(() => write(bob, 'team', 'hi')).toThrow(/once the game starts/);
+    expect(() => write(bob, 'all', 'hi')).toThrow(/Ask the host/);
+    write(ada, 'all', 'Meet at the gate');
+    expect(sent().map(([name]) => name)).toEqual(['Ada', 'Bob', 'Cat']);
+    send(ada, { t: 'grant', id: bob.id, ok: true });
+    write(bob, 'all', 'On my way');
+    expect(texts(cat)).toEqual(['Meet at the gate', 'On my way']);
+  });
+
+  it('are kept short, few, and slow enough', () => {
+    for (const text of ['', ' \n ', '\u200D', '\u202E', 7, null, { toString: 1 }]) write(ada, 'all', text as string);
+    write(ada, 'nobody' as 'all', 'hi');
+    expect(texts(ada)).toEqual([]);
+    write(ada, 'all', 'x'.repeat(500));
+    write(ada, 'all', 'run \u{1F3C3}\u200D\u2640\uFE0F\u202E now');
+    expect(texts(ada)).toEqual(['x'.repeat(140), 'run \u{1F3C3}\u200D\u2640\uFE0F now']);
+    for (let i = 0; i < 3; i++) write(ada, 'all', `${i}`);
+    expect(() => write(ada, 'all', 'too much')).toThrow(/Not so fast/);
+    for (let i = 0; i < 200; i++) {
+      now += 2000;
+      write(ada, 'all', `${i}`);
+    }
+    expect(texts(ada)).toHaveLength(LINES_KEPT);
+    expect(texts(ada).at(-1)).toBe('199');
+  });
+});
+
+describe('talking to everyone', () => {
+  it('has to be asked for, and only the host is told who is asking', () => {
+    send(bob, { t: 'ask', on: true });
+    send(bob, { t: 'ask', on: true });
+    expect(events(ada).filter((e) => e.kind === 'asks')).toEqual([{ kind: 'asks', id: bob.id }]);
+    expect(kinds(cat)).not.toContain('asks');
+    expect(view(ada).game.floor).toEqual({ speakers: [], asking: [bob.id] });
+    expect(view(bob).game.floor.asking).toEqual([bob.id]);
+    expect(view(cat).game.floor.asking).toEqual([]);
+
+    expect(() => send(bob, { t: 'grant', id: bob.id, ok: true })).toThrow(/Only the host/);
+    send(ada, { t: 'grant', id: bob.id, ok: true });
+    expect(events(bob)).toContainEqual({ kind: 'floor', ok: true });
+    expect(view(cat).game.floor).toEqual({ speakers: [bob.id], asking: [] });
+    send(ada, { t: 'grant', id: bob.id, ok: false });
+    expect(events(bob).at(-1)).toEqual({ kind: 'floor', ok: false });
+    expect(game.barred(bob, 'all')).toMatch(/Ask the host/);
+    expect(game.barred(ada, 'all')).toBeNull();
+  });
+
+  it('can be turned down or taken back, and does not nag the host', () => {
+    for (let i = 0; i < 20; i++) for (const on of [true, false]) send(bob, { t: 'ask', on });
+    expect(kinds(ada).filter((k) => k === 'asks')).toHaveLength(1);
+    expect(view(ada).game.floor.asking).toEqual([]);
+    send(bob, { t: 'ask', on: true });
+    send(ada, { t: 'grant', id: bob.id, ok: false });
+    expect(events(bob).at(-1)).toEqual({ kind: 'floor', ok: false });
+    expect(view(ada).game.floor).toEqual({ speakers: [], asking: [] });
+  });
+
+  it('lasts into the next round, moves to a new host, and goes with whoever leaves', () => {
+    send(ada, { t: 'grant', id: bob.id, ok: true });
+    begin();
+    send(ada, { t: 'end' });
+    game.setOnline(bob.id, false, now);
+    send(ada, { t: 'again' });
+    [ada, cat] = game.d.players;
+    expect(view(cat).game.floor.speakers).toEqual([]);
+    bob = game.comeBack(bob.token, now)!;
+    expect(view(cat).game.floor.speakers).toEqual([bob.id]);
+
+    send(cat, { t: 'ask', on: true });
+    const dan = game.join('Dan', undefined, now);
+    send(dan, { t: 'ask', on: true });
+    send(ada, { t: 'leave' });
+    expect(view(cat).you.host).toBe(true);
+    expect(view(cat).game.floor.asking).toEqual([dan.id]);
+    send(cat, { t: 'kick', id: dan.id });
+    send(cat, { t: 'kick', id: bob.id });
+    expect(game.d.floor).toEqual({ speakers: [], asking: [] });
+  });
+});
+
+describe('objectives', () => {
+  const open = () => game.d.objectives!.open;
+  /** Bob stands on one, saying where he is as a phone does. */
+  const stand = (p: Player, to: LatLng, seconds: number, acc?: number) => {
+    for (let i = 0; i < seconds; i++) {
+      go(p, to, acc);
+      wait(1);
+    }
+  };
+
+  it('shows a few at once, far apart, to runners first', () => {
+    begin({ objectives: 5 });
+    expect(open()).toHaveLength(OBJECTIVES_OPEN);
+    for (const a of open()) for (const b of open()) if (a !== b) expect(distance(a, b)).toBeGreaterThan(150);
+    expect(view(bob).game.objectives).toMatchObject({ total: 5, taken: 0 });
+    expect(view(ada).game.objectives).toBeNull();
+    stand(bob, open()[0], 20);
+    expect(open()[0].held).toBe(0);
+    wait(11);
+    expect(view(ada).game.objectives!.open).toHaveLength(3);
+  });
+
+  it('are taken by standing there, and the hunters are not told who or how far along', () => {
+    begin({ objectives: 5 });
+    wait(31);
+    const [spot] = open();
+    game.fresh.clear();
+    stand(bob, offset(spot, 30, 0), 8, 20);
+    expect([...game.fresh].sort()).toEqual([bob.id, cat.id].sort());
+    expect(view(cat).game.objectives!.open[0].held).toBeCloseTo(8 / 15, 1);
+    expect(view(ada).game.objectives!.open.map((o) => o.held)).toEqual([0, 0, 0]);
+    // It slips back slowly while nobody is there.
+    go(bob, offset(spot, 200, 0));
+    wait(6);
+    expect(view(cat).game.objectives!.open[0].held).toBeCloseTo(6 / 15, 1);
+    stand(bob, spot, 10);
+    expect(view(ada).game.objectives).toMatchObject({ total: 5, taken: 1 });
+    expect(open()).toHaveLength(3);
+    expect(open().some((o) => o.id === spot.id)).toBe(false);
+    expect(events(cat)).toContainEqual({ kind: 'taken', id: bob.id, left: 4 });
+    expect(events(ada)).toContainEqual({ kind: 'taken', id: null, left: 4 });
+    expect(events(ada).filter((e) => e.kind === 'taken')).toHaveLength(1);
+  });
+
+  it('does not count someone who only walked by and went quiet, or a hunter', () => {
+    begin({ objectives: 3 });
+    wait(31);
+    go(ada, open()[0]);
+    wait(16);
+    expect(open()[0].held).toBe(0);
+    now -= 28_000;
+    go(bob, open()[0]);
+    now += 28_000;
+    bob.fix!.at = now - 28_000;
+    wait(20);
+    expect(game.d.objectives!.taken).toBe(0);
+  });
+
+  it('wins at once when all are taken, with a point for each runner who was there', () => {
+    begin({ objectives: 2 });
+    wait(31);
+    const [one, two] = open();
+    for (let i = 0; i < 15; i++) {
+      go(bob, one);
+      go(cat, one);
+      wait(1);
+    }
+    expect(open()).toEqual([two]);
+    stand(cat, two, 15);
+    expect(game.d).toMatchObject({ phase: 'ended', winner: 'runners' });
+    expect(Object.fromEntries(view(ada).players.map((p) => [p.name, p.points]))).toEqual({ Ada: 0, Bob: 4, Cat: 5 });
+  });
+
+  it('is lost when time runs out, but not when the hunters give up', () => {
+    begin({ objectives: 1 });
+    wait(630);
+    expect(game.d).toMatchObject({ phase: 'ended', winner: 'hunters' });
+    send(ada, { t: 'again' });
+    [ada, bob, cat] = game.d.players;
+    begin({ objectives: 1 });
+    wait(31);
+    send(ada, { t: 'leave' });
+    expect(game.d.winner).toBe('runners');
+  });
+
+  it('moves one that nobody can reach, though never from under anyone, and waits through a pause', () => {
+    begin({ objectives: 3 });
+    const first = open().map((o) => o.id);
+    wait(30 + 149);
+    send(ada, { t: 'pause' });
+    wait(500);
+    send(ada, { t: 'carryOn' });
+    expect(open().map((o) => o.id)).toEqual(first);
+    const [spot] = open();
+    stand(bob, spot, 2);
+    expect(open()[0].id).toBe(spot.id);
+    expect(open().slice(1).every((o) => !first.includes(o.id))).toBe(true);
+    stand(bob, spot, 13);
+    expect(game.d.objectives!.taken).toBe(1);
+  });
+
+  it('stays where the zone will be, in any shape', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      game = new Game(Game.create('BCDFG', 'key', false, now), seeded(seed * 1e9));
+      [ada, bob, cat] = ['Ada', 'Bob', 'Cat'].map((name, i) => game.join(name, i ? undefined : 'key', now));
+      begin({ shrinks: 4, objectives: 9, grace: 120 });
+      // An L, so that much of the circle around it is out of bounds.
+      send(ada, { t: 'end' });
+      send(ada, { t: 'again' });
+      [ada, bob, cat] = game.d.players;
+      const corner = (x: number, y: number) => offset(offset(CENTER, x, 90), y, 0);
+      send(ada, { t: 'zone', zone: { type: 'polygon', points: [corner(0, 0), corner(500, 0), corner(500, 120), corner(120, 120), corner(120, 500), corner(0, 500)] } });
+      send(ada, { t: 'start' });
+      for (let s = 0; s < 620 && game.running; s++) {
+        wait(1);
+        if (!game.running) break;
+        const z = view(bob).game.live!;
+        for (const o of open()) {
+          expect(distance(o, z.to.c)).toBeLessThanOrEqual(z.to.r);
+          expect(insideBase(z.base, o)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('asks for no more than a short game has time for, and bots can do it', () => {
+    expect(objectivesFor({ ...DEFAULTS, duration: 5, objectives: 12 })).toBe(5);
+    expect(objectivesFor({ ...DEFAULTS, duration: 30, objectives: 12 })).toBe(12);
+    let won = 0;
+    for (const seed of [1, 2, 3, 4, 5]) {
+      game = new Game(Game.create('BCDFG', 'key', true, now), seeded(seed * 7e8));
+      ada = game.join('Ada', 'key', now);
+      send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 200 } });
+      send(ada, { t: 'settings', patch: { objectives: 12, duration: 5 } });
+      send(ada, { t: 'pin', id: ada.id, pin: 'hunter' });
+      send(ada, { t: 'start' });
+      wait(330);
+      expect(game.d.phase).toBe('ended');
+      if (game.d.winner === 'runners') won++;
+    }
+    expect(won).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('compass only', () => {
+  it('gives hunters a rough direction at each ping, and never a spot', () => {
+    begin({ compassOnly: true });
+    expect(view(ada).you.lead).toBeNull();
+    wait(80);
+    go(ada, at(0));
+    wait(10);
+    expect(view(ada).pings).toEqual({});
+    expect(view(ada).live).toEqual({});
+    expect(view(ada).you.lead).toEqual({ bearing: 90, metres: 100, at: now });
+    expect(JSON.stringify(view(ada))).not.toContain(String(at(100).lng).slice(0, 9));
+    expect(view(bob).you.lead).toBeNull();
+    expect(view(bob).you.lastPing).not.toBeNull();
+    // Someone who is out could tell the hunters, so they get no spots either.
+    send(ada, { t: 'role', id: cat.id, role: 'out' });
+    wait(60);
+    expect(view(cat).pings).toEqual({});
+  });
+
+  it('is too rough to be a spot', () => {
+    begin({ compassOnly: true });
+    wait(31);
+    const seen = new Set<string>();
+    ada.powerups.scan = 99;
+    for (let i = 0; i < 40; i++) {
+      now += 1000;
+      go(ada, at(0));
+      go(bob, at(140 + (i % 8), 41 + (i % 4)));
+      go(cat, at(450, 200));
+      send(ada, { t: 'scan' });
+      const { bearing, metres } = view(ada).you.lead!;
+      seen.add(`${bearing} ${metres}`);
+    }
+    expect([...seen]).toHaveLength(2);
+    for (const [away, says] of [[4, 25], [440, 450], [1234, 1200]]) {
+      now += 1000;
+      go(bob, at(away, 0));
+      go(cat, at(4000));
+      send(ada, { t: 'scan' });
+      expect(view(ada).you.lead).toMatchObject({ metres: says });
+    }
+  });
+
+  it('counts ghosts and decoys, and needs to know where the hunter is', () => {
+    begin({ compassOnly: true });
+    send(bob, { t: 'decoy', at: at(300, 270) });
+    wait(29);
+    go(ada, at(0));
+    go(cat, at(400, 0));
+    wait(31);
+    go(ada, at(0));
+    wait(30);
+    expect(view(ada).you.lead).toMatchObject({ bearing: 270, metres: 300 });
+    for (const p of [bob, cat]) {
+      p.powerups.ghost = 1;
+      send(p, { t: 'ghost' });
+    }
+    go(ada, at(0));
+    wait(60);
+    expect(view(ada).you.lead).toBeNull();
+    // Nothing heard of Ada for over a minute, so no direction would be true.
+    wait(60);
+    expect(view(ada).you.lead).toBeNull();
+    expect(kinds(ada).filter((k) => k === 'pinged')).toHaveLength(3);
+  });
+
+  it('still shows a runner who stays outside, and leaves runners\u2019 own pings of hunters alone', () => {
+    begin({ compassOnly: true, huntersLive: false, grace: 5 });
+    wait(31);
+    go(bob, at(700));
+    wait(7);
+    expect(Object.keys(view(ada).live)).toEqual([bob.id]);
+    wait(60);
+    expect(Object.keys(view(cat).pings)).toEqual([ada.id]);
+  });
+
+  it('is enough for a bot to hunt by', () => {
+    game = new Game(Game.create('BCDFG', 'key', true, now), seeded(3));
+    ada = game.join('Ada', 'key', now);
+    send(ada, { t: 'zone', zone: { type: 'circle', center: CENTER, radius: 200 } });
+    send(ada, { t: 'settings', patch: { compassOnly: true, duration: 20 } });
+    send(ada, { t: 'pin', id: ada.id, pin: 'runner' });
+    send(ada, { t: 'start' });
+    wait(1300);
+    expect(game.d.phase).toBe('ended');
+    expect(game.d.players.some((p) => p.bot && p.catches)).toBe(true);
+  });
+});
+
+it('carries on a game saved before talk, objectives and compasses', () => {
+  begin();
+  wait(31);
+  const old = JSON.parse(JSON.stringify(game.d));
+  for (const key of ['objectives', 'floor', 'lines', 'lineId']) delete old[key];
+  for (const key of ['objectives', 'compassOnly']) delete old.settings[key];
+  for (const p of old.players) for (const key of ['lead', 'took', 'wroteAt', 'askedAt']) delete p[key];
+  game = new Game(old, seeded(1));
+  [ada, bob, cat] = game.d.players;
+  wait(60);
+  expect(view(ada).pings[bob.id]).toBeDefined();
+  expect(view(ada).game).toMatchObject({ objectives: null, floor: { speakers: [], asking: [] } });
+  send(bob, { t: 'text', to: 'team', text: 'still here' });
+  expect(game.linesFor(cat)).toHaveLength(1);
+  wait(600);
+  expect(game.d.winner).toBe('runners');
+  expect(game.player(bob.id)!.points).toBe(3);
 });

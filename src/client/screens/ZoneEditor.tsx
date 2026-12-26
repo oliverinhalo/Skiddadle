@@ -39,11 +39,14 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
     if (mode === 'circle' || points.length >= 3) map.setZone(draft);
   }, []);
   useClearance(map, panel, 66, () => map.fitZone());
+  // The button that opened this has gone, so the keyboard and screen reader start again at the top.
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus(), []);
 
   useEffect(() => {
     const drawn = mode === 'circle' || points.length >= 3;
     map.setZone(drawn ? draft : null);
-    map.setGhost(drawn && finalPct ? { c: zoneCenter(draft), r: finalRadius(draft, finalPct) } : null);
+    map.setGhost(drawn && !problem && finalPct ? { c: zoneCenter(draft), r: finalRadius(draft, finalPct) } : null);
     if (mode === 'circle') {
       map.setCorners([circle.center], (_, center) => setCircle((c) => ({ ...c, center })), 'centre');
     } else {
@@ -75,6 +78,7 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
 
   return (
     <>
+      <h1 className="unseen" ref={title} tabIndex={-1}>Draw the zone</h1>
       <PlaceSearch map={map} onPick={(p) => {
         // A town is not a zone. Go there, but start from a size people can run around.
         const radius = p.radius && p.radius < 2500 ? Math.max(100, Math.round(p.radius / 25) * 25) : 300;
@@ -93,21 +97,21 @@ export function ZoneEditor({ map, zone, near, finalPct, onSave, onCancel }: {
         <div className="editor-tools">
           {mode === 'circle' ? (
             <label className="slider">
-              <span>Size</span>
-              <input type="range" min={0} max={1000} aria-valuetext={`${metres(size)} across`}
+              <span className="unseen">Size</span>
+              <input type="range" min={0} max={1000} aria-valuetext={`${metres(size)} wide`}
                 value={Math.round(((Math.log(circle.radius) - MIN) / (MAX - MIN)) * 1000)}
                 onChange={(e) => {
                   const r = Math.exp(MIN + (Number(e.target.value) / 1000) * (MAX - MIN));
                   setCircle((c) => ({ ...c, radius: r < 200 ? Math.round(r / 5) * 5 : Math.round(r / 25) * 25 }));
                 }}
                 onPointerUp={() => map.fitZone()} onKeyUp={() => map.fitZone()} />
-              <output>{metres(size)}</output>
+              <b aria-hidden="true">{metres(size)}</b>
             </label>
           ) : (
             <div className="shape-tools">
-              <button type="button" className="button quiet" disabled={!points.length} onClick={() => setPoints(points.slice(0, -1))}><Icon name="undo" /> Undo</button>
-              <button type="button" className="button quiet" disabled={!points.length} onClick={() => setPoints([])}><Icon name="trash" /> Clear</button>
-              <output>{points.length < 3 ? `${points.length} of 3 corners` : `About ${metres(size)} across`}</output>
+              <button type="button" className="button" disabled={!points.length} onClick={() => setPoints(points.slice(0, -1))}><Icon name="undo" /> Undo</button>
+              <button type="button" className="button" disabled={!points.length} onClick={() => setPoints([])}><Icon name="trash" /> Clear</button>
+              <output>{points.length < 3 ? `${points.length} of 3 corners` : !problem && `${metres(size)} wide`}</output>
             </div>
           )}
           <IconButton icon="target" label="Go to my location" onClick={() => {

@@ -5,8 +5,8 @@ import { clock } from './ui/format';
 
 /** Near enough to want to see exactly how close is close enough. */
 const APPROACH = 120;
-/** With no word for this long, whoever was there has probably gone. */
-const QUIET = 2500;
+/** The server speaks up at each quarter. With no word for longer than one takes, they have probably gone. */
+const QUIET = OBJECTIVE_HOLD / 4 + 500;
 
 /** Fills the gaps between the server's updates, so that a ring being held fills smoothly. */
 export class Holding {
@@ -24,6 +24,9 @@ export class Holding {
     return k.rising ? Math.max(k.held, Math.min(0.99, k.held + Math.min(t - k.at, QUIET) / OBJECTIVE_HOLD)) : k.held;
   }
 }
+
+/** The server's own rule, which forgives a phone that is not sure where it is. */
+export const onIt = (me: LatLng & { acc: number }, o: LatLng) => distance(me, o) <= OBJECTIVE_RANGE + Math.min(15, me.acc / 2);
 
 export const nearestOf = (open: Objective[], me: LatLng) => [...open].sort((a, b) => distance(me, a) - distance(me, b))[0];
 

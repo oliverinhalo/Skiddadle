@@ -2,10 +2,10 @@
  * The compass takes the place of the map: an orienteering compass laid on blank paper. The ring of ink turns
  * with north, and the notch at the top is the way you face. It stays dark at night, because white would glare.
  */
-.compass { --below: 0px; --bezel: #111; position: absolute; z-index: 2; inset: var(--hud) 0 var(--below); container-type: size; display: grid; grid-template-rows: 46px 1fr auto; justify-items: center; background: var(--paper); }
+.compass { --bezel: #111; position: absolute; z-index: 2; inset: var(--hud) 0 var(--deck, 0px); container-type: size; display: grid; grid-template-rows: 52px 1fr 52px; justify-items: center; background: var(--paper); }
 [data-theme='night'] .compass { --bezel: #2b2b2b; }
-/* Clear of the buttons above it and the line of words below it. */
-.dial { --d: min(92vw, 60dvh); --d: min(100cqw - 24px, 100cqh - 46px - 60px, 560px); --unit: calc(var(--d) / 200); --way: 0deg; grid-row: 2; align-self: center; position: relative; width: var(--d); height: var(--d); }
+/* Clear of the line of words above it and the buttons below it. */
+.dial { --d: min(92vw, 60dvh); --d: min(100cqw - 24px, 100cqh - 104px, 560px); --unit: calc(var(--d) / 200); --way: 0deg; grid-row: 2; align-self: center; position: relative; width: var(--d); height: var(--d); }
 .rose, .card, .needle { position: absolute; inset: 0; width: 100%; height: 100%; }
 .rose { transform: rotate(calc(var(--way) * -1)); will-change: transform; }
 .card { fill: none; stroke: #fff; stroke-width: 1; }
@@ -38,16 +38,17 @@
 .side-hunter .sight-mark { --c: var(--hunter); }
 .sight-mark b { background: linear-gradient(45deg, transparent 41%, var(--c) 41% 59%, transparent 59%), linear-gradient(-45deg, transparent 41%, var(--c) 41% 59%, transparent 59%); box-shadow: none; }
 .sight-control b { border: 3px solid var(--course); border-radius: 50%; background: var(--paper); color: var(--course); }
-.bearings { min-height: 60px; padding: 0 var(--gap); display: grid; place-items: center; color: var(--soft); text-align: center; text-wrap: balance; }
+.bearings { padding: 0 var(--gap); display: grid; place-items: center; color: var(--soft); text-align: center; text-wrap: balance; }
 .bearings b { color: var(--ink); font-weight: 640; }
 
-/* The same buttons as over the map, along the top where they leave the dial its room. */
+/* The same buttons as over the map, in a row under the dial. */
 .compass ~ .map-tools { grid-auto-flow: column; }
 .compass ~ .map-tools .icon-button + .icon-button { box-shadow: -1px 0 0 var(--line); }
 @media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {
   .compass { inset: 0 0 0 400px; }
 }
 @media (max-height: 640px) {
-  .dial { --d: min(100cqw - 24px, 100cqh - 46px - 36px); }
-  .bearings { min-height: 36px; font-size: var(--t-small); }
+  .compass { grid-template-rows: 36px 1fr 48px; }
+  .dial { --d: min(100cqw - 24px, 100cqh - 88px); }
+  .bearings { font-size: var(--t-small); }
 }

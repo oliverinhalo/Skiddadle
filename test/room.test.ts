@@ -170,3 +170,212 @@ it('hands a lobby on while it sleeps, and forgets a finished game', async () => 
   expect(room.kv.size).toBe(0);
   expect(room.object.info()).toBeNull();
 });
+
+const talks = (p: Socket) => p.got.filter((m) => m.t === 'talk').map(({ id, n, to, on }) => ({ who: phones.findIndex((q) => q.id === id), n, to, on }));
+const heard = (p: Socket) => p.heard.splice(0).map((f) => [...f]);
+
+it('passes sound to the talker\'s own side, live, and to nobody else', async () => {
+  // 0 hunts, 1 to 3 run, and Eve only has the code.
+  await begin(4, { headStart: 0 });
+  await walk(5);
+  const eve = await room.phone({ t: 'join', name: 'Eve' });
+  const [ada, bob, cat, dan] = phones;
+  const { written } = room.rows;
+  const states = cat.count('state');
+  await bob.say({ t: 'talk', to: 'team', on: true });
+  await bob.sound(1, 2, 3, 4, 5, 250);
+  expect(heard(cat)).toEqual([[0, 1, 2, 3, 4, 5, 250]]);
+  expect(heard(dan)).toEqual([[0, 1, 2, 3, 4, 5, 250]]);
+  for (const p of [ada, bob, eve]) expect([heard(p), talks(p)]).toEqual([[], []]);
+  expect(talks(cat)).toEqual([{ who: 1, n: 0, to: 'team', on: true }]);
+
+  // Two at once can be told apart, and a number is used again once it is free.
+  await cat.say({ t: 'talk', to: 'team', on: true });
+  await cat.sound(9, 9, 9, 9, 9);
+  expect(heard(dan)).toEqual([[1, 9, 9, 9, 9, 9]]);
+  await bob.say({ t: 'talk', to: 'team', on: false });
+  await bob.sound(1, 2, 3, 4, 5);
+  expect(heard(dan)).toEqual([]);
+  expect(talks(dan).at(-1)).toEqual({ who: 1, n: 0, to: 'team', on: false });
+  await ada.say({ t: 'talk', to: 'all', on: true });
+  await ada.sound(7, 7, 7, 7, 7);
+  for (const p of [bob, cat, dan, eve]) expect(heard(p).at(-1)).toEqual([0, 7, 7, 7, 7, 7]);
+
+  // Live and gone: nothing was written down, and nobody was sent a full state for it.
+  expect(room.rows.written).toBe(written);
+  expect(cat.count('state')).toBe(states);
+  await sleep(11);
+  expect(JSON.stringify([...room.kv])).not.toMatch(/talk|sound/);
+});
+
+it('stops both ways the moment somebody is caught in the middle of a sentence', async () => {
+  await begin(4, { headStart: 0, infection: true });
+  await walk(3);
+  const [ada, bob, cat, dan] = phones;
+  await bob.say({ t: 'talk', to: 'team', on: true });
+  await cat.say({ t: 'talk', to: 'team', on: true });
+  await bob.sound(1, 1, 1, 1, 1);
+  for (const p of phones) heard(p);
+  await ada.say({ t: 'catch', tag: bob.state.you.tag });
+
+  // What Bob was telling the runners does not carry on to the hunters, or to the runners.
+  await bob.sound(2, 2, 2, 2, 2);
+  for (const p of [ada, cat, dan]) expect(heard(p)).toEqual([]);
+  expect(talks(bob).at(-1)).toMatchObject({ who: 1, on: false });
+  expect(talks(ada)).toEqual([]);
+  // And Bob, now a hunter, no longer hears Cat.
+  await cat.sound(3, 3, 3, 3, 3);
+  expect(heard(bob)).toEqual([]);
+  expect(heard(dan)).toEqual([[1, 3, 3, 3, 3, 3]]);
+  expect(talks(bob).filter((t) => t.who === 2).map((t) => t.on)).toEqual([true, false]);
+});
+
+it('lets people talk to everyone only with the host\'s say, in any phase, and ends it when that goes', async () => {
+  await begin(3, { headStart: 0 });
+  const [ada, bob, cat] = phones;
+  await ada.say({ t: 'end' });
+  await sleep(1);
+  const refused = (p: Socket) => p.got.findLast((m) => m.t === 'error')?.msg;
+  await bob.say({ t: 'talk', to: 'team', on: true });
+  expect(refused(bob)).toMatch(/once the game starts/);
+  await bob.say({ t: 'talk', to: 'all', on: true });
+  expect(refused(bob)).toMatch(/Ask the host/);
+  await bob.sound(1, 1, 1, 1, 1);
+  expect(heard(cat)).toEqual([]);
+
+  await ada.say({ t: 'grant', id: bob.id, ok: true });
+  await bob.say({ t: 'talk', to: 'all', on: true });
+  await bob.sound(1, 1, 1, 1, 1);
+  expect(heard(cat)).toHaveLength(1);
+  await ada.say({ t: 'grant', id: bob.id, ok: false });
+  await bob.sound(1, 1, 1, 1, 1);
+  expect(heard(cat)).toEqual([]);
+  expect(talks(cat).at(-1)).toMatchObject({ who: 1, on: false });
+  expect(talks(bob).at(-1)).toMatchObject({ who: 1, on: false });
+});
+
+it('ends a talk after a minute, at the end of a round, and when the talker is gone', async () => {
+  await begin(4, { headStart: 0 });
+  await walk(3);
+  const [ada, bob, cat, dan] = phones;
+  const last = () => talks(dan).at(-1);
+  await bob.say({ t: 'talk', to: 'team', on: true });
+  await sleep(59);
+  expect(last()).toMatchObject({ who: 1, on: true });
+  await sleep(1);
+  expect(last()).toMatchObject({ who: 1, on: false });
+  expect(talks(bob).at(-1)).toMatchObject({ who: 1, on: false });
+
+  await cat.say({ t: 'talk', to: 'team', on: true });
+  expect(last()).toMatchObject({ who: 2, on: true });
+  await cat.hangUp();
+  expect(last()).toMatchObject({ who: 2, on: false });
+
+  await bob.say({ t: 'talk', to: 'team', on: true });
+  await ada.say({ t: 'end' });
+  expect(last()).toMatchObject({ who: 1, on: false });
+});
+
+it('never leaves anyone thinking they are talking when nobody can hear', async () => {
+  await begin(3, { headStart: 0 });
+  await walk(3);
+  const [ada, bob, cat] = phones;
+  /** Presses the button, and says what came of it. */
+  const press = async (p: Socket, to: 'team' | 'all', listener: Socket) => {
+    p.got = p.got.filter((m) => m.t === 'state');
+    listener.heard = [];
+    await p.say({ t: 'talk', to, on: true });
+    const told = talks(p).some((t) => t.who === phones.indexOf(p) && !t.on);
+    const why = p.got.find((m) => m.t === 'error')?.msg;
+    await p.sound(1, 2, 3, 4, 5);
+    return { heard: heard(listener).length === 1, told, why };
+  };
+  const works = { heard: true, told: false, why: undefined };
+  expect(await press(bob, 'team', cat)).toEqual(works);
+  expect(await press(ada, 'all', cat)).toEqual(works);
+  expect(await press(bob, 'all', cat)).toEqual({ heard: false, told: true, why: expect.stringMatching(/Ask the host/) });
+  expect(await press(bob, 'nobody' as 'all', cat)).toEqual({ heard: false, told: true, why: expect.any(String) });
+
+  // Clicking away at it uses up the allowance, and then every press is still answered.
+  await sleep(10);
+  const all = [];
+  for (let i = 0; i < 25; i++) all.push(await press(bob, 'team', cat));
+  expect(all.every((r) => r.heard !== r.told)).toBe(true);
+  expect(all[0]).toEqual(works);
+  expect(all.at(-1)).toEqual({ heard: false, told: true, why: expect.stringMatching(/Wait a moment/) });
+  await sleep(2);
+  expect(await press(bob, 'team', cat)).toEqual(works);
+
+  await ada.say({ t: 'end' });
+  expect(await press(bob, 'team', cat)).toEqual({ heard: false, told: true, why: expect.stringMatching(/once the game starts/) });
+});
+
+it('drops sound that is too big, too small, too fast, or meant for a phone that cannot keep up', async () => {
+  await begin(3, { headStart: 0 });
+  await walk(3);
+  const [, bob, cat] = phones;
+  await bob.say({ t: 'talk', to: 'team', on: true });
+  await bob.sound(1, 2, 3, 4);
+  await bob.sound(...Array(1401).fill(1));
+  expect(heard(cat)).toEqual([]);
+  await bob.sound(...Array(1400).fill(1));
+  expect(heard(cat)[0]).toHaveLength(1401);
+  cat.bufferedAmount = 100_000;
+  await bob.sound(1, 2, 3, 4, 5);
+  expect(heard(cat)).toEqual([]);
+  cat.bufferedAmount = 0;
+
+  await sleep(10);
+  for (let i = 0; i < 200; i++) await bob.sound(1, 2, 3, 4, 5);
+  expect(heard(cat).length).toBeLessThanOrEqual(40);
+  // The usual pace gets through whole.
+  await sleep(10);
+  for (let i = 0; i < 100; i++) {
+    await bob.sound(1, 2, 3, 4, 5);
+    await vi.advanceTimersByTimeAsync(160);
+  }
+  expect(heard(cat)).toHaveLength(100);
+  expect(bob.readyState).toBe(WebSocket.OPEN);
+});
+
+it('gives lines back to whoever returns, and only theirs', async () => {
+  await begin(3, { headStart: 0 });
+  await walk(3);
+  const [ada, bob, cat] = phones;
+  const lines = (p: Socket) => p.got.filter((m) => m.t === 'lines').map((m) => m.lines.map((l) => l.text));
+  expect(lines(cat)).toEqual([[]]);
+  const { written } = room.rows;
+  await bob.say({ t: 'text', to: 'team', text: 'under the bridge' });
+  await ada.say({ t: 'text', to: 'all', text: 'ten minutes left' });
+  await sleep(1);
+  expect(lines(cat)).toEqual([[], ['under the bridge'], ['ten minutes left']]);
+  expect(lines(ada)).toEqual([[], ['ten minutes left']]);
+  expect(room.rows.written - written).toBeLessThanOrEqual(2);
+  await sleep(11);
+
+  await room.wake();
+  const back = async (p: Socket) => {
+    const { token } = p.got.find((m) => m.t === 'welcome')!;
+    return lines(await room.phone({ t: 'resume', token }));
+  };
+  expect(await back(bob)).toEqual([['under the bridge', 'ten minutes left']]);
+  expect(await back(ada)).toEqual([['ten minutes left']]);
+  expect(lines(await room.phone({ t: 'join', name: 'Eve' }))).toEqual([['ten minutes left']]);
+});
+
+it('tells runners how an objective is going without a flood', async () => {
+  await begin(10, { headStart: 0, hunters: 1, objectives: 3 });
+  await walk(2);
+  const [ada, bob] = phones;
+  const [spot] = bob.state.game.objectives!.open;
+  const counts = () => [ada.count('state'), bob.count('state')];
+  const [forAda, forBob] = counts();
+  for (let s = 0; s < 14; s++) {
+    if (s % 2 === 0) await bob.say({ t: 'loc', lat: spot.lat, lng: spot.lng, acc: 5 });
+    await sleep(1);
+  }
+  const [ada2, bob2] = counts();
+  expect(ada2 - forAda).toBe(0);
+  expect(bob2 - forBob).toBeLessThanOrEqual(4);
+  expect(bob.state.game.objectives!.open[0].held).toBeGreaterThan(0.5);
+});

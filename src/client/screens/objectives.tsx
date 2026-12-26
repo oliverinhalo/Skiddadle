@@ -1,7 +1,8 @@
 import { useRef } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
-import { OBJECTIVE_HOLD, OBJECTIVE_RANGE, type Objective, type StateMsg } from '../../shared/protocol';
-import { Holding, nearestOf } from '../objectives';
+import { OBJECTIVE_HOLD, type Objective, type StateMsg } from '../../shared/protocol';
+import type { Me } from '../location';
+import { Holding, nearestOf, onIt } from '../objectives';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import './objectives.css';
@@ -14,7 +15,7 @@ export function useHeld(now: number): (o: Objective) => number {
 
 /** One line under the map: for runners the nearest one to go for, and for hunters which ones to watch. */
 export function ObjectiveLine({ state, me, now, up, held, onPick }: {
-  state: StateMsg; me: LatLng | null; now: number; up: number; held: (o: Objective) => number; onPick: (points: LatLng[]) => void;
+  state: StateMsg; me: Me | null; now: number; up: number; held: (o: Objective) => number; onPick: (points: LatLng[]) => void;
 }) {
   const { you, game } = state;
   const all = game.objectives;
@@ -31,7 +32,7 @@ export function ObjectiveLine({ state, me, now, up, held, onPick }: {
   const next = nearestOf(all.open, me);
   const away = distance(me, next);
   const done = held(next);
-  const here = away <= OBJECTIVE_RANGE;
+  const here = onIt(me, next);
   const soon = next.until - now;
   return (
     <button type="button" className={`goal-line ${here ? 'here' : ''}`} onClick={() => onPick([next])}>

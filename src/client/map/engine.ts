@@ -412,13 +412,13 @@ export class MapEngine {
     };
     this.steering = window.setTimeout(next, 16);
   }
-  /** Lets go of the map again. */
-  private letGo() {
+  /** Stops keeping up, and leaves the map where it is. */
+  letGo = () => {
     clearTimeout(this.step);
     clearTimeout(this.steering);
     this.steering = 0;
     this.aim = null;
-  }
+  };
 
   /** Metres from the middle of the view to its nearest edge, for sizing new zones. */
   reach(): number {
