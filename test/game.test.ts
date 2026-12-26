@@ -648,8 +648,21 @@ describe('pausing', () => {
     expect(game.d.endsAt - now).toBe(left);
     expect(game.d.nextPing - now).toBe(ping);
     expect(view(bob).game.live!.start - now).toBe(closes);
-    expect(game.shiftTracks).toBe(300_000);
     expect(kinds(bob)).toEqual(expect.arrayContaining(['paused', 'resumed']));
+  });
+
+  it('leaves no gap in the routes', () => {
+    begin();
+    wait(40);
+    game.tracks = [];
+    go(bob, at(100));
+    pause();
+    wait(300);
+    go(bob, at(110));
+    carryOn();
+    wait(5);
+    go(bob, at(120));
+    expect(game.tracks.map(([id, when]) => [id, when])).toEqual([[bob.id, 40_000], [bob.id, 45_000]]);
   });
 
   it('allows no catches or power-ups, and does not count time outside', () => {

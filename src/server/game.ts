@@ -132,6 +132,9 @@ export interface Outgoing {
   event: GameEvent;
 }
 
+/** A point for the replay. Timed from the start of the round, so a pause never has to move it. */
+export type Step = [id: string, at: number, lat: number, lng: number];
+
 export class Refused extends Error {}
 
 const BOT_NAMES = ['Pixel', 'Biscuit', 'Comet', 'Noodle', 'Ziggy', 'Pepper', 'Turbo', 'Waffles'];
@@ -142,12 +145,12 @@ const BOT_NAMES = ['Pixel', 'Biscuit', 'Comet', 'Noodle', 'Ziggy', 'Pepper', 'Tu
  */
 export class Game {
   outbox: Outgoing[] = [];
-  tracks: { id: string; at: number; lat: number; lng: number }[] = [];
+  tracks: Step[] = [];
   /** Something beyond live positions changed, so everyone needs a fresh state. */
   dirty = false;
+  /** Somebody is not where they were. */
+  moved = false;
   clearTracks = false;
-  /** Milliseconds to move every stored track by, after a pause. */
-  shiftTracks = 0;
 
   constructor(
     public d: GameData,
@@ -569,6 +572,7 @@ export class Game {
     d.winner = null;
     d.tickedAt = now;
     this.clearTracks = true;
+    this.tracks = [];
     for (const p of d.players) {
       p.role = p.startRole = hunters.has(p.id) ? 'hunter' : 'runner';
       p.powerups =
@@ -612,6 +616,7 @@ export class Game {
         hunts: p.hunts,
       }));
     this.clearTracks = true;
+    this.tracks = [];
   }
 
   /** Moves the clock on. Safe to call late, early or twice. */
@@ -698,7 +703,6 @@ export class Game {
       if (p.mark) p.mark = { ...p.mark, at: p.mark.at + by, until: p.mark.until + by };
       p.pings = p.pings.map((g) => ({ ...g, at: g.at + by }));
     }
-    this.shiftTracks += by;
   }
 
   /** About five a game, whatever its length. */
@@ -922,6 +926,7 @@ export class Game {
       if (acc > 100 && acc > p.fix.acc * 2 && age < 20_000) return;
     }
     p.fix = { lat: m.lat, lng: m.lng, acc, at: now };
+    this.moved = true;
     if (p.gps !== 'ok') {
       p.gps = 'ok';
       this.dirty = true;
@@ -940,7 +945,7 @@ export class Game {
     }
     if (now - p.trackedAt >= 5000) {
       p.trackedAt = now;
-      this.tracks.push({ id: p.id, at: now, lat: fix.lat, lng: fix.lng });
+      this.tracks.push([p.id, now - this.d.startedAt, round(fix.lat), round(fix.lng)]);
     }
   }
 
@@ -1014,6 +1019,7 @@ export class Game {
       const target = b.target ?? (b.target = lure ?? this.randomSpot(now));
       const step = Math.min(speed * dt, distance(b.fix, target));
       b.fix = { ...offset(b.fix, step, bearing(b.fix, target)), acc: 5, at: now };
+      this.moved = true;
       this.record(b, now);
     }
   }
@@ -1127,9 +1133,10 @@ export class Game {
     return d.phase === 'ended' ? d.endedAt + KEEP_RESULTS : d.touchedAt + KEEP_IDLE;
   }
 
-  /** The next time `advance` must run even if nobody sends anything. */
-  nextWake(now: number): number {
-    if (this.running) return now + 10_000;
+  /** The next time `advance` must run even if nobody sends anything. An empty game has only its end to wait for. */
+  nextWake(now: number, empty: boolean): number {
+    const { pause, endsAt } = this.d;
+    if (this.running) return empty ? Math.max(now + 1000, pause ? pause.at + PAUSE_LIMIT : endsAt) : now + 30_000;
     const host = this.player(this.d.hostId);
     const waiting = host && !host.online && this.d.players.some((p) => p.online && !p.bot);
     const at = waiting ? Math.min(this.expiresAt(), host.offlineAt + HOST_GRACE) : this.expiresAt();
