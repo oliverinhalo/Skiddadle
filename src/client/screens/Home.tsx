@@ -8,6 +8,7 @@ import { Icon } from '../ui/icons';
 import { IconButton, Sheet } from '../ui/kit';
 import { toggleTheme, useTheme } from '../ui/theme';
 import { startChase } from './chase';
+import { YourRecord } from './Record';
 
 export function Home() {
   const { code, link, bye } = useNet();
@@ -60,6 +61,7 @@ export function Home() {
             <button type="button" className="text-button" onClick={() => net.visit(null)}>Cancel</button>
           </div>
         ) : code ? <JoinForm key={code} code={code} /> : <>
+          <YourRecord />
           {update && <UpdateLine update={update} />}
           <div className="slabs">
             {unfinished && (

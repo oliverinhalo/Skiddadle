@@ -253,12 +253,18 @@ async function rounds() {
   await bob.locator('.paused').waitFor({ state: 'detached' });
   await ada.locator('.pip-runner').first().waitFor({ state: 'detached' });
 
+  // A record from an older version, with a part of it broken. It is put in now because a best is told only once.
+  const remembered = (free) => bob.evaluate((free) => localStorage.setItem('skiddadle.record', JSON.stringify({ games: 3, far: 'broken', free })), free);
+  await remembered(1);
   for (let round = 1; round <= 2; round++) {
     await ada.press('Menu');
     await ada.press('End game');
     await ada.press('End it for everyone');
     await ada.getByRole('heading', { name: 'Runners win' }).waitFor();
     if (round === 2) break;
+    await bob.getByText('Your longest time free yet').waitFor();
+    assert.equal(await ada.locator('.best').count(), 0, 'a first game was called a best');
+    await remembered(3600_000);
     await ada.press('Play again');
     await bob.getByText(/3 points/).waitFor();
     await ada.press('Start the game');
@@ -269,8 +275,22 @@ async function rounds() {
   assert.deepEqual(await bob.locator('.table li').allTextContents(), ['1Bob6', '2Ada0']);
   await bob.waitForTimeout(600);
   await bob.screenshot({ path: `${SHOTS}/rounds.png` });
+  // The second round ran for less time than the best Bob's phone knew of, and the first for more.
+  assert.equal(await bob.locator('.best').count(), 0, 'something was called a best that was not');
 
+  // Both rounds count, and seeing the results again does not count one twice.
+  await ada.reload();
+  await ada.getByRole('heading', { name: 'After 2 rounds' }).waitFor();
   await ada.press('Leave');
+  await ada.press('Your record: 2 games');
+  assert.deepEqual(await ada.locator('.record div').allTextContents(), ['Games2']);
+  await ada.screenshot({ path: `${SHOTS}/record.png` });
+  await ada.press('Clear your record');
+  await ada.press('Keep it');
+  await ada.press('Clear your record');
+  await ada.press('Yes, clear it');
+  await ada.locator('.record').waitFor({ state: 'detached' });
+  assert.equal(await ada.getByRole('button', { name: /^Your record/ }).count(), 0, 'the record was not cleared');
   await ada.press('Start a game');
   await ada.locator('.big-code').waitFor();
   await ada.getByRole('button', { name: /^Same as last time/ }).waitFor();
@@ -646,7 +666,12 @@ async function layouts() {
       assert.deepEqual(spill, [], `${where} spills at ${viewport.width}px`);
     };
     await page.goto(SITE);
+    assert.equal(await page.getByRole('button', { name: /^Your record/ }).count(), 0, 'someone new was shown a record');
+    await page.evaluate(() => localStorage.setItem('skiddadle.record', JSON.stringify({ games: 104, catches: 212, total: 418_000 })));
+    await page.reload();
+    await page.getByRole('button', { name: 'Your record: 104 games, 212 catches, 418 km' }).waitFor();
     await fits('home');
+    assert.ok(await page.evaluate(() => document.querySelector('.home').scrollHeight <= innerHeight), `home has to scroll at ${viewport.width}px`);
     await page.screenshot({ path: `${SHOTS}/home-${viewport.width}.png` });
     await page.press('Play against bots');
     await page.getByText(/^Zone set/).waitFor();

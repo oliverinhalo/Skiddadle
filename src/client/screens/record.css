@@ -1,0 +1,10 @@
+.record-line { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); width: 100%; min-height: 48px; padding: var(--s1) var(--gap); border-top: 1px solid var(--line); text-align: left; font-weight: 580; line-height: 1.25; }
+.record-line .icon { flex: none; color: var(--soft); }
+.record { display: grid; grid-template-columns: 1fr 1fr; margin: calc(var(--s3) * -1) calc(var(--gap) * -1) 0; border-top: 1px solid var(--line); }
+.record div { padding: var(--s3) var(--s3) var(--s3) var(--gap); border-bottom: 1px solid var(--line); }
+.record div:nth-child(even) { border-left: 1px solid var(--line); }
+.record dt { font-size: var(--t-small); color: var(--soft); }
+.record dd { margin: 0; font-size: var(--t-figure); font-weight: 820; font-stretch: 78%; line-height: 1.1; }
+.verdict .best { margin-top: var(--s2); font-size: var(--t-lead); font-weight: 800; font-stretch: 84%; }
+.menu-tools.record-end { margin-bottom: calc((var(--bottom) + var(--s5)) * -1); border-bottom: 0; }
+.menu-tools.record-end .button { min-height: calc(64px + var(--bottom)); padding-bottom: calc(var(--bottom) + var(--s2)); }

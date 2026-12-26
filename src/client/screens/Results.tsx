@@ -7,6 +7,7 @@ import { type Moment, momentsOf, placeAt } from '../moments';
 import { net, useNet } from '../net';
 import { objectiveVerdict } from '../objectives';
 import { native } from '../platform';
+import { useBest } from '../record';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet, toast, useClearance } from '../ui/kit';
@@ -31,6 +32,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
   const head = useRef(game.startedAt);
   const span = Math.max(1000, game.endedAt - game.startedAt);
   const infection = game.settings.infection;
+  const best = useBest(state, replay);
 
   useClearance(map, panel, 16, () => map.fitZone({ pitch: 30 }));
   useEffect(() => void net.send({ t: 'replay' }), []);
@@ -157,6 +159,7 @@ export function Results({ map, state }: { map: MapEngine; state: StateMsg }) {
       <header className={`verdict side-${game.winner === 'hunters' ? 'hunter' : 'runner'}`}>
         <h1>{game.winner === 'hunters' ? 'Hunters win' : 'Runners win'}</h1>
         <p>{objectiveVerdict(game, players) ?? (game.winner === 'hunters' ? `Everyone caught in ${clock(game.endedAt - game.startedAt)}` : `${runners.filter((p) => p.caughtAt === null).length} of ${runners.length} got away`)}</p>
+        {best && <p className="best">{best}</p>}
       </header>
       {tookPart ? <>
         <div className="replay">
