@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { type Ping, type PublicPlayer, type Role, SAYINGS, type Saying, type StateMsg } from '../../shared/protocol';
 import { circleAt, edgeDistance } from '../../shared/zone';
+import { Facing, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
 import { type Sound, buzzOn, canBuzz, notify, play, setBuzz, setSound, soundOn } from '../fx';
 import { locator, useMe } from '../location';
 import type { MapEngine, Pip, Trail } from '../map/engine';
@@ -13,6 +14,7 @@ import { Icon } from '../ui/icons';
 import { Digits, HoldButton, IconButton, Segmented, Sheet, Toasts, toast, untoast, useClearance, useDialog } from '../ui/kit';
 import { placeNames } from '../ui/labels';
 import { statusBarOn, toggleTheme, useTheme } from '../ui/theme';
+import { canSpeak, setVoice, speak, voiceOn } from '../voice';
 
 const PITCH = 30;
 
@@ -176,6 +178,14 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     return () => clearInterval(id);
   }, [danger]);
 
+  // Only a direction they have just walked in is worth saying "behind you" about.
+  const facing = useRef(new Facing());
+  const way = useRef<number | null>(null);
+  useEffect(() => {
+    way.current = facing.current.step(me, tick);
+  }, [me, tick]);
+  const named = (t: Target) => ({ name: t.p.name, at: t.at });
+
   // One buzz when somebody is near, two when they are close, three when they are right here.
   const near = useRef(new Nearness());
   const foes = runner ? hunters : you.role === 'hunter' ? runners : [];
@@ -184,6 +194,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     const cue = near.current.step(foes.map((t) => ({ id: t.p.id, metres: away(t.at) })));
     if (cue === null || (cue === 0 && !runner)) return;
     play((['clear', 'near1', 'near2', 'near3'] as const satisfies Sound[])[cue]);
+    speak(nearCall(runner ? 'runner' : 'hunter', cue, foes[0] && named(foes[0]), me, way.current), true);
     // An iPhone in a pocket will not buzz for an app, but it will for a message.
     if (isIOS && cue) notify(runner ? 'A hunter is close to you' : `You are close to ${foes[0].p.name}`);
   }, [state, me, now]);
@@ -197,7 +208,9 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     if (atEdge ? toEdge > 45 : toEdge < 25 && toEdge > 0) setAtEdge(!atEdge);
   }, [toEdge]);
   useEffect(() => {
-    if (atEdge) play('edge');
+    if (!atEdge) return;
+    play('edge');
+    speak('Zone edge');
   }, [atEdge]);
 
   useEffect(() => {
@@ -232,6 +245,23 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
     ? pause.help.length ? pause.help.map((id) => (id === you.id ? 'The game has stopped and your friends can see where you are.' : `${nameOf(id)} needs help.`)).join(' ') : 'Paused'
     : you.outsideSince !== null ? 'You are outside the zone. Get back in.'
     : gps === 'denied' ? 'Location is blocked' : '';
+
+  // ---- voice -------------------------------------------------------------------
+
+  const lastPing = Math.max(0, ...runners.filter((t) => !t.live).map((t) => t.when));
+  useEffect(() => {
+    if (you.role === 'hunter' && me && !pause && now - lastPing < 15_000) speak(pingCall(runners.map(named), me, way.current));
+  }, [lastPing]);
+  // Said again every so often until they are back in.
+  const lost = you.outsideSince !== null && !pause ? Math.floor(outsideFor / 12_000) : -1;
+  useEffect(() => {
+    if (lost >= 0 && me && home) speak(outsideCall(me, home, way.current), lost === 0);
+  }, [lost]);
+  const clockWas = useRef(0);
+  useEffect(() => {
+    if (!hiding && !pause) speak(timeCall(clockWas.current, deadline - now));
+    clockWas.current = hiding ? 0 : deadline - now;
+  }, [now]);
 
   return (
     <>
@@ -625,6 +655,7 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
   const theme = useTheme();
   const [sound, setSoundState] = useState(soundOn);
   const [buzz, setBuzzState] = useState(buzzOn);
+  const [voice, setVoiceState] = useState(voiceOn);
   const [sure, setSure] = useState<'end' | 'leave' | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const order: Record<Role, number> = { runner: 0, hunter: 1, out: 2 };
@@ -658,6 +689,15 @@ function Menu({ state, onClose }: { state: StateMsg; onClose: () => void }) {
         {canBuzz && (
           <button type="button" className="button" onClick={() => { setBuzz(!buzz); setBuzzState(!buzz); }}>
             <Icon name={buzz ? 'buzz' : 'phone'} /> {buzz ? 'Buzz on' : 'Buzz off'}
+          </button>
+        )}
+        {canSpeak && (
+          <button type="button" className="button" onClick={() => {
+            setVoice(!voice);
+            setVoiceState(!voice);
+            if (!voice) toast('It calls out who is near and which way. Use earphones if you are hiding.');
+          }}>
+            <Icon name="say" /> {voice ? 'Voice on' : 'Voice off'}
           </button>
         )}
         <button type="button" className="button" onClick={toggleTheme}>

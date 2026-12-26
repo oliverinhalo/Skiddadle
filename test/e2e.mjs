@@ -47,6 +47,9 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
   await context.addInitScript(() => {
     window.buzzes = [];
     navigator.vibrate = (pattern) => !!window.buzzes.push([pattern].flat().join());
+    // And everything said out loud.
+    window.said = [];
+    speechSynthesis.speak = (line) => void window.said.push(line.text);
   });
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
@@ -55,6 +58,7 @@ async function phone(name, { at = metres(0, 0), ...options } = {}) {
   return Object.assign(page, {
     stand: (east, north) => context.setGeolocation(metres(east, north)),
     felt: (pattern) => page.waitForFunction((p) => window.buzzes.includes(p), pattern),
+    heard: (words) => page.waitForFunction((w) => window.said.some((line) => new RegExp(w).test(line)), words.source, { timeout: 25_000 }),
     forget: () => page.evaluate(() => void (window.buzzes = [])),
     hold: async (name) => {
       await page.getByRole('button', { name }).hover();
@@ -134,6 +138,14 @@ async function friends() {
 
   // One buzz with a hunter near, two when close, three when right there, and one more to say they are gone.
   await bob.felt('240');
+  for (const page of [ada, bob]) {
+    assert.deepEqual(await page.evaluate(() => window.said), [], 'a phone spoke before anyone asked it to');
+    await page.press('Menu');
+    await page.press('Voice off');
+    await page.heard(/^Voice on$/);
+    await page.press('Close');
+  }
+  await ada.heard(/^(Bob|Cat), \d+ metres, .*(Bob|Cat), \d+ metres/);
   await bob.press('Pocket screen');
   await bob.locator('.pocket').getByText('Hunter', { exact: false }).last().waitFor();
   await bob.forget();
@@ -141,11 +153,13 @@ async function friends() {
   await bob.felt('150,100,150');
   await bob.stand(15, 15);
   await bob.felt('100,60,100,60,180');
+  await bob.heard(/^Hunter, (\d+ metres, \w+|right next to you)/);
   assert.equal(await bob.evaluate(() => window.buzzes.filter((b) => b === '150,100,150').length), 1, 'the same warning came twice');
   await bob.screenshot({ path: `${SHOTS}/pocket.png` });
   await bob.stand(5000, 0);
   await bob.felt('25');
   await bob.locator('.pocket').getByText('Get back in the zone').waitFor();
+  await bob.heard(/^Outside the zone. Go \w+/);
   await bob.hold('Hold to open');
   await bob.locator('.pocket').waitFor({ state: 'detached' });
   await bob.getByText('Get back in the zone').waitFor();
@@ -284,9 +298,16 @@ async function practice() {
   await solo.goto(SITE);
   await solo.press('Play against bots');
   await solo.getByText(/^Zone set/).waitFor();
+  // The last circle is drawn to size, and grows with the rule.
+  const wide = async () => Number((await solo.locator('.ghost-tag').textContent()).match(/\d+/)[0]);
+  const before = await wide();
+  await solo.getByRole('button', { name: /More rules/ }).click();
+  await solo.press('More: Final size');
+  await solo.waitForFunction((was) => Number(document.querySelector('.ghost-tag')?.textContent.match(/\d+/)[0]) > was, before);
   await solo.getByRole('button', { name: /plays as Random/ }).first().click();
   await solo.press('Start the game');
   await solo.locator('.side-chip.side-hunter').waitFor();
+  assert.equal(await solo.locator('.ghost-tag').count(), 0, 'the preview stays out of the game');
   await solo.locator('.targets li').first().waitFor({ timeout: 50_000 });
   await solo.press('Menu');
   await solo.press('End game');
