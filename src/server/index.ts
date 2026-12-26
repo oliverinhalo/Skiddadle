@@ -30,9 +30,17 @@ async function page(request: Request, env: Env, url: URL): Promise<Response> {
     .transform(res);
 }
 
+/** Every home and phone on IPv6 has a block of addresses to pick from, so the block is what counts. */
+function caller(ip: string): string {
+  if (!ip.includes(':') || ip.includes('.')) return ip;
+  const [start, end = ''] = ip.split('::').map((s) => s.split(':').filter(Boolean));
+  const gap = Array(Math.max(0, 8 - start.length - end.length)).fill('0');
+  return [...start, ...gap, ...end].slice(0, 4).join(':');
+}
+
 async function tooMany(request: Request, limiter: RateLimit, what: string): Promise<boolean> {
   const from = request.headers.get('cf-connecting-ip');
-  return !!from && !(await limiter.limit({ key: `${what}:${from}` })).success;
+  return !!from && !(await limiter.limit({ key: `${what}:${caller(from)}` })).success;
 }
 
 const json = (body: unknown, status = 200) =>
