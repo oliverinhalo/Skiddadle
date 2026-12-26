@@ -37,8 +37,8 @@ export interface PublicPlayer {
   points: number;
 }
 
-/** What a round is worth. */
-export const POINTS = { away: 3, catch: 1 };
+/** What a round is worth. An objective counts for every runner who was there to take it. */
+export const POINTS = { away: 3, catch: 1, objective: 1 };
 
 export type CatchHow = 'tag' | 'zone' | 'left' | 'host';
 
@@ -52,6 +52,52 @@ export interface You {
   armed: 'ghost' | 'decoy' | null;
   lastPing: Ping | null;
   outsideSince: number | null;
+  /** Hunters in a compass-only game: the way to the nearest runner, as of the last ping. */
+  lead: Lead | null;
+}
+
+/** Worked out by the server from where the hunter stood, so no phone is ever told the spot. */
+export interface Lead {
+  bearing: number;
+  /** Rounded, because an exact distance and direction would be a spot on the map. */
+  metres: number;
+  at: number;
+}
+
+/** A spot the runners have to take, by standing on it for a while. */
+export interface Objective extends LatLng {
+  id: number;
+  /** When it moves somewhere else if nobody has taken it, in case it is somewhere people cannot go. */
+  until: number;
+  /** 0 to 1, for runners only. Hunters always see 0. */
+  held: number;
+}
+
+export interface Objectives {
+  total: number;
+  taken: number;
+  /** The ones to go for now. A few at once, so that hunters cannot simply wait at one. */
+  open: Objective[];
+}
+
+/** `team` is everyone on your own side just now. `all` is everyone in the game. */
+export type Channel = 'team' | 'all';
+
+/** Who may speak to everyone. The host always can. */
+export interface Floor {
+  speakers: string[];
+  /** Only the host is told who else is asking. Anyone else sees at most themselves here. */
+  asking: string[];
+}
+
+export interface Line {
+  id: number;
+  from: string;
+  /** Kept with the line, because people can leave. */
+  name: string;
+  to: Channel;
+  text: string;
+  at: number;
 }
 
 /** A spot someone has pointed out to their own side. */
@@ -97,6 +143,9 @@ export interface GameView {
   endedAt: number;
   nextPing: number;
   drop: Drop | null;
+  /** Null unless the game has them. Hunters are told once they are released. */
+  objectives: Objectives | null;
+  floor: Floor;
   winner: Side | null;
   pause: Pause | null;
   /** Rounds finished with this code. */
@@ -132,6 +181,12 @@ export type GameEvent =
   | { kind: 'looted'; side: Side; id: string | null; what: PowerUp | null }
   | { kind: 'said'; id: string; what: Saying }
   | { kind: 'marked'; id: string }
+  /** The other side learns that one went, but not who took it. */
+  | { kind: 'taken'; id: string | null; left: number }
+  /** To the host: someone would like to talk to everyone. */
+  | { kind: 'asks'; id: string }
+  /** To the person who asked, or who had it taken back. */
+  | { kind: 'floor'; ok: boolean }
   | { kind: 'caught'; id: string; by: string | null; how: CatchHow }
   | { kind: 'ended'; winner: Side };
 
@@ -151,6 +206,10 @@ export type ServerMsg =
   | { t: 'event'; e: GameEvent }
   | { t: 'error'; msg: string }
   | { t: 'replay'; replay: Replay }
+  /** Sent whole when you connect, and one at a time after that. Only lines that were meant for you. */
+  | { t: 'lines'; lines: Line[] }
+  /** Someone has started or stopped talking to you. Their sound follows as binary messages: see `Voice`. */
+  | { t: 'talk'; id: string; n: number; to: Channel; on: boolean }
   | { t: 'bye'; why: 'gone' | 'kicked' | 'full' | 'replaced' };
 
 export type ClientMsg =
@@ -179,6 +238,12 @@ export type ClientMsg =
   | { t: 'scan' }
   | { t: 'say'; what: Saying }
   | { t: 'mark'; at: LatLng | null }
+  | { t: 'text'; to: Channel; text: string }
+  | { t: 'talk'; to: Channel; on: boolean }
+  /** Asks to be allowed to talk to everyone, or takes it back. */
+  | { t: 'ask'; on: boolean }
+  /** The host lets someone talk to everyone, turns them down, or takes it back. */
+  | { t: 'grant'; id: string; ok: boolean }
   | { t: 'replay' };
 
 export interface Place extends LatLng {
@@ -203,3 +268,32 @@ export const NAME_LENGTH = 16;
 export const BOT_TAG_RANGE = 25;
 /** How close you must be to pick up a supply drop, in metres. */
 export const DROP_RANGE = 20;
+/** How close a runner must stay to an objective, in metres, and for how long. */
+export const OBJECTIVE_RANGE = 25;
+export const OBJECTIVE_HOLD = 15_000;
+export const OBJECTIVES_OPEN = 3;
+
+export const LINE_LENGTH = 140;
+/** How many lines the server keeps for people who come back. */
+export const LINES_KEPT = 100;
+
+/**
+ * Sound goes through the server live and is never stored. It is 16 kHz mono, packed as 4-bit IMA ADPCM,
+ * because every phone can make and play that the same way, with no codec to disagree about.
+ *
+ * To the server, a binary message is one frame. From the server, it is one byte `n` from the
+ * talker's `talk` message, and then the frame. A frame is:
+ *   int16 LE  first sample
+ *   uint8     step index
+ *   uint8     unused, 0
+ *   bytes     one 4-bit code for each sample after the first, low half first
+ */
+export const VOICE = {
+  rate: 16_000,
+  /** Samples in a frame: 160 ms. */
+  frame: 2560,
+  /** Bytes in the biggest frame the server passes on. */
+  maxBytes: 1400,
+  /** A stuck button must not fill the air for ever. */
+  longest: 60_000,
+} as const;

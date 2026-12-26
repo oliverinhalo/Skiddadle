@@ -1,12 +1,19 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { ClientMsg, ServerMsg, StateMsg } from '../src/shared/protocol';
 
 /** Plays against the real Worker and Durable Object, in Cloudflare's own runtime. */
-const PORT = 8791;
+const PORT = await new Promise<number>((done) => {
+  // Any free one, so that two copies of these tests never play on each other's server.
+  const probe = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = probe.address() as AddressInfo;
+    probe.close(() => done(port));
+  });
+});
 const URL = `http://127.0.0.1:${PORT}`;
 const state = mkdtempSync(join(tmpdir(), 'skiddadle-'));
 let server: ChildProcess;
@@ -119,7 +126,7 @@ it('plays a game without leaking a runner, and survives a crash', async () => {
   expect((await loc('wrong')).status).toBe(401);
   expect((await loc(cat.token)).status).toBe(200);
 
-  await bob.until(() => bob.log.some((m) => m.t === 'pos' && m.live[ada.id] && m.live[cat.id]), 'live positions');
+  await bob.until(() => bob.log.some((m) => (m.t === 'pos' || m.t === 'state') && m.live[ada.id] && m.live[cat.id]), 'live positions');
   expect(ada.raw).not.toMatch(/51\.50111|0\.10222|51\.50333|0\.10444/);
   for (const secret of [bob.token, cat.token, hostKey, bob.state!.you.tag]) expect(ada.raw).not.toContain(`"${secret}"`);
 
@@ -186,11 +193,15 @@ it('keeps one connection per player, and closes the door on kicked ones', async 
   expect(twin.log).toContainEqual({ t: 'bye', why: 'kicked' });
   const back = new Phone(code, { t: 'resume', token: bob.token });
   await back.until(() => back.closed, 'refusal');
-  expect(ada.state!.players).toHaveLength(1);
+  await ada.until(() => ada.state!.players.length === 1, 'Bob gone');
 });
 
-it('turns away one address that keeps guessing codes', async () => {
-  const guess = () => fetch(`${URL}/api/games/ZZZZZ`, { headers: { 'cf-connecting-ip': '203.0.113.9' } }).then((r) => r.status);
+it.each([
+  ['one address', () => '203.0.113.9'],
+  ['one home with endless IPv6 addresses', (i: number) => `2001:db8:1:2::${i.toString(16)}`],
+])('stops %s from guessing codes for ever', async (_, from) => {
+  let tries = 0;
+  const guess = () => fetch(`${URL}/api/games/ZZZZZ`, { headers: { 'cf-connecting-ip': from(++tries) } }).then((r) => r.status);
   const answers = new Set<number>();
   // The limit counts whole minutes, so two rounds cover starting at the end of one.
   for (let i = 0; i < 14 && !answers.has(429); i++) for (const s of await Promise.all(Array.from({ length: 50 }, guess))) answers.add(s);

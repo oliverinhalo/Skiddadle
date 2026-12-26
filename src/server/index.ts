@@ -8,7 +8,7 @@ import {
   isCode,
 } from '../shared/protocol';
 import { findPlaces } from './places';
-import { Game, type GameData, Refused, randomId } from './game';
+import { Game, type GameData, Refused, type Step, randomId } from './game';
 
 interface Env {
   GAMES: DurableObjectNamespace<GameRoom>;
@@ -30,9 +30,17 @@ async function page(request: Request, env: Env, url: URL): Promise<Response> {
     .transform(res);
 }
 
+/** Every home and phone on IPv6 has a block of addresses to pick from, so the block is what counts. */
+function caller(ip: string): string {
+  if (!ip.includes(':') || ip.includes('.')) return ip;
+  const [start, end = ''] = ip.split('::').map((s) => s.split(':').filter(Boolean));
+  const gap = Array(Math.max(0, 8 - start.length - end.length)).fill('0');
+  return [...start, ...gap, ...end].slice(0, 4).join(':');
+}
+
 async function tooMany(request: Request, limiter: RateLimit, what: string): Promise<boolean> {
   const from = request.headers.get('cf-connecting-ip');
-  return !!from && !(await limiter.limit({ key: `${what}:${from}` })).success;
+  return !!from && !(await limiter.limit({ key: `${what}:${caller(from)}` })).success;
 }
 
 const json = (body: unknown, status = 200) =>
@@ -108,6 +116,11 @@ export default {
 
 const TICK = 1000;
 const SAVE_EVERY = 10_000;
+/** Changes closer together than this share one write, and one message to each phone. */
+const SAVE_GAP = 1000;
+const TELL_GAP = 200;
+/** With nobody connected and nothing heard for this long, the clock stops until somebody is back. */
+const EMPTY_AFTER = 60_000;
 const MAX_MESSAGE = 8192;
 /** Per connection, per second. Far more than the app ever sends. */
 const MAX_RATE = 30;
@@ -117,7 +130,12 @@ export class GameRoom extends DurableObject<Env> {
   private game: Game | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private savedAt = 0;
-  private moved = false;
+  private saving: ReturnType<typeof setTimeout> | null = null;
+  private toldAt = 0;
+  private telling: ReturnType<typeof setTimeout> | null = null;
+  private alarmAt = 0;
+  /** The live positions each phone was last sent. */
+  private shown = new WeakMap<WebSocket, string>();
   private rates = new WeakMap<WebSocket, { second: number; count: number }>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -127,6 +145,7 @@ export class GameRoom extends DurableObject<Env> {
       const saved = await ctx.storage.get<GameData>('game');
       if (!saved) return;
       this.game = new Game(saved);
+      this.makeTrail(saved.startedAt);
       // Sockets survive hibernation but not a crash, so trust them over the saved flags.
       const open = new Set(this.sockets().map(([, id]) => id));
       for (const p of saved.players) if (!p.bot) this.game.setOnline(p.id, open.has(p.id), Date.now());
@@ -137,12 +156,26 @@ export class GameRoom extends DurableObject<Env> {
   async create(code: string, practice: boolean): Promise<string | null> {
     if (this.game) return null;
     const hostKey = randomId(24);
-    this.ctx.storage.sql.exec(
-      'CREATE TABLE IF NOT EXISTS track (player TEXT, at INTEGER, lat REAL, lng REAL)',
-    );
+    this.makeTrail(0);
     this.game = new Game(Game.create(code, hostKey, practice, Date.now()));
     await this.save();
     return hostKey;
+  }
+
+  /** Everyone's steps, a batch to a row, because writes are what the free plan has least of. */
+  private makeTrail(startedAt: number) {
+    const { sql } = this.ctx.storage;
+    sql.exec('CREATE TABLE IF NOT EXISTS trail (steps TEXT)');
+    // Games begun before the last update kept a row for each step.
+    if (!sql.exec("SELECT name FROM sqlite_master WHERE name = 'track'").toArray().length) return;
+    const old = sql.exec<{ player: string; at: number; lat: number; lng: number }>('SELECT player, at, lat, lng FROM track ORDER BY at').toArray();
+    const steps = old.map((r): Step => [r.player, r.at - startedAt, r.lat, r.lng]);
+    while (steps.length) this.addToTrail(steps.splice(0, 5000));
+    sql.exec('DROP TABLE track');
+  }
+
+  private addToTrail(steps: Step[]) {
+    this.ctx.storage.sql.exec('INSERT INTO trail VALUES (?)', JSON.stringify(steps));
   }
 
   info() {
@@ -261,6 +294,7 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   async alarm() {
+    this.alarmAt = 0;
     if (!this.game) return;
     if (Date.now() >= this.game.expiresAt()) {
       for (const ws of this.ctx.getWebSockets()) {
@@ -274,7 +308,7 @@ export class GameRoom extends DurableObject<Env> {
       return;
     }
     this.apply(() => this.game!.advance(Date.now()));
-    await this.save();
+    if (!this.alarmAt) await this.save();
   }
 
   // ---- plumbing --------------------------------------------------------------
@@ -283,48 +317,56 @@ export class GameRoom extends DurableObject<Env> {
   private apply(change: () => void, ws?: WebSocket) {
     const game = this.game!;
     try {
+      // The clock stops while nobody is here, so catch up first.
+      if (!this.timer) game.advance(Date.now());
       change();
     } catch (e) {
       if (!(e instanceof Refused)) throw e;
       if (ws) this.send(ws, { t: 'error', msg: e.message });
-      return;
     }
     if (game.clearTracks) {
       game.clearTracks = false;
-      this.ctx.storage.sql.exec('DELETE FROM track');
+      this.ctx.storage.sql.exec('DELETE FROM trail');
     }
-    if (game.shiftTracks) {
-      this.ctx.storage.sql.exec('UPDATE track SET at = at + ?', game.shiftTracks);
-      game.shiftTracks = 0;
-    }
-    for (const k of game.tracks.splice(0)) {
-      this.ctx.storage.sql.exec('INSERT INTO track VALUES (?, ?, ?, ?)', k.id, k.at, k.lat, k.lng);
-    }
-    const events = game.outbox.splice(0);
-    if (game.dirty) {
-      game.dirty = false;
-      this.moved = false;
-      const now = Date.now();
-      for (const [socket, id] of this.sockets()) {
-        const p = game.player(id);
-        if (p) this.send(socket, game.viewFor(p, now));
-      }
-      this.ctx.waitUntil(this.save());
-    } else {
-      this.moved = true;
-    }
-    if (events.length) {
-      const byId = new Map(this.sockets().map(([socket, id]) => [id, socket]));
-      for (const { to, event } of events) {
-        const socket = byId.get(to);
-        if (socket) this.send(socket, { t: 'event', e: event });
-      }
-    }
+    if (game.dirty || game.outbox.length) this.tellSoon();
     this.run();
   }
 
+  /** Full states are big, and one person tapping fast must not swamp everyone else's phone. */
+  private tellSoon() {
+    const wait = this.toldAt + TELL_GAP - Date.now();
+    if (wait <= 0) this.tell();
+    else this.telling ??= setTimeout(() => this.tell(), wait);
+  }
+
+  private tell() {
+    if (this.telling) clearTimeout(this.telling);
+    this.telling = null;
+    const { game } = this;
+    if (!game) return;
+    const now = Date.now();
+    this.toldAt = now;
+    if (game.dirty) {
+      game.dirty = game.moved = false;
+      for (const [socket, id] of this.sockets()) {
+        const p = game.player(id);
+        if (!p) continue;
+        this.send(socket, game.viewFor(p, now));
+        this.shown.delete(socket);
+      }
+      this.saveSoon();
+    }
+    const events = game.outbox.splice(0);
+    if (!events.length) return;
+    const byId = new Map(this.sockets().map(([socket, id]) => [id, socket]));
+    for (const { to, event } of events) {
+      const socket = byId.get(to);
+      if (socket) this.send(socket, { t: 'event', e: event });
+    }
+  }
+
   private run() {
-    if (!this.game?.running) return this.stop();
+    if (!this.game?.running || this.empty) return this.stop();
     this.timer ??= setInterval(() => this.tick(), TICK);
   }
 
@@ -333,28 +375,52 @@ export class GameRoom extends DurableObject<Env> {
     this.timer = null;
   }
 
+  /** Friends often just close the page, and a clock nobody sees still uses up the day's allowance. */
+  private get empty(): boolean {
+    return Date.now() - this.game!.d.touchedAt > EMPTY_AFTER && !this.sockets().length;
+  }
+
   private tick() {
     const game = this.game;
     if (!game?.running) return this.stop();
     const now = Date.now();
-    const pending = this.moved;
     this.apply(() => game.advance(now));
-    if (pending || game.d.practice) {
-      this.moved = false;
+    if (game.moved) {
+      game.moved = false;
       for (const [socket, id] of this.sockets()) {
         const p = game.player(id);
-        if (p) this.send(socket, { t: 'pos', now, live: game.liveFor(p) });
+        if (!p) continue;
+        // Hunters mostly have nobody to see, and every message wakes a phone's radio.
+        const live = game.liveFor(p);
+        const text = JSON.stringify(live);
+        if (text === this.shown.get(socket)) continue;
+        this.shown.set(socket, text);
+        this.send(socket, { t: 'pos', now, live });
       }
     }
-    if (now - this.savedAt > SAVE_EVERY) this.ctx.waitUntil(this.save());
+    if (now - this.savedAt >= SAVE_EVERY || !this.timer) this.ctx.waitUntil(this.save());
+  }
+
+  private saveSoon() {
+    const wait = this.savedAt + SAVE_GAP - Date.now();
+    if (wait <= 0) this.ctx.waitUntil(this.save());
+    else this.saving ??= setTimeout(() => void this.save(), wait);
   }
 
   private async save() {
-    if (!this.game) return;
+    if (this.saving) clearTimeout(this.saving);
+    this.saving = null;
+    const { game } = this;
+    if (!game) return;
     const now = Date.now();
     this.savedAt = now;
-    await this.ctx.storage.put('game', this.game.d);
-    await this.ctx.storage.setAlarm(this.game.nextWake(now));
+    if (game.tracks.length) this.addToTrail(game.tracks.splice(0));
+    // Moving the alarm is a write too, and one that comes early only sets the next.
+    const wake = game.nextWake(now, this.empty);
+    const move = this.alarmAt <= now || this.alarmAt > wake;
+    if (move) this.alarmAt = wake;
+    await this.ctx.storage.put('game', game.d);
+    if (move) await this.ctx.storage.setAlarm(wake);
   }
 
   private idOf(ws: WebSocket): string | null {
@@ -378,11 +444,12 @@ export class GameRoom extends DurableObject<Env> {
 
   private tracks(): Record<string, Track> {
     const all: Record<string, Track> = {};
-    for (const r of this.ctx.storage.sql.exec<{ player: string; at: number; lat: number; lng: number }>(
-      'SELECT player, at, lat, lng FROM track ORDER BY at',
-    )) {
-      (all[r.player] ??= []).push([r.at, r.lat, r.lng]);
+    const { tracks, d } = this.game!;
+    const add = ([id, at, lat, lng]: Step) => void (all[id] ??= []).push([d.startedAt + at, lat, lng]);
+    for (const { steps } of this.ctx.storage.sql.exec<{ steps: string }>('SELECT steps FROM trail ORDER BY rowid')) {
+      (JSON.parse(steps) as Step[]).forEach(add);
     }
+    tracks.forEach(add);
     for (const [id, track] of Object.entries(all)) {
       const every = Math.ceil(track.length / 600);
       if (every > 1) all[id] = track.filter((_, i) => i % every === 0 || i === track.length - 1);
