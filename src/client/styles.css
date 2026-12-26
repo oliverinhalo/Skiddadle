@@ -166,7 +166,7 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 /* ---- home ---- */
 .home { height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(150px, 1fr) auto; overflow: clip auto; }
 .home-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: calc(var(--top) + var(--s4)) var(--gap) var(--s4); position: relative; z-index: 1; background: var(--paper); }
-.wordmark { display: flex; font-size: var(--t-display); font-weight: 900; letter-spacing: 0; line-height: 0.95; white-space: nowrap; margin-left: -0.03em; }
+.wordmark { display: flex; font-size: var(--t-display); font-weight: 900; letter-spacing: 0; line-height: 0.95; white-space: nowrap; margin-left: -0.03em; text-size-adjust: none; }
 .wordmark span { animation: skid 0.75s var(--out) both; animation-delay: calc(var(--i) * 28ms); }
 @keyframes skid { from { transform: translateX(100vw) skewX(-20deg); } }
 .lede { font-size: var(--t-body); font-weight: 520; line-height: 1.25; color: var(--soft); margin-top: var(--s1); }
@@ -218,15 +218,16 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 32px; border-radius
 .game:has(.offline) .corner { top: calc(var(--top) + 45px); }
 .game .maplibregl-ctrl-top-left { top: calc(var(--top) + 50px); }
 .game:is(.phase-hiding, .phase-active) .maplibregl-ctrl-top-left { top: var(--hud); }
-.game .maplibregl-ctrl-attrib.maplibregl-ctrl { font-family: inherit; font-size: min(11px, 3.1vw); border-radius: 0; text-size-adjust: none; }
+/* Narrow letters keep the map credit on one line and off the map. */
+.game .maplibregl-ctrl-attrib.maplibregl-ctrl { font-family: 'Archivo Variable', system-ui, sans-serif; font-stretch: 80%; font-size: min(11px, 3.1vw); border-radius: 0; text-size-adjust: none; }
 
 /* ---- lobby ---- */
 .lobby { top: 48dvh; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--s6); padding-top: 0; padding-bottom: 0; }
 .practice-title { font-size: var(--t-figure); padding: var(--s5) 0 0; }
-.lobby-head { display: flex; align-items: stretch; margin: 0 calc(var(--gap) * -1); border-bottom: 1px solid var(--line); }
+.lobby-head { display: flex; flex-wrap: wrap; align-items: stretch; margin: 0 calc(var(--gap) * -1); border-bottom: 1px solid var(--line); }
 .lobby-head .button { min-height: 64px; background: none; border-left: 1px solid var(--line); padding: 0 var(--gap); }
 .big-code { flex: 1; display: flex; align-items: center; gap: 0.08em; padding: 0 var(--gap); font-size: var(--t-title); font-weight: 860; font-stretch: 80%; line-height: 1; }
-.big-code .icon { margin-left: var(--s3); }
+.big-code .icon { margin: 0 0 2px var(--s3); }
 .big-code span { animation: rise 0.5s var(--out) both; animation-delay: calc(var(--i) * 45ms); }
 @keyframes rise { from { transform: translateY(40%); opacity: 0; } }
 .lobby .location-card { margin: calc(var(--s6) * -1) calc(var(--gap) * -1) 0; background: var(--sun); color: #111; padding: var(--s4) var(--gap) var(--gap); display: grid; gap: var(--s1); }
@@ -318,7 +319,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .board { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s4); min-height: 68px; padding-bottom: var(--s1); line-height: 1.25; white-space: nowrap; }
 .board .side { flex: 1; }
 .board small, .readout small, .targets small { font-weight: 540; }
-.board .icon-button { background: none; }
+.board .icon-button { background: none; margin-left: auto; }
 .side-chip { font-size: inherit; font-weight: 800; font-stretch: 100%; line-height: inherit; letter-spacing: 0; }
 .next { text-align: right; }
 .next small, .next b { display: block; }
@@ -346,7 +347,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .map-tools { position: absolute; z-index: 4; right: 0; bottom: var(--deck); display: grid; gap: var(--s2); padding-bottom: var(--s2); }
 .play { display: grid; grid-template-columns: minmax(0, 1fr); padding-top: 0; padding-bottom: 0; }
 .play > * { margin-inline: calc(var(--gap) * -1); }
-.readout { display: grid; grid-template-columns: 1.3fr 1fr; }
+.readout { display: grid; grid-template-columns: minmax(min-content, 1.3fr) minmax(min-content, 1fr); }
 .readout > div { padding: var(--s3) var(--gap) var(--s2); min-width: 0; transition: background-color 0.3s, color 0.3s; }
 .readout > div + div { border-left: 1px solid var(--line); }
 .readout small { display: block; }
@@ -397,14 +398,17 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .drop-line small { color: inherit; min-width: 38px; text-align: right; }
 .mark-line { background: var(--runner); color: var(--on-runner); }
 .mark-line.side-hunter { background: var(--hunter); color: var(--on-hunter); }
-/* With two, just the signs and how far, side by side. The names are still there to be read out. */
-.lines { display: flex; }
+/* With two, just the signs and how far, side by side while they fit. The names are still there to be read out. */
+.lines { display: flex; flex-wrap: wrap; }
+.lines .drop-line:not(:only-child) { flex: 1; min-width: max-content; }
 .lines .drop-line:not(:only-child) span { position: absolute; clip-path: inset(50%); }
 .lines .drop-line:not(:only-child) b { flex: 1; }
 .pocket { border: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none; overflow: hidden; align-content: center; justify-items: start; gap: min(var(--s5), 5dvh); padding: calc(var(--top) + var(--s5)) calc(var(--gap) + var(--right)) calc(var(--bottom) + 96px) calc(var(--gap) + var(--left)); background: #000; color: #fff; font-size: var(--t-head); font-weight: 640; font-stretch: 88%; line-height: 1.2; touch-action: none; }
 .pocket[open] { display: grid; }
 .pocket.side-hunter > p:first-child { color: var(--hunter); }
 .pocket b { display: block; font-weight: 860; font-stretch: 70%; line-height: 0.85; letter-spacing: -0.02em; }
+/* Already as big as the screen allows, so large text must not push it off. */
+.pocket .pocket-clock, .pocket-near b { text-size-adjust: none; }
 .pocket .pocket-clock { font-size: min(27vw, 24dvh); margin-left: -0.03em; }
 .pocket-near { display: grid; gap: var(--s2); }
 .pocket-near b { font-size: min(17vw, 16dvh); }
@@ -447,7 +451,7 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 .qr-sheet .aside { text-align: center; }
 .tag-code { padding: var(--s2) 0 var(--s3); font-size: min(34vw, 40dvh, 150px); font-weight: 880; font-stretch: 68%; line-height: 0.84; letter-spacing: 0.02em; }
 .tag-entry { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s3); }
-.tag-entry i { height: 60px; display: grid; place-items: center; border-bottom: 3px solid var(--soft); font-style: normal; font-size: var(--t-display); font-weight: 860; font-stretch: 72%; line-height: 1; }
+.tag-entry i { min-height: 60px; display: grid; place-items: center; border-bottom: 3px solid var(--soft); font-style: normal; font-size: var(--t-display); font-weight: 860; font-stretch: 72%; line-height: 1; }
 .tag-entry .next { border-color: var(--hunter); }
 .keypad { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 calc(var(--gap) * -1) calc((var(--bottom) + var(--s5)) * -1); padding-bottom: var(--bottom); }
 .keypad > * { min-height: 60px; border-top: 1px solid var(--line); font-size: var(--t-figure); font-weight: 740; font-stretch: 84%; display: grid; place-items: center; }
@@ -584,7 +588,7 @@ dialog .toasts { top: var(--top); }
   .last-seconds { inset: 0 0 0 var(--side); }
   /* News goes over the map, where there is most room. */
   .toasts { left: var(--side); right: auto; top: 0; width: min(400px, calc(100% - var(--side) - var(--right) - 48px)); }
-  dialog .toasts { left: 0; }
+  dialog .toasts { left: var(--left); }
   .phase-lobby .offline, .phase-ended .offline { left: var(--side); padding-left: var(--gap); top: 0; }
   .sheet { width: 460px; margin: auto; }
   .game .maplibregl-ctrl-top-left.maplibregl-ctrl-top-left { position: fixed; top: auto; left: auto; bottom: 6px; right: calc(6px + var(--right)); }
@@ -603,6 +607,24 @@ dialog .toasts { top: var(--top); }
   .lobby, .results { top: 0; }
   .alarm { padding-block: var(--s1); }
   .sheet-body { padding-top: var(--s1); }
+  /* Two lines of news would reach down over the help button. */
+  dialog .toast:not(:last-child) { display: none; }
+  /* The camera takes the left edge. Colour runs under it, words stay clear. */
+  :root { --edge: calc(var(--left) * -1) 0 0; }
+  .drop-line:first-child { box-shadow: var(--edge) var(--course); }
+  .mark-line:first-child { box-shadow: var(--edge) var(--runner); }
+  .mark-line.side-hunter:first-child, .readout.danger-2 > div:first-child, .verdict.side-hunter { box-shadow: var(--edge) var(--hunter); }
+  .verdict { box-shadow: var(--edge) var(--runner); }
+  .paused { box-shadow: var(--edge) var(--sun); }
+  .paused.help { box-shadow: var(--edge) var(--course); }
+  .power:disabled:first-child, .editor-actions .button:first-child { box-shadow: var(--edge) var(--well); }
+  .power.ready:disabled:first-child, .presets [aria-pressed='true']:first-child { box-shadow: var(--edge) var(--ink); }
+  .targets { margin-left: calc((var(--gap) + var(--left)) * -1); padding-left: var(--left); }
+  .targets li:first-child .exposed { box-shadow: var(--edge) var(--course); }
+  /* The note beside the button, which leaves a row more for the players. */
+  .start-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .start-bar p { padding-block: var(--s1) calc(var(--bottom) + var(--s1)); }
+  .start-bar .slab { gap: var(--s4); }
   /* The keys beside the digits, so that nobody has to scroll to a number. */
   .sheet:has(.keypad) { width: 640px; }
   .sheet-body:has(.keypad) { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto 1fr; column-gap: var(--gap); padding-bottom: 0; }
@@ -616,6 +638,8 @@ dialog .toasts { top: var(--top); }
   .clock.soon b { font-stretch: 88%; }
   .power { min-width: 64px; }
   .slabs .slab { font-size: var(--t-lead); }
+  .lines .drop-line:not(:only-child) { gap: var(--s2); padding: 0 var(--s3) 0 var(--gap); }
+  .lines .drop-line:not(:only-child) small { min-width: 0; }
 }
 @media (hover: hover) {
   .slab:hover:not(:disabled) { font-stretch: 94%; padding-left: calc(var(--gap) + var(--s2)); }
