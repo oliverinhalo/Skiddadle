@@ -472,10 +472,18 @@ async function rescue() {
   await ada.getByRole('button', { name: /^Blitz/ }).click();
   await ada.getByRole('button', { name: /More rules/ }).click();
   for (let i = 0; i < 3; i++) await ada.press('Less: Head start for runners');
-  // It makes no sense while caught runners change sides, so it is not even there.
-  assert.equal(await ada.getByRole('switch', { name: /^Rescue/ }).count(), 0, 'Rescue was offered where it cannot work');
-  await ada.getByRole('switch', { name: /Caught runners become hunters/ }).click();
-  await ada.getByRole('switch', { name: /^Rescue/ }).click();
+  // It makes no sense where caught runners change sides, so each of the two turns the other off.
+  const free = ada.getByRole('button', { name: /^Rescue/ }), join = ada.getByRole('switch', { name: /^Caught runners become hunters/ });
+  const both = async () => [await free.getAttribute('aria-pressed') === 'true', await join.isChecked()];
+  assert.deepEqual(await both(), [false, true]);
+  await free.click();
+  assert.deepEqual(await both(), [true, false]);
+  await free.click();
+  assert.deepEqual(await both(), [false, true]);
+  await free.click();
+  await join.click();
+  assert.deepEqual(await both(), [false, true]);
+  await free.click();
   await bob.getByText(/^Caught runners wait where they are/).waitFor();
   await ada.press('Start the game');
   await bob.locator('.reveal').waitFor();

@@ -260,8 +260,9 @@ button.pin { text-decoration: underline; text-decoration-thickness: 1.5px; text-
 
 .presets { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 calc(var(--gap) * -1) var(--s4); border-block: 1px solid var(--line); }
 .presets button { text-align: left; padding: var(--s4) var(--s2) var(--s4) var(--gap); transition: background-color 0.2s, color 0.2s; }
-.presets button + button { border-left: 1px solid var(--line); padding-left: var(--s4); }
-.presets b { display: block; font-weight: 640; }
+.presets button + button { border-left: 1px solid var(--line); }
+.presets b { display: block; font-weight: 640; font-size: min(var(--t-body), 6.2vw); }
+.presets small { font-size: min(var(--t-small), 6.2vw); }
 .presets em { display: block; font-style: normal; font-size: var(--t-title); font-weight: 840; font-stretch: 74%; line-height: 1.05; transition: font-stretch 0.4s var(--out); }
 .presets [aria-pressed='true'] { background: var(--ink); color: var(--paper); }
 .presets [aria-pressed='true'] em { font-stretch: 100%; }
