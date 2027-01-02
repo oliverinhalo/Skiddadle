@@ -124,8 +124,9 @@ function secrets(game: Game, p: Player, view: StateMsg) {
       const mine = game.side(p), theirs = game.side(q);
       if (referee && theirs !== 'out') continue;
       if (mine === 'runner' && theirs === 'runner' && (!d.settings.teams || p.team === q.team) && d.settings.runnersTogether) continue;
-      if (theirs === 'runner' && !q.exposed && !q.lingers && !(old && mine !== 'runner' && !d.settings.compassOnly && !d.settings.questions)) throw new Error(`${p.name}, a ${mine}, sees the runner ${q.name} in ${seen}`);
-      if (theirs === 'hunter' && mine === 'runner' && !d.settings.huntersLive && !old) throw new Error(`${p.name}, a runner, sees the hunter ${q.name} in ${seen}`);
+      const going = d.surprise?.what;
+      if (theirs === 'runner' && !q.exposed && !q.lingers && !(going === 'lights' && mine !== 'runner') && !(old && mine !== 'runner' && !d.settings.compassOnly && !d.settings.questions)) throw new Error(`${p.name}, a ${mine}, sees the runner ${q.name} in ${seen}`);
+      if (theirs === 'hunter' && mine === 'runner' && (!d.settings.huntersLive || going === 'vanish') && !old) throw new Error(`${p.name}, a runner, sees the hunter ${q.name} in ${seen}`);
       if (theirs === 'out') throw new Error(`${p.name} sees ${q.name}, who is out, in ${seen}`);
     }
   }

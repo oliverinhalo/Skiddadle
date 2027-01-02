@@ -46,6 +46,6 @@ export const yourGameOf = (s: Settings) => yourGames().find((it) => Object.entri
 export function inShort(s: Settings): string {
   return [
     `Ping every ${seconds(s.pingEvery)}`, s.teams > 0 && `${s.teams} teams`, objectivesFor(s) > 0 && `${objectivesFor(s)} objective${objectivesFor(s) === 1 ? '' : 's'}`,
-    s.compassOnly && 'compass only', s.questions && 'questions', rescueOn(s) && 'rescue', vipOn(s) && 'VIP', s.patchy && 'poor signal',
+    s.compassOnly && 'compass only', s.questions && 'questions', rescueOn(s) && 'rescue', vipOn(s) && 'VIP', s.surprises && 'surprises', s.patchy && 'poor signal',
   ].filter(Boolean).join(', ');
 }

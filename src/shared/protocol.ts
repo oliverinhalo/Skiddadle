@@ -300,6 +300,8 @@ export interface GameView {
   endedAt: number;
   nextPing: number;
   drop: Drop | null;
+  /** What is going on for everyone just now, in a game with surprises. */
+  surprise: { what: Surprise; until: number } | null;
   /** Null unless the game has them. Hunters are told once they are released. */
   objectives: Objectives | null;
   /** For the hunters in a game with questions, from the first ping on. */
@@ -329,6 +331,15 @@ export interface GameView {
   /** Null unless the host made teams. `hunting` hunts in this round, or the one about to start, and `next` in the one after this. */
   teams: { list: Team[]; hunting: number; next: number } | null;
 }
+
+/**
+ * What can happen to everyone at once. `lights`: hunters see every runner live. `vanish`: runners do not see the hunters.
+ * `fog`: the next ping finds nobody. `gift`: one more power-up each.
+ */
+export const SURPRISES = ['lights', 'vanish', 'fog', 'gift'] as const;
+export type Surprise = (typeof SURPRISES)[number];
+/** In milliseconds. Fog stays until the next ping, and a gift is there at once. */
+export const SURPRISE_LASTS = { lights: 20_000, vanish: 60_000 };
 
 export interface StateMsg {
   t: 'state';
@@ -377,6 +388,9 @@ export type GameEvent =
   /** To a runner: this hunter asked, and got this answer about them, or about their decoy. */
   | { kind: 'asked'; id: string; ask: Ask; metres: number; yes: boolean; decoy?: true }
   | { kind: 'dropped' }
+  | { kind: 'surprise'; what: Surprise }
+  /** It was time for a ping, and there was fog. */
+  | { kind: 'fogged' }
   /** The other side learns that it went, but not who has it or what was inside. */
   | { kind: 'looted'; side: Side; id: string | null; what: PowerUp | null }
   | { kind: 'said'; id: string; what: Saying }
@@ -452,6 +466,7 @@ export type Happening =
   | { kind: 'quiet' | 'heard'; id: string }
   | { kind: 'exposed'; id: string; off?: true; lingers?: true }
   | { kind: 'looted'; id: string; what: PowerUp }
+  | { kind: 'surprise'; what: Surprise }
   | { kind: 'paused'; id: string; help: boolean }
   | { kind: 'wiped'; team: number }
   | Turn;

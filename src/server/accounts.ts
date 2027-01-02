@@ -69,7 +69,7 @@ export function prepareArchivedRun(state: StateMsg, replay: Replay, anonymousIds
   const late = replay.late && Object.fromEntries(Object.entries(replay.late).filter(([id]) => !anonymousIds.has(id)));
   const archivedState: StateMsg = {
     ...state,
-    game: { ...state.game, live: null, drop: null, objectives: null, asking: null, waiting: [], pause: null, claims: [], houseRules: '', savedBy: 0 },
+    game: { ...state.game, live: null, drop: null, surprise: null, objectives: null, asking: null, waiting: [], pause: null, claims: [], houseRules: '', savedBy: 0 },
     you: {
       ...state.you,
       tag: '',

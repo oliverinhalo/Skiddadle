@@ -2,6 +2,7 @@ import type { LogEntry, PowerUp, Proof, PublicPlayer, Role } from '../shared/pro
 import { MORE_TIME, type Play } from '../shared/settings';
 import type { Team } from '../shared/teams';
 import { listed } from './listed';
+import { SURPRISE } from './surprise';
 import { clock } from './ui/format';
 
 /** What a log needs to know of somebody. */
@@ -109,6 +110,7 @@ export function logLines(round: Round<Named> & {
       case 'decoy': return { text: `${name(e.id)} sent the hunters to a decoy`, side: 'runner' };
       case 'exposed': return { text: `${name(e.id)} ${e.lingers ? 'stayed in one place for too long' : e.off ? 'was somewhere off limits' : 'was outside the zone'}, for hunters to see` };
       case 'looted': return { text: `${name(e.id)} took the supply drop: ${PRIZE[e.what]}`, side: e.what === 'scan' ? 'hunter' : 'runner' };
+      case 'surprise': return { text: SURPRISE[e.what] };
       case 'paused': return { text: e.help ? `${name(e.id)} asked for help` : `${name(e.id)} paused the game` };
       case 'resumed': return { text: 'The game went on' };
       case 'longer': return { text: `${name(e.id)} added ${MORE_TIME} minutes` };

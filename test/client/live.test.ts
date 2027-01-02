@@ -53,7 +53,7 @@ function game(role: 'hunter' | 'runner' | 'out', change: { game?: Partial<StateM
       code: 'BCDFG', phase: 'active', practice: false, settings: DEFAULTS, zone: { type: 'circle', center: home, radius: 500 },
       live: { base: { type: 'circle', center: home, radius: 500 }, from: circle, to: circle, start: 0, end: 0, stage: 0, stages: 0 },
       hostId: 'Ana', startedAt: T - 12 * MIN, hideUntil: T - 10 * MIN, endsAt: T + 20 * MIN, endedAt: 0, nextPing: T + MIN,
-      drop: null, objectives: null, asking: null, vip: null, waiting: [], floor: { speakers: [], asking: [] }, winner: null, winners: null, swapAt: 0, pause: null, claims: [], houseRules: '', meetAt: 0, savedBy: 0, rounds: 0, teams: null, ...change.game,
+      drop: null, surprise: null, objectives: null, asking: null, vip: null, waiting: [], floor: { speakers: [], asking: [] }, winner: null, winners: null, swapAt: 0, pause: null, claims: [], houseRules: '', meetAt: 0, savedBy: 0, rounds: 0, teams: null, ...change.game,
     },
     you: { id: 'Me', role, host: false, tag: '', powerups: { ghost: 0, decoy: 0, scan: 0 }, armed: null, lastPing: null, outsideSince: null, lingers: null, lead: null, safeUntil: null, grab: null, beacon: null, listen: [], warmth: null, thaw: null, saved: false, reminded: false, ...change.you },
     players: change.players ?? [player('Me', role), player('Ana', role === 'hunter' ? 'runner' : 'hunter'), player('Ben', 'runner')],
@@ -176,6 +176,14 @@ describe('what the lock screen says', () => {
     const s = (left: number) => game('runner', { you: { lingers: { ...home, until: T + left } } });
     expect(liveView(s(20_000), home, {}, T, 0)).toMatchObject({ title: 'Move on', detail: 'If you stay here, hunters will see you live', urgent: true });
     expect(liveView(s(-1000), home, {}, T, 0)).toMatchObject({ title: 'Move on', detail: 'Hunters can see you live until you do', urgent: true });
+  });
+
+  it('tells runners that the lights are on, for as long as they are', async () => {
+    const { liveView } = await open();
+    const s = (role: 'runner' | 'hunter', left: number) => game(role, { game: { surprise: { what: 'lights', until: T + left } } });
+    expect(liveView(s('runner', 9000), home, {}, T, 0)).toMatchObject({ title: 'Lights on', detail: 'Hunters can see you live', urgent: true });
+    expect(liveView(s('runner', -1), home, {}, T, 0)?.title).not.toBe('Lights on');
+    expect(liveView(s('hunter', 9000), home, {}, T, 0)?.title).not.toBe('Lights on');
   });
 
   it('sends a runner the short way out of somewhere off limits', async () => {

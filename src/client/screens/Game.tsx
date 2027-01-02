@@ -28,6 +28,7 @@ import { darkOutside, keepDark, useTheme } from '../ui/theme';
 import { speak } from '../voice';
 import { bandFor, followSignal } from '../signal';
 import { useMute } from '../sound';
+import { surpriseNews } from '../surprise';
 import { useClock } from '../ui/format';
 import { followWitness } from '../witness';
 import { IndoorLobby } from './IndoorLobby';
@@ -306,6 +307,14 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'dropped':
       play('drop');
       return say('A supply drop has landed. First one there gets it.', 'warn');
+    case 'surprise': {
+      // Whoever hides has their phone show it, and nobody needs to hear more of it than of a ping.
+      play(e.what === 'lights' ? 'ping' : e.what === 'gift' ? 'power' : 'slip');
+      return say(surpriseNews(e.what, amReferee(s) ? 'out' : s.you.role), 'warn');
+    }
+    case 'fogged':
+      play('slip');
+      return say('The fog has cleared. That ping found nobody.');
     case 'looted':
       if (e.id && e.what) {
         play(mine(e.id) ? 'back' : 'tap');

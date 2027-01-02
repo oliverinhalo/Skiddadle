@@ -160,7 +160,7 @@ describe('the log in words', () => {
       { kind: 'scan', id: 'Ada' }, { kind: 'ghost', id: 'Bob' }, { kind: 'decoy', id: 'Bob' },
       { kind: 'exposed', id: 'Bob' }, { kind: 'exposed', id: 'Bob', off: true }, { kind: 'exposed', id: 'Bob', lingers: true }, { kind: 'looted', id: 'Bob', what: 'ghost' },
       { kind: 'paused', id: 'Ada', help: false }, { kind: 'paused', id: 'Bob', help: true }, { kind: 'resumed' }, { kind: 'wiped', team: 1 },
-      { kind: 'quiet', id: 'Bob' }, { kind: 'heard', id: 'Bob' },
+      { kind: 'quiet', id: 'Bob' }, { kind: 'heard', id: 'Bob' }, { kind: 'surprise', what: 'fog' },
     ])).toEqual([
       'The hunters set off', 'The zone began to close',
       'Ada caught Bob, phones side by side', 'Ada caught Bob',
@@ -170,7 +170,7 @@ describe('the log in words', () => {
       'Ada used a scan', 'Bob slipped a ping', 'Bob sent the hunters to a decoy',
       'Bob was outside the zone, for hunters to see', 'Bob was somewhere off limits, for hunters to see', 'Bob stayed in one place for too long, for hunters to see', 'Bob took the supply drop: a ghost',
       'Ada paused the game', 'Bob asked for help', 'The game went on', 'Everyone in The Badgers was caught',
-      'Bob lost signal', 'Bob had signal again',
+      'Bob lost signal', 'Bob had signal again', 'Fog came up',
     ]);
     // In practice every catch is settled the same way.
     expect(texts([{ kind: 'caught', id: 'Bob', by: 'Ada', how: 'tag', proof: 'near' }], { practice: true })).toEqual(['Ada caught Bob']);

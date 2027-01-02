@@ -21,6 +21,7 @@ import { amReferee } from '../referee';
 import { friendFirst, friendsWaiting, mySide, sideOf, waitingPips } from '../rescue';
 import { liveFirst } from '../sights';
 import { act } from '../signal';
+import { surpriseBand } from '../surprise';
 import { myTeam, withMe } from '../teams';
 import { type Way, sideName } from '../indoors';
 import { clock, metres, useClock } from '../ui/format';
@@ -502,6 +503,9 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
           </div>
         )}
         {you.lingers && !you.grab && you.outsideSince === null && <MoveOn from={you.lingers} me={me} now={now} />}
+        {game.surprise && now < game.surprise.until && !you.lingers && !you.grab && you.outsideSince === null && !(safe && seenFree) && (
+          <div className="free-band surprise"><span>{surpriseBand(game.surprise.what, amReferee(state) ? 'out' : you.role).map((it, i) => (i ? <small key={it}>{it}</small> : it))}</span><b>{clock(game.surprise.until - now)}</b></div>
+        )}
         {safe && seenFree && <div className="free-band"><span>Nobody can catch you{!game.practice && <small>New tag code {you.tag}</small>}</span><b>{clock(you.safeUntil! - now)}</b></div>}
         {gps !== 'ok' && (you.role !== 'out' || waiting) && !game.practice && (
           <button type="button" className="alarm gps" onClick={() => (gps === 'denied' && native ? locator.openSettings() : locator.start())}>

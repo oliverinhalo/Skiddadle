@@ -21,6 +21,7 @@ import { play } from '../fx';
 import { dayAndTime, fullDay } from '../plans';
 import { SOUNDS_LIKE, noiseOf, sideName } from '../indoors';
 import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, arrive, loadQr, toast, useClearance } from '../ui/kit';
+import { surpriseRule } from '../surprise';
 import { yourGameOf } from '../yourGames';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { BackgroundCard, BackgroundLine } from './Background';
@@ -589,6 +590,7 @@ function Rules({ state, pins, hunting, talk }: { state: StateMsg; pins: string[]
           <Toggle label="Catch by staying close" hint="Right next to a runner for 5 seconds catches them. For open places, where GPS is good" value={s.autoCatch} onChange={(autoCatch) => set({ autoCatch })} />
           <Stepper label="Runners are seen if they stay put for" value={s.linger} shown={s.linger ? minutes(s.linger) : 'Off'} steps={LINGERS} onChange={(linger) => set({ linger })} />
           <SwapStepper s={s} set={set} />
+          <Toggle label="Surprises" hint="Every few minutes something happens to everyone" value={s.surprises} onChange={(surprises) => set({ surprises })} />
           <Stepper label="Power-ups each" value={s.powerups} shown={s.powerups ? String(s.powerups) : 'Off'} steps={upTo(0, 5)} onChange={(powerups) => set({ powerups })} />
           <Toggle label="Supply drops" hint="Power-ups land in the zone. First one there gets it" value={s.drops} onChange={(drops) => set({ drops })} />
           <p className="hint">Runners get a ghost, which skips a ping, and a decoy, which fakes one. Hunters get a scan, which pings everyone at once.</p>
@@ -628,6 +630,7 @@ function RulesSummary({ s, zone, hunters, referee }: { s: Settings; zone: Zone |
         {s.autoCatch && <li>A hunter who stays right next to a runner for 5 seconds catches them.</li>}
         {s.swap > 0 && <li>{whenSwaps(s)}</li>}
         {s.drops && <li>Supply drops land in the zone. The first player there gets a power-up.</li>}
+        {s.surprises && <li>{surpriseRule(s)}</li>}
         {s.patchy && <li>Made for poor signal. {PATCHY}</li>}
         {s.captions && <li>What you say out loud is also written down, for whoever has the sound off.</li>}
       </ul>

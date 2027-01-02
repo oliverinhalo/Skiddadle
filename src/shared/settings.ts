@@ -40,6 +40,8 @@ export interface Settings {
   powerups: number;
   /** Supply drops land during the game, and the first player there gets a power-up. */
   drops: boolean;
+  /** Now and then something happens to everyone at once. See `Surprise`. */
+  surprises: boolean;
   /** Spots the runners must take before time is up, or the hunters win. 0 is a plain game. */
   objectives: number;
   /** Hunters get a direction and a distance at each ping, and no spot on the map. */
@@ -78,6 +80,7 @@ export const DEFAULTS: Settings = {
   linger: 0,
   powerups: 1,
   drops: true,
+  surprises: false,
   objectives: 0,
   compassOnly: false,
   questions: false,
@@ -170,7 +173,7 @@ export const vipOn = (s: Settings) => s.vip && !s.teams && !infectionOn(s);
 
 /** A house has no zone to draw, and nothing in it has a place on a map. */
 function tidyIndoors(s: Settings) {
-  Object.assign(s, { shrinks: 0, linger: 0, objectives: 0, drops: false, compassOnly: false, questions: false, autoCatch: false, rescue: s.play === 'freeze' });
+  Object.assign(s, { shrinks: 0, linger: 0, objectives: 0, drops: false, surprises: false, compassOnly: false, questions: false, autoCatch: false, rescue: s.play === 'freeze' });
   if (s.play === 'hide') return;
   s.infection = false;
   if (s.play === 'freeze') return;
