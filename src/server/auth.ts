@@ -1,4 +1,4 @@
-import type { StateMsg } from '../shared/protocol';
+import { BOARDS, type StateMsg } from '../shared/protocol';
 import { CODE_FOR, mailCode, sendCode, sixDigitCode } from './email';
 import type { Env } from './env';
 import { tidyName } from './game';
@@ -202,6 +202,12 @@ export async function authApi(request: Request, env: Env, path: string): Promise
     if (!run) return json({ error: 'No saved run with that id.' }, 404);
     return json({ state: JSON.parse(run.state), replay: run.replay });
   }
-  if (path === '/api/leaderboard' && request.method === 'GET') return json({ leaders: await accounts.leaderboard() });
+  if (path === '/api/leaderboard' && request.method === 'GET') {
+    const asked = new URL(request.url).searchParams.get('of');
+    const account = await currentAccount(request, env);
+    const which = BOARDS.find((it) => it === asked) ?? 'ever';
+    if (which === 'together' && !account) return json({ error: 'Sign in to see the rounds you played together.' }, 401);
+    return json({ leaders: await accounts.leaderboard(which, account?.id) });
+  }
   return null;
 }

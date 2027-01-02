@@ -31,6 +31,7 @@ If a runner says they were not caught, whoever decides is told about how far apa
 | A live game | Server | 6 hours after it ends, or 24 hours without use. One that was planned is kept until 24 hours after its time |
 | Where to reach your browser, if you tap **Notify me** in a planned game | Server, with that game | The game begins, or you leave it or turn it off |
 | A saved run, with up to 300 points of each route | Server, in the accounts of those who played | They remove it, or delete their account |
+| The leaderboard: the name on an account, and how many rounds, wins and points it has | Everyone | You remove the runs, or delete the account |
 | Account: name, email address, password hash, passes and payments | Server | You delete the account |
 | What you write under **Tell us**, with the version, the kind of phone, and your email address if you gave one | Server, for whoever runs the site | Half a year, a month after it was dealt with, or until you delete the account with that address |
 | What an admin did, such as giving a pass, with their email address and that of the account | Server, for whoever runs the site | Half a year. Your address goes when you delete your account |

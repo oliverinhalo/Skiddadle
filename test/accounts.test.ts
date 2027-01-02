@@ -484,6 +484,54 @@ describe('what people do without meaning any harm', () => {
     expect(store.leaderboard()).toMatchObject([{ name: 'ann', games: 1, wins: 1, score: 2 }]);
     expect(store.listRuns('ann')).toHaveLength(6);
   });
+  it('has a leaderboard of this month, and one of the rounds that somebody was in too', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    const replay = { tracks: {}, freed: [], plan: { circles: [], windows: [] } } as unknown as Replay;
+    const play = async (round: number, points: Record<string, number>) => {
+      for (const [id, score] of Object.entries(points)) {
+        await store.recordRun(`BCDFG:${round}`, id, {
+          you: { id }, game: { winner: 'hunters', startedAt: 0, endedAt: 600_000 },
+          players: [{ id, name: id, startRole: score > 1 ? 'hunter' : 'runner', points: score, catches: 0, distance: 0 }],
+        } as unknown as StateMsg, replay, score);
+      }
+    };
+    const board = (...of: Parameters<typeof store.leaderboard>) => store.leaderboard(...of).map((row) => `${row.place} ${row.name} ${row.wins}/${row.games} ${row.score}${row.you ? ' you' : ''}`);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.UTC(2027, 0, 31, 23, 59));
+      for (const id of ['ann', 'bob', 'cat']) await verified(store, id);
+      await play(1, { ann: 5, bob: 1 });
+      await play(2, { cat: 9 });
+      expect(board('month', 'bob')).toEqual(['1 cat 1/1 9', '2 ann 1/1 5', '3 bob 0/1 1 you']);
+      vi.setSystemTime(Date.UTC(2027, 1, 1, 0, 1));
+      expect(board('month')).toEqual([]);
+      await play(3, { bob: 4, cat: 1 });
+      vi.setSystemTime(Date.UTC(2027, 1, 1, 0, 3));
+      expect(board('month')).toEqual(['1 bob 1/1 4', '2 cat 0/1 1']);
+      expect(board('ever')).toEqual(['1 cat 1/2 10', '2 ann 1/1 5', '3 bob 1/2 5']);
+      // Cat was not there when Ann played, and Bob's round with Cat is none of Ann's.
+      expect(board('together', 'ann')).toEqual(['1 ann 1/1 5 you', '2 bob 0/1 1']);
+      expect(board('together', 'bob')).toEqual(['1 ann 1/1 5', '2 bob 1/2 5 you', '3 cat 0/1 1']);
+      expect(board('together')).toEqual([]);
+      // Nobody gets to know the ids of others.
+      expect(Object.keys(store.leaderboard()[0]).sort()).toEqual(['catches', 'distance', 'games', 'name', 'place', 'score', 'wins', 'you']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('shows the first hundred, and whoever asks wherever they are', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    const replay = { tracks: {}, freed: [], plan: { circles: [], windows: [] } } as unknown as Replay;
+    for (let i = 1; i <= 130; i++) {
+      await verified(store, `p${i}`);
+      await store.recordRun('BCDFG:1', `p${i}`, { you: { id: 'a' }, game: { winner: 'hunters' }, players: [{ id: 'a', startRole: 'runner', catches: 0, distance: 0 }] } as unknown as StateMsg, replay, 1000 - i);
+    }
+    expect(store.leaderboard()).toHaveLength(100);
+    expect(store.leaderboard('ever', 'p7')).toHaveLength(100);
+    expect(store.leaderboard('ever', 'p120').slice(99)).toMatchObject([{ place: 100, name: 'p100', you: false }, { place: 120, name: 'p120', you: true }]);
+  });
 
   it('adds what came in after the end, but nobody who has left for good, and no run that was removed', async () => {
     const { store, ready } = storeFor();

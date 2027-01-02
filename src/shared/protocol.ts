@@ -103,6 +103,21 @@ export interface PublicPlayer {
 /** Minutes. A shorter round is saved, but is not on the leaderboard, or a host could win one after the other by ending them. */
 export const COUNTS_FROM = 2;
 
+/** Which rounds the leaderboard adds up: those of this month, all of them, or those that somebody was in too. */
+export const BOARDS = ['ever', 'month', 'together'] as const;
+export type Board = (typeof BOARDS)[number];
+export interface BoardRow {
+  place: number;
+  name: string;
+  /** Whether this is whoever asked. */
+  you: boolean;
+  games: number;
+  wins: number;
+  score: number;
+  catches: number;
+  distance: number;
+}
+
 /** Percent. A phone with more than this gets through a game. */
 export const LOW_BATTERY = 20;
 

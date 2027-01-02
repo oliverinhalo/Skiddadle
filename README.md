@@ -57,7 +57,7 @@ Watch the whole game again on the map, read what happened minute by minute, and 
 | 2 | being the last team standing, when nobody gets away |
 | 1 | each catch, objective or rescue |
 
-With a free account, your runs are saved and count on the leaderboard. Without one, your last 100 games stay on your own phone.
+With a free account, your runs are saved and count on the leaderboard: of all time, of this month, and of the rounds you played together with others who have an account. Without one, your last 100 games stay on your own phone.
 
 ## Every setting
 

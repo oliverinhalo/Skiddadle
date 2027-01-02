@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { COUNTS_FROM, type Replay, type StateMsg } from '../../shared/protocol';
+import { type Board, type BoardRow, COUNTS_FROM, type Replay, type StateMsg } from '../../shared/protocol';
 import { ACCOUNT_TITLE, HOST_PASSES, type HostPass, LEGAL_CONSENT_ERROR, LEGAL_LINKS, formatPrice } from '../../shared/vars';
 import { type AccountInfo, awaitCode, awaited, follow, mistyped, refreshAccount, request, updateAccount, useAccount } from '../account';
 import { useBack } from '../back';
@@ -9,15 +9,6 @@ import { part } from '../update';
 import { Icon } from '../ui/icons';
 import { Busy, Fold, IconButton, Loading, Problem, Segmented, Sheet, Slide, toast } from '../ui/kit';
 import './account.css';
-
-interface BoardRow {
-  name: string;
-  games: number;
-  wins: number;
-  score: number;
-  catches: number;
-  distance: number;
-}
 
 interface RunSummary {
   id: string;
@@ -36,7 +27,8 @@ const ArchivedRun = lazy(loadRun);
 
 // Kept for the life of the page so reopening the sheet refreshes quietly instead of flashing empty.
 const runCache = new Map<string, RunSummary[]>();
-let leadersCache: BoardRow[] | null = null;
+/** By which rounds count, and for whom. */
+const boardCache = new Map<string, BoardRow[]>();
 
 const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : what.endsWith('ch') || what.endsWith('s') ? 'es' : 's'}`;
 
@@ -169,14 +161,14 @@ export function AccountSheet({ onClose, onReady, hosting = false, keeping = fals
         <SignIn hosting={hosting} keeping={keeping} onDone={signedIn} />
         {!hosting && !keeping && <section>
           <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>Leaderboard <Icon name="chevron" turn={listed ? 180 : 0} /></button>
-          <Fold open={listed}><Leaders /></Fold>
+          <Fold open={listed}><Leaders account={null} /></Fold>
         </section>}
       </> : <>
         <Segmented<Tab> label="What to show" value={tab} onChange={setTab} options={TABS} />
         <Slide at={TABS.findIndex((it) => it.value === tab)}>
           {tab === 'passes' ? <Passes account={account} hosting={hosting} paid={payment === 'confirmed'} go={hosting && payment !== 'confirmed' && <button type="button" className="slab go" onClick={onReady}>{ready}</button>} />
             : tab === 'runs' ? <Runs account={account} />
-            : tab === 'scores' ? <Leaders />
+            : tab === 'scores' ? <Leaders account={account} />
             : <You account={account} />}
         </Slide>
       </>}
@@ -527,22 +519,42 @@ function Runs({ account }: { account: AccountInfo }) {
   </>;
 }
 
-function Leaders() {
-  const [leaders, setLeaders] = useState(leadersCache);
+const BOARD_TABS: { value: Board; label: string; nobody: string; note: string }[] = [
+  { value: 'ever', label: 'All time', nobody: 'Nobody is on it yet.', note: '' },
+  { value: 'month', label: 'This month', nobody: 'Nobody is on it yet this month.', note: 'It starts again every month. ' },
+  { value: 'together', label: 'Together', nobody: 'Play a round with somebody who has an account too, and you see here who is ahead.', note: 'Only rounds that you were in too. ' },
+];
+
+function Leaders({ account }: { account: AccountInfo | null }) {
+  const [which, setWhich] = useState<Board>('ever');
+  const tabs = BOARD_TABS.filter((it) => account || it.value !== 'together');
+  return <div className="leaders">
+    <Segmented<Board> label="Which rounds count" value={which} onChange={setWhich} options={tabs} />
+    <Slide at={tabs.findIndex((it) => it.value === which)}><Leaderboard key={which} which={which} account={account} /></Slide>
+  </div>;
+}
+
+function Leaderboard({ which, account }: { which: Board; account: AccountInfo | null }) {
+  const key = `${which} ${account?.id ?? ''}`;
+  const [rows, setRows] = useState(() => boardCache.get(key));
   const [problem, setProblem] = useState('');
-  useEffect(() => follow(() => request<{ leaders: BoardRow[] }>('/api/leaderboard'), (board) => {
-    leadersCache = board.leaders;
-    setLeaders(board.leaders);
-  }, setProblem), []);
-  if (!leaders) return problem ? <Problem>{problem}</Problem> : <Loading label="Loading the leaderboard" />;
-  if (!leaders.length) return <p className="aside">Nobody is on it yet. Rounds of {COUNTS_FROM} minutes or more count, for players who are signed in and keep Save full replay on.</p>;
+  useEffect(() => follow(() => request<{ leaders: BoardRow[] }>(`/api/leaderboard?of=${which}`), ({ leaders }) => {
+    boardCache.set(key, leaders);
+    setRows(leaders);
+  }, setProblem), [key]);
+  const { nobody, note } = BOARD_TABS.find((it) => it.value === which)!;
+  if (!rows) return problem ? <Problem>{problem}</Problem> : <Loading label="Loading the leaderboard" />;
+  // Alone is not together.
+  if (rows.length < (which === 'together' ? 2 : 1)) {
+    return <p className="aside">{nobody} Rounds of {COUNTS_FROM} minutes or more count, for players who are signed in and keep Save full replay on.</p>;
+  }
   return <>
-    <ol className="account-list leaders">
-      {leaders.map((row, i) => (
-        <li key={`${row.name}-${i}`}><i>{i + 1}</i><span className="who"><b>{row.name}</b><small>{many(row.wins, 'win')}</small></span><b aria-label={many(row.score, 'point')}>{row.score}</b></li>
+    <ol className="account-list">
+      {rows.map((row) => (
+        <li key={row.place}><i>{row.place}</i><span className="who"><b>{row.name}{row.you && ' (you)'}</b><small>{many(row.wins, 'win')} in {many(row.games, 'round')}</small></span><b aria-label={many(row.score, 'point')}>{row.score}</b></li>
       ))}
     </ol>
-    <p className="aside">Rounds under {COUNTS_FROM} minutes do not count.</p>
+    <p className="aside">{note}Rounds under {COUNTS_FROM} minutes do not count.</p>
   </>;
 }
 
@@ -562,7 +574,7 @@ function You({ account }: { account: AccountInfo }) {
     try {
       await request('/api/account/delete', { method: 'POST', body: JSON.stringify({ password: current }) });
       runCache.clear();
-      leadersCache = null;
+      boardCache.clear();
       updateAccount(null);
       toast('Your account is deleted.');
     } catch (error) {
