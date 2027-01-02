@@ -71,7 +71,7 @@ The host sets these in the lobby. Most are under **More rules**, and everyone se
 | **Classic** | 30 min | 2 min | 2 min | shrinks 4 times, to 15% |
 | **Epic** | 90 min | 5 min | 5 min | shrinks 6 times, to 10% |
 
-**Game ideas** sets all the rules for a game with a twist. Change anything you like afterwards.
+**Game ideas** sets all the rules for a game with a twist. Change anything you like afterwards, and save your own rules there under a name, up to 8 on each phone.
 
 | | Length | What it is like |
 |---|---|---|

@@ -37,7 +37,7 @@ If a runner says they were not caught, whoever decides is told about how far apa
 | An error, if the app breaks on your phone, with the version and the kind of phone. Not who you are, in which game or where | Server, for whoever runs the site | A month after it last happened |
 | Visits: how many each day, from which website and on what kind of device | Server | Kept as totals, without addresses or browsers |
 | Past games, with your own route | Your phone | You remove them, or after 100 games |
-| The last game and the last 8 zones you hosted | Your phone | You remove them |
+| The last game and the last 8 zones you hosted, and up to 8 sets of rules you saved | Your phone | You remove them |
 | The map of the zone, for places without signal | Your phone | A week |
 | What you did that has not been sent yet | Your phone | Ten minutes |
 

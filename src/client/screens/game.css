@@ -113,6 +113,11 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 .presets [aria-pressed='true'] em { font-stretch: 100%; }
 .presets [aria-pressed='true'] small, .modes [aria-pressed='true'] small { color: inherit; opacity: 0.8; }
 .ideas { grid-template-columns: 1fr; margin-top: 0; }
+.idea-group { margin: 0 0 var(--s4); }
+.idea-group h3 { margin: 0 0 var(--s2); }
+.ideas li { display: flex; align-items: center; gap: var(--s2); }
+.ideas li > button:first-child { flex: 1; min-width: 0; }
+.ideas li .icon-button { padding: 0; border-radius: 50%; background: none; color: var(--soft); }
 .ideas b { display: flex; justify-content: space-between; gap: var(--s3); font-size: var(--t-body); }
 .ideas b span { flex: none; font-weight: 400; }
 .modes button:disabled { color: var(--soft); }

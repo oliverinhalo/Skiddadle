@@ -21,6 +21,7 @@ import { play } from '../fx';
 import { dayAndTime, fullDay } from '../plans';
 import { SOUNDS_LIKE, noiseOf, sideName } from '../indoors';
 import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, arrive, loadQr, toast, useClearance } from '../ui/kit';
+import { yourGameOf } from '../yourGames';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
@@ -524,7 +525,11 @@ export function Players({ state }: { state: StateMsg }) {
   );
 }
 
-const RulesTitle = ({ s }: { s: Settings }) => <h2>Rules{ideaOf(s) && <> <span className="count">{ideaOf(s)!.name}</span></>}</h2>;
+/** With the name of the game, if it is one of the ideas or one that this phone saved. */
+function RulesTitle({ s }: { s: Settings }) {
+  const name = (yourGameOf(s) ?? ideaOf(s))?.name;
+  return <h2>Rules{name && <> <span className="count">{name}</span></>}</h2>;
+}
 
 function Rules({ state, pins, hunting, talk }: { state: StateMsg; pins: string[]; hunting: number | null; talk: boolean }) {
   const { settings, zone } = state.game;
