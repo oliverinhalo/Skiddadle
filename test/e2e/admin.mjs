@@ -78,6 +78,7 @@ export default async function admin() {
   await kim.press('Something wrong? Tell us');
   await kim.getByLabel('What went wrong').fill('The ping sound is too quiet on a windy day.\nCould it be louder?');
   await kim.getByLabel('Your email').fill('kim@example.com');
+  await kim.still('.sheet textarea');
   await kim.screenshot({ path: 'test-results/tell.png' });
   // And something breaks on that phone, which says so by itself.
   await kim.evaluate(() => dispatchEvent(new ErrorEvent('error', { error: Object.assign(new TypeError('the wind is undefined'), { stack: `at blow (${location.origin}/assets/index-abc.js:1:234)` }) })));
