@@ -53,6 +53,27 @@ export default async function vip() {
   await ada.press('Undo');
   await bob.getByRole('heading', { name: 'Rules', exact: true }).waitFor();
   assert.deepEqual(await on(), [false, false, true]);
+  // What they put together themselves is there the next time, under a name of their own.
+  await ada.press('Game ideas');
+  await ada.press('Save the rules you have now');
+  await ada.getByRole('textbox', { name: 'Name' }).fill('Scout night');
+  await ada.still('.sheet input');
+  await ada.screenshot({ path: `${SHOTS}/ideas-save.png` });
+  await ada.press('Save', { exact: true });
+  await ada.locator('.ideas li [aria-pressed="true"]', { hasText: 'Scout night' }).waitFor();
+  assert.equal(await ada.getByRole('button', { name: 'Save the rules you have now' }).count(), 0, 'the same rules can be saved twice');
+  await ada.still('.ideas li');
+  await ada.screenshot({ path: `${SHOTS}/ideas-yours.png` });
+  await ada.getByRole('button', { name: /^Bodyguard/ }).click();
+  await bob.getByRole('heading', { name: 'Rules Bodyguard' }).waitFor();
+  await ada.press('Game ideas');
+  await ada.press('Remove Scout night');
+  await ada.getByRole('heading', { name: 'Yours' }).waitFor({ state: 'detached' });
+  await ada.press('Undo');
+  await ada.getByRole('button', { name: /^Scout night/ }).click();
+  await ada.getByRole('heading', { name: 'Rules Scout night' }).waitFor();
+  await bob.getByRole('heading', { name: 'Rules', exact: true }).waitFor();
+  assert.deepEqual(await on(), [false, false, true]);
   // The host reads what comes of being caught where the guests do, and not only under More rules.
   await ada.locator('.now').getByText('Caught runners become hunters.').waitFor();
   await mode(/^VIP/).click();
