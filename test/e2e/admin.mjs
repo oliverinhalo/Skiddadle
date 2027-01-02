@@ -100,6 +100,12 @@ export default async function admin() {
   await broke.getByText('index-abc.js:1:234').waitFor();
   await broke.scrollIntoViewIfNeeded();
   await boss.screenshot({ path: 'test-results/admin-broke.png' });
+  // With more than one admin, each can see what the others did.
+  const did = boss.locator('.did li');
+  assert.match(await did.first().innerText(), /^Put a copy back\nboss@example\.com, /);
+  assert.deepEqual(await boss.locator('.did b').allInnerTexts(), ['Put a copy back', 'Downloaded a copy of everything', 'Set up an authenticator app']);
+  await boss.getByRole('heading', { name: 'What admins did' }).evaluate((h) => h.scrollIntoView({ block: 'center' }));
+  await boss.screenshot({ path: 'test-results/admin-did.png' });
   const other = await phone('other');
   await other.goto(SITE);
   await other.getByRole('button', { name: /^(Accounts & scores|Signed in as)/ }).click();

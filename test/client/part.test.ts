@@ -39,9 +39,12 @@ describe('a part of the app that does not come', () => {
     const it = await ask(6);
     await vi.advanceTimersByTimeAsync(15_000);
     expect(it.asked).toBe(5);
-    // The first try after that still fails.
+    // The first try after that still fails, and the next one comes a second later.
     signal = true;
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(it.asked).toBe(5);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(it.asked).toBe(7);
     expect(it.got).toBe('the part');
     expect(reload).not.toHaveBeenCalled();
   });

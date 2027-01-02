@@ -33,6 +33,7 @@ If a runner says they were not caught, whoever decides is told about how far apa
 | A saved run, with up to 300 points of each route | Server, in the accounts of those who played | They remove it, or delete their account |
 | Account: name, email address, password hash, passes and payments | Server | You delete the account |
 | What you write under **Tell us**, with the version, the kind of phone, and your email address if you gave one | Server, for whoever runs the site | Half a year, a month after it was dealt with, or until you delete the account with that address |
+| What an admin did, such as giving a pass, with their email address and that of the account | Server, for whoever runs the site | Half a year. Your address goes when you delete your account |
 | An error, if the app breaks on your phone, with the version and the kind of phone. Not who you are, in which game or where | Server, for whoever runs the site | A month after it last happened |
 | Visits: how many each day, from which website and on what kind of device | Server | Kept as totals, without addresses or browsers |
 | Past games, with your own route | Your phone | You remove them, or after 100 games |

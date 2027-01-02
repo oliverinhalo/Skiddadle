@@ -163,6 +163,47 @@ describe('what broke', () => {
   });
 });
 
+describe('what admins did', () => {
+  it('is written down once for each thing, and a copy in many pieces is one', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    try {
+      const { store, ready } = storeFor();
+      await ready;
+      const list = () => store.adminStats().did.map(({ who, what, about }) => [who, what, about].join(' '));
+      for (let i = 0; i < 2; i++) store.adminDid('a@example.com', 'Gave a pass', 'kim@example.com');
+      for (let i = 0; i < 5; i++) store.adminDid('a@example.com', 'Copied', '', true);
+      store.adminDid('b@example.com', 'Copied', '', true);
+      expect(list()).toEqual(['b@example.com Copied ', 'a@example.com Copied ', ...Array(2).fill('a@example.com Gave a pass kim@example.com')]);
+      vi.advanceTimersByTime(11 * 60_000);
+      store.adminDid('a@example.com', 'Copied', '', true);
+      expect(list()).toHaveLength(5);
+      // Half a year later it is gone, and there is an end to how much is kept.
+      vi.advanceTimersByTime(181 * 24 * 60 * 60_000);
+      store.adminDid('a@example.com', 'Something new');
+      expect(list()).toEqual(['a@example.com Something new ']);
+      for (let i = 0; i < 1100; i++) store.adminDid('a@example.com', `${i}`);
+      expect(list()).toHaveLength(100);
+      expect(list()[0]).toBe('a@example.com 1099 ');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('forgets who it was about or who did it, and not that it was done, when that account is deleted', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    store.createAccount('kim@example.com', 'Kim', 'salt', 'hash', 'user-1');
+    store.createChallenge('challenge-1', 'user-1', 'good', Date.now() + 60_000);
+    await store.verifyChallenge('challenge-1', 'good', 'session', Date.now() + 60_000);
+    store.adminDid('a@example.com', 'Gave a pass', 'kim@example.com');
+    store.adminDid('kim@example.com', 'Gave a pass', 'b@example.com');
+    expect(await store.deleteAccount('user-1')).toBe(true);
+    expect(store.adminStats().did).toMatchObject([
+      { who: 'a deleted account', what: 'Gave a pass', about: 'b@example.com' }, { who: 'a@example.com', what: 'Gave a pass', about: 'a deleted account' },
+    ]);
+  });
+});
+
 describe('account storage', () => {
   it('authorizes only addresses in the configured admin secrets', async () => {
     const { store, ready } = storeFor('', 'admin@example.com, second@example.com');
