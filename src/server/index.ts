@@ -10,7 +10,7 @@ import { paymentsApi, sumupNotify } from './payments';
 import { findPlaces } from './places';
 import { MAX_LETTER } from './room';
 import { currentAccount } from './session';
-import { tell } from './tell';
+import { broke, tell } from './tell';
 
 export { AccountStore } from './accounts';
 export { GameRoom } from './room';
@@ -90,10 +90,10 @@ async function api(request: Request, env: Env, url: URL, path: string, ctx: Exec
     return json(known ? { lat, lng } : {});
   }
 
-  if (path === '/api/tell' && request.method === 'POST') {
+  if ((path === '/api/tell' || path === '/api/broke') && request.method === 'POST') {
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
-    return tell(request, env, ctx);
+    return path === '/api/tell' ? tell(request, env, ctx) : broke(request, env);
   }
 
   if (path === '/api/push') return json({ key: (await env.ACCOUNTS.getByName('global').pushKeys()).publicKey });
@@ -191,6 +191,9 @@ export default {
     } catch (e) {
       // What went wrong is for the log. Whoever asked gets a plain answer, and the app can say it.
       console.error(request.method, path, e);
+      // The code of a game stays out of it.
+      const what = `${request.method} ${path.replace(/(\/games\/)[^/]+/, '$1…').slice(0, 100)}\n${String(e).slice(0, 300)}`;
+      ctx.waitUntil(env.ACCOUNTS.getByName('global').broke(what, '', 'the server').catch(() => {}));
       return json({ error: 'Something went wrong here. Try again.' }, 500);
     }
   },

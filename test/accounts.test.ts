@@ -133,6 +133,36 @@ describe('what people write', () => {
   });
 });
 
+describe('what broke', () => {
+  it('is counted, and over after a month without it', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    try {
+      const day = 24 * 60 * 60_000;
+      const { store, ready } = storeFor();
+      await ready;
+      store.broke('x is undefined', 'v1.0.99', 'iPhone 18');
+      vi.advanceTimersByTime(20 * day);
+      store.broke('x is undefined', 'v1.0.99', 'Android 16');
+      store.broke('x is undefined', 'v1.0.100', 'Android 16');
+      expect(store.adminStats().broke.map(({ version, phone, count }) => [version, phone, count]).sort()).toEqual([['v1.0.100', 'Android 16', 1], ['v1.0.99', 'Android 16', 2]]);
+      vi.advanceTimersByTime(20 * day);
+      store.broke('something else', 'v1.0.100', 'iPhone 18');
+      expect(store.adminStats().broke).toHaveLength(3);
+      expect(store.weeklyReport(Date.now() - 7 * day)).toMatchObject({ broke: 1 });
+      vi.advanceTimersByTime(11 * day);
+      store.weeklyReport(0);
+      expect(store.adminStats().broke.map((it) => it.what)).toEqual(['something else']);
+      for (let i = 0; i < 300; i++) store.broke(`nonsense ${i}`, '', '');
+      expect(store.weeklyReport(0).broke).toBe(200);
+      // What is known already still counts.
+      store.broke('something else', 'v1.0.100', 'iPhone 19');
+      expect(store.adminStats().broke.find((it) => it.what === 'something else')).toMatchObject({ count: 2, phone: 'iPhone 19' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('account storage', () => {
   it('authorizes only addresses in the configured admin secrets', async () => {
     const { store, ready } = storeFor('', 'admin@example.com, second@example.com');

@@ -5,6 +5,7 @@ import './ui/kit.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { keepAppUpToDate } from './appUpdate';
+import { reportWhatBreaks } from './broke';
 import { Safety } from './Safety';
 import { net } from './net';
 import { native } from './platform';
@@ -14,6 +15,7 @@ try {
   // It got here. See index.html.
   sessionStorage.removeItem('skiddadle.tries');
 } catch {}
+reportWhatBreaks();
 keepUpToDate();
 keepAppUpToDate();
 createRoot(document.getElementById('root')!).render(<Safety><App /></Safety>);

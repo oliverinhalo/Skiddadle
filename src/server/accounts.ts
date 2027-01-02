@@ -24,6 +24,9 @@ const DAY = 24 * 60 * 60_000;
 const TOLD_FOR = 180 * DAY;
 const DEALT_FOR = 30 * DAY;
 const TOLD_MOST = 1000;
+/** An error that nobody has run into for a month is over. */
+const BROKE_FOR = 30 * DAY;
+const BROKE_MOST = 200;
 /** How long the admin panel stays open after a code from the authenticator app. */
 const OPEN_FOR = 12 * 60 * 60_000;
 
@@ -246,6 +249,10 @@ export class AccountStore extends DurableObject<Env> {
       sql.exec(`CREATE TABLE IF NOT EXISTS told (
         id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, reply TEXT NOT NULL, about TEXT NOT NULL,
         created_at INTEGER NOT NULL, done_at INTEGER
+      )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS broke (
+        what TEXT NOT NULL, version TEXT NOT NULL, phone TEXT NOT NULL, count INTEGER NOT NULL, last_at INTEGER NOT NULL,
+        PRIMARY KEY (what, version)
       )`);
       this.forgetTold();
       sql.exec(`CREATE TABLE IF NOT EXISTS settings (
@@ -721,6 +728,17 @@ export class AccountStore extends DurableObject<Env> {
 
   private forgetTold() {
     this.ctx.storage.sql.exec('DELETE FROM told WHERE created_at < ? OR done_at < ?', Date.now() - TOLD_FOR, Date.now() - DEALT_FOR);
+    this.ctx.storage.sql.exec('DELETE FROM broke WHERE last_at < ?', Date.now() - BROKE_FOR);
+  }
+
+  /** Counts an error, with the phone that had it last. */
+  broke(what: string, version: string, phone: string) {
+    const sql = this.ctx.storage.sql;
+    const now = Date.now();
+    if (sql.exec('UPDATE broke SET count = count + 1, phone = ?, last_at = ? WHERE what = ? AND version = ?', phone, now, what, version).rowsWritten) return;
+    this.forgetTold();
+    if (sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM broke').toArray()[0].count >= BROKE_MOST) return;
+    sql.exec('INSERT INTO broke (what, version, phone, count, last_at) VALUES (?, ?, ?, 1, ?)', what, version, phone, now);
   }
 
   /** Something a player wrote. Says whether it is the first in a day, or null if there is no room. */
@@ -744,6 +762,7 @@ export class AccountStore extends DurableObject<Env> {
     this.forgetTold();
     return {
       told: sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM told WHERE done_at IS NULL').toArray()[0]?.count ?? 0,
+      broke: sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM broke WHERE last_at >= ?', since).toArray()[0]?.count ?? 0,
       signups: sql.exec<{ count: number }>(
         'SELECT COUNT(*) AS count FROM accounts WHERE verified = 1 AND created_at >= ?', since,
       ).toArray()[0]?.count ?? 0,
@@ -850,6 +869,9 @@ export class AccountStore extends DurableObject<Env> {
       ).toArray(),
       told: sql.exec<{ id: number; text: string; reply: string; about: string; createdAt: number }>(
         'SELECT id, text, reply, about, created_at AS createdAt FROM told WHERE done_at IS NULL ORDER BY id DESC LIMIT 200',
+      ).toArray(),
+      broke: sql.exec<{ what: string; version: string; phone: string; count: number; lastAt: number }>(
+        'SELECT what, version, phone, count, last_at AS lastAt FROM broke ORDER BY last_at DESC LIMIT 20',
       ).toArray(),
       // Payment pages that SumUp would not open, since the last one that it did.
       refused: sql.exec<{ total: number }>(

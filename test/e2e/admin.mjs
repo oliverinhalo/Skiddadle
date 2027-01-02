@@ -79,6 +79,8 @@ export default async function admin() {
   await kim.getByLabel('What went wrong').fill('The ping sound is too quiet on a windy day.\nCould it be louder?');
   await kim.getByLabel('Your email').fill('kim@example.com');
   await kim.screenshot({ path: 'test-results/tell.png' });
+  // And something breaks on that phone, which says so by itself.
+  await kim.evaluate(() => dispatchEvent(new ErrorEvent('error', { error: Object.assign(new TypeError('the wind is undefined'), { stack: `at blow (${location.origin}/assets/index-abc.js:1:234)` }) })));
   await kim.press('Send');
   await kim.getByText('Sent. Thank you.').waitFor();
   await kim.close();
@@ -93,6 +95,10 @@ export default async function admin() {
   await boss.press('Undo');
   await said.getByRole('button', { name: 'Done' }).click();
   await boss.getByText('Nothing to read.').waitFor();
+  const broke = boss.locator('li', { hasText: 'TypeError: the wind is undefined' });
+  await broke.getByText('index-abc.js:1:234').waitFor();
+  await broke.scrollIntoViewIfNeeded();
+  await boss.screenshot({ path: 'test-results/admin-broke.png' });
   const other = await phone('other');
   await other.goto(SITE);
   await other.getByRole('button', { name: /^(Accounts & scores|Signed in as)/ }).click();

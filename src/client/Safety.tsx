@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react';
+import { report } from './broke';
 
 const KEY = 'skiddadle.recovered';
 
@@ -15,6 +16,7 @@ export class Safety extends Component<{ children: ReactNode }, { broken: boolean
 
   componentDidCatch(error: unknown) {
     console.error(error);
+    report(error);
     // Without signal there would be no page to come back to.
     if (!navigator.onLine) return;
     try {

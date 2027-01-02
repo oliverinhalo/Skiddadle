@@ -189,7 +189,7 @@ Every new account is verified with a code by email, sent with [Resend](https://r
 
 Save your own email address as the secret `ADMIN_EMAIL`, then make an account on your site with that address. **Admin panel** then shows in the menu on the first screen. It opens with your password and a code from an authenticator app, which it helps you set up the first time, and stays open for 12 hours on that device.
 
-There you change the prices, give passes to an email address or take them away, look up accounts, and see visits, game modes and sales. You also read there what players wrote under **Something wrong? Tell us**. `ADMIN_EMAIL` gets an email for each payment, one when somebody writes, at most once a day, and a report every Monday.
+There you change the prices, give passes to an email address or take them away, look up accounts, and see visits, game modes and sales. You also read there what players wrote under **Something wrong? Tell us**, and which errors people's phones ran into. `ADMIN_EMAIL` gets an email for each payment, one when somebody writes, at most once a day, and a report every Monday.
 
 - **More admins:** save their addresses as the secret `ADMIN_ACCOUNTS`, with commas between them.
 - **Lost the authenticator app:** save any new word as the secret `ADMIN_RESET`. Every admin then sets up a new one.

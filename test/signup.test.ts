@@ -190,6 +190,14 @@ it('takes what people write, without an account, and tells whoever runs the site
   expect(told()).toHaveLength(1);
 });
 
+it('hears from a phone that something broke', async () => {
+  const say = (body: object) => fetch(`${SITE}/api/broke`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.status);
+  expect(await say({})).toBe(404);
+  expect(await say({ what: 'x'.repeat(801) })).toBe(404);
+  expect(await say({ what: 'TypeError: x is undefined\nindex-abc.js:1:2', version: '1.0.99' })).toBe(201);
+  expect(await say({ what: 'TypeError: x is undefined\nindex-abc.js:1:2', version: '1.0.99' })).toBe(201);
+});
+
 describe('the admin panel', () => {
   const ROUTES: [string, unknown?][] = [
     ['stats'], ['prices'], ['prices', { game: 100, lifetime: 1000 }], ['accounts?q='], ['weekly-report'], ['grant', { email: 'x@example.com' }],
@@ -217,6 +225,7 @@ describe('the admin panel', () => {
     expect(made!.link).toContain(made!.secret);
     const code = await codeAt(made!.secret, Math.floor(Date.now() / 30_000));
     expect((await api('/api/admin/step', { code }, boss.cookie)).status).toBe(200);
+    expect((await api('/api/admin/stats', undefined, boss.cookie)).body!.broke).toMatchObject([{ what: 'TypeError: x is undefined\nindex-abc.js:1:2', version: 'v1.0.99', count: 2 }]);
     const read = async () => (await api('/api/admin/stats', undefined, boss.cookie)).body!.told as { id: number; text: string; reply: string; about: string }[];
     const [second, first] = await read();
     expect(first).toMatchObject({ text: 'The map was <b>black</b>.\nTwice.', reply: 'kim@example.com', about: 'v1.0.99, Android 16, Chrome 143, the app' });

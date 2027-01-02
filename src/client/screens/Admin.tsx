@@ -14,6 +14,7 @@ interface Stats {
   signups: { day: string; count: number }[];
   refused: number;
   told: Message[];
+  broke: { what: string; version: string; phone: string; count: number; lastAt: number }[];
 }
 
 /** In pence. */
@@ -244,6 +245,15 @@ function Panel() {
           ))}
           {!stats.modes.length && <li className="aside">No finished games yet.</li>}</ol>
         </section>
+        {stats.broke.length > 0 && <section>
+          <h3>What broke</h3>
+          <p className="aside">Errors on people’s phones and on the server in the last month. They do not say who it was.</p>
+          <ol className="account-list">{stats.broke.map((it) => (
+            <li key={it.what + it.version}><span className="who"><span className="wrote">{it.what.split('\n')[0]}</span>
+              <small>{it.what.split('\n').slice(1).join(', ')}</small>
+              <small>{[it.version, it.phone, new Date(it.lastAt).toLocaleDateString()].filter(Boolean).join(', ')}</small></span><b>{it.count}</b></li>
+          ))}</ol>
+        </section>}
         <Copies />
       </>}
     </div>
