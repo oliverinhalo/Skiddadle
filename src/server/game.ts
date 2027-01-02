@@ -745,11 +745,11 @@ export class Game {
 
   setOnline(id: string, online: boolean, now: number) {
     const p = this.player(id);
-    if (!p) return;
+    // Whoever left, or was removed, comes back as somebody new.
+    if (!p || p.left) return;
     if (online) this.heardFrom(p, now);
     if (p.online === online) return;
     p.online = online;
-    if (online) p.left = false;
     p.offlineAt = online ? 0 : now;
     // The host left while everyone else's phone was asleep.
     const host = this.player(this.d.hostId);
