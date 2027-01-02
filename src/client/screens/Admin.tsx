@@ -11,6 +11,7 @@ interface Stats {
   accounts: number;
   payments: { id: string; email: string; kind: string; amount: number; createdAt: number }[];
   signups: { day: string; count: number }[];
+  refused: number;
 }
 
 /** In pence. */
@@ -149,6 +150,7 @@ function Panel() {
       {problem && <Problem>{problem}</Problem>}
       {!stats ? !problem && <Loading label="Loading" /> : <>
         <p className="aside">{stats.accounts} verified account{stats.accounts === 1 ? '' : 's'}. Making an account and joining games are free.</p>
+        {stats.refused > 0 && <Problem>{`SumUp did not open the payment page the last ${stats.refused > 1 ? `${stats.refused} times` : 'time'} somebody wanted to buy a pass. Check there that your identity is verified and online payments are on.`}</Problem>}
         {prices && <form onSubmit={savePrices}>
           <div className="price-fields">{price('game', 'One game, in £')}{price('lifetime', 'Lifetime, in £')}</div>
           <p className="aside">These prices are shown before checkout and are the amounts sent to SumUp.</p>

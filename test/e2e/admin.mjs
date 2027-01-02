@@ -63,6 +63,14 @@ export default async function admin() {
   await boss.goto(SITE);
   await menu(boss);
   await boss.getByText(/^\d+ verified accounts?\./).waitFor();
+  // SumUp turns somebody away. Whoever runs the site is the one who can do something about that.
+  out.is.paymentsDown = true;
+  for (let i = 0; i < 2; i++) assert.equal(await boss.evaluate(() => fetch('/api/payments/checkout', { method: 'POST', body: '{"pass":"game"}' }).then((r) => r.status)), 502);
+  out.is.paymentsDown = false;
+  await boss.goto(SITE);
+  await menu(boss);
+  await boss.getByText(/^SumUp did not open the payment page the last 2 times/).waitFor();
+  await boss.screenshot({ path: 'test-results/admin-refused.png' });
   const other = await phone('other');
   await other.goto(SITE);
   await other.getByRole('button', { name: /^(Accounts & scores|Signed in as)/ }).click();

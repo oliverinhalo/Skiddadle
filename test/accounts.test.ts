@@ -311,6 +311,29 @@ describe('what people do without meaning any harm', () => {
     expect(store.availableHostPasses('pat')).toBe(2);
   });
 
+  it('tells the admin when the payment page does not open, until it does again', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    await verified(store, 'pat');
+    const buy = (id: string, opens: boolean) => {
+      vi.setSystemTime(Date.now() + 60_000);
+      store.beginPayment(id, 'pat', 'pat@example.com', 'game', 100);
+      if (opens) store.setPaymentReference(id, `sumup-${id}`, `https://checkout.sumup.com/${id}`);
+      store.closePayment(id);
+      return store.adminStats().refused;
+    };
+    vi.useFakeTimers();
+    try {
+      // Somebody who changes their mind on the page is no trouble.
+      expect(buy('p1', true)).toBe(0);
+      expect(buy('p2', false)).toBe(1);
+      expect(buy('p3', false)).toBe(2);
+      expect(buy('p4', true)).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('asks about a payment it never heard the end of, though not at every look', async () => {
     const { store, ready } = storeFor();
     await ready;
