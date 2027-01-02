@@ -2,7 +2,7 @@ import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, us
 import { createPortal, flushSync } from 'react-dom';
 import { type LatLng, bearing, distance } from '../../shared/geo';
 import { type ClientMsg, type Lead, type Ping, type PublicPlayer, type Role, type StateMsg, isReferee } from '../../shared/protocol';
-import { type Settings, objectivesFor, vipOn } from '../../shared/settings';
+import { MORE_TIME, type Settings, mayBeLonger, objectivesFor, vipOn } from '../../shared/settings';
 import { edgeAt, lastCircle, offDistance, wayBack, zoneEdge } from '../../shared/zone';
 import { useBack } from '../back';
 import { Facing, leadCall, nearCall, outsideCall, pingCall, timeCall } from '../callouts';
@@ -1029,6 +1029,13 @@ export function Menu({ state, onClose }: { state: StateMsg; onClose: () => void 
       <div className="menu-end">
         {you.host && !game.pause && (
           <button type="button" className="button" onClick={() => { act({ t: 'pause' }); onClose(); }}>Pause</button>
+        )}
+        {you.host && mayBeLonger(game) && (
+          <button type="button" className="button" onClick={() => {
+            if (sure !== 'longer') return setSure('longer');
+            act({ t: 'longer' });
+            onClose();
+          }}>{sure === 'longer' ? `Yes, ${MORE_TIME} more minutes` : `Add ${MORE_TIME} minutes`}</button>
         )}
         {you.host && (
           <button type="button" className={`button ${sure === 'end' ? 'danger' : ''}`} onClick={() => (sure === 'end' ? act({ t: 'end' }) : setSure('end'))}>

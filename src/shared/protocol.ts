@@ -348,6 +348,7 @@ export type GameEvent =
   | { kind: 'zone'; stage: number }
   | { kind: 'paused'; id: string; help: boolean }
   | { kind: 'resumed' }
+  | { kind: 'longer'; id: string }
   | { kind: 'ok'; id: string }
   | { kind: 'scan'; id: string }
   /** To the hunters: somebody asked, and this is the answer. */
@@ -423,7 +424,7 @@ export type Happening =
   | { kind: 'taken'; id: string; left: number }
   /** The host gave someone a side in the middle of the round, or took them out. */
   | { kind: 'side'; id: string; role: Role }
-  | { kind: 'left' | 'scan' | 'ghost' | 'decoy'; id: string }
+  | { kind: 'left' | 'scan' | 'ghost' | 'decoy' | 'longer'; id: string }
   /** Who the VIP was, from the start or after the one before had gone. */
   | { kind: 'vip'; id: string }
   /** Nothing was heard from their phone for a while, and then it was back. */
@@ -511,6 +512,8 @@ export type ClientMsg =
   | { t: 'kick'; id: string }
   /** The host lets somebody else be it, and plays on. */
   | { t: 'host'; id: string }
+  /** The host adds `MORE_TIME` minutes to a game that is on. */
+  | { t: 'longer' }
   /** The host says whether somebody new is who they were called after, on another phone. */
   | { t: 'same'; id: string; yes: boolean }
   | { t: 'bots'; n: number }

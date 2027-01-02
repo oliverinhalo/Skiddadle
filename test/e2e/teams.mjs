@@ -151,6 +151,18 @@ export default async function teams() {
     await from.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
   };
   await hand(ada, 'Bob', bob, true);
+  // And make it longer.
+  const left = async () => (await dan.locator('.hud .clock [role=timer]').getAttribute('aria-label')).match(/\d+:\d+/)[0].split(':').reduce((m, s) => m * 60 + Number(s), 0);
+  const before = await left();
+  await bob.press('Menu');
+  await bob.press('Add 5 minutes');
+  await bob.waitForTimeout(400);
+  await bob.screenshot({ path: `${SHOTS}/longer.png` });
+  await bob.press('Yes, 5 more minutes');
+  await dan.getByText('Bob added 5 minutes').waitFor();
+  await dan.screenshot({ path: `${SHOTS}/longer-told.png` });
+  const more = await left() - before;
+  assert.ok(more > 280 && more <= 300, `the clock went up by ${more} seconds`);
   await hand(bob, 'Ada', ada);
   // Once the news that somebody joined has gone by, there is only one Eve left.
   await ada.getByText('Eve 2').waitFor({ state: 'detached' });

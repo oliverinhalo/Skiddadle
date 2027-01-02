@@ -135,7 +135,7 @@ All of that can be changed: 5 to 60 minutes, and a squeak every 15 seconds to 5 
 
 ### During the game
 
-The host can pause, end the game, turn on **Poor signal**, change somebody's side, let latecomers in, make somebody else the host and remove a player.
+The host can pause, add 5 minutes at a time up to three hours in all, end the game, turn on **Poor signal**, change somebody's side, let latecomers in, make somebody else the host and remove a player.
 
 ### On your own phone
 

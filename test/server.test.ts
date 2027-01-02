@@ -187,7 +187,8 @@ it('plays a game without leaking a runner, and survives a crash', async () => {
   await bob.until(() => bob.state!.game.phase === 'active', 'start');
 
   ada.send({ t: 'loc', lat: 51.5, lng: -0.1, acc: 5 });
-  bob.send({ t: 'loc', lat: 51.50111, lng: -0.10222, acc: 5 });
+  // So far out that the middle of the next zone, which everybody is told, can never begin with the same digits.
+  bob.send({ t: 'loc', lat: 51.50261, lng: -0.10333, acc: 5 });
   // The path the Android app uses with the screen off.
   const loc = (token: string) =>
     fetch(`${URL}/api/games/${code}/loc`, {
@@ -199,11 +200,11 @@ it('plays a game without leaking a runner, and survives a crash', async () => {
   expect((await loc(cat.token)).status).toBe(200);
 
   await bob.until(() => bob.log.some((m) => (m.t === 'pos' || m.t === 'state') && m.live[ada.id] && m.live[cat.id]), 'live positions');
-  expect(ada.raw).not.toMatch(/51\.50111|0\.10222|51\.50333|0\.10444/);
+  expect(ada.raw).not.toMatch(/51\.50261|0\.10333|51\.50333|0\.10444/);
   for (const secret of [bob.token, cat.token, hostKey, bob.state!.you.tag]) expect(ada.raw).not.toContain(`"${secret}"`);
 
   await ada.until(() => ada.state!.pings[bob.id], 'first ping');
-  expect(ada.state!.pings[bob.id][0]).toMatchObject({ lat: 51.50111, lng: -0.10222 });
+  expect(ada.state!.pings[bob.id][0]).toMatchObject({ lat: 51.50261, lng: -0.10333 });
   expect(ada.state!.live).toEqual({});
 
   // The path of someone with too little signal for a line.

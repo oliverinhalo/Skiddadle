@@ -31,7 +31,7 @@ type Dice = ReturnType<typeof dice>;
 const junk = (d: Dice) => d.pick<unknown>([null, undefined, NaN, -1, 1e308, '', 'x'.repeat(5000), [], {}, true, '__proto__', { lat: 'a', lng: null }, { lat: 1e9, lng: 1e9 }, [[]]]);
 
 const KINDS = [
-  'leave', 'name', 'gps', 'battery', 'stops', 'loc', 'trail', 'settings', 'zone', 'pin', 'role', 'team', 'shuffle', 'hunting', 'teamName', 'kick', 'host', 'same', 'bots',
+  'leave', 'name', 'gps', 'battery', 'stops', 'loc', 'trail', 'settings', 'zone', 'pin', 'role', 'team', 'shuffle', 'hunting', 'teamName', 'kick', 'host', 'longer', 'same', 'bots',
   'start', 'end', 'again', 'pause', 'ok', 'carryOn', 'catch', 'caught', 'claim', 'answer', 'judge', 'witness', 'heard', 'ghost', 'decoy', 'scan', 'say',
   'mark', 'text', 'ask', 'grant', 'free', 'noise', 'mute', 'try', 'houseRules', 'meet', 'remind', 'question',
 ] as const;
@@ -77,7 +77,7 @@ function move(d: Dice, game: Game, p: Player, near: () => LatLng): ClientMsg {
     case 15: return d.chance(0.2) ? { t: 'pause', help: d.chance(0.7) } : { t: 'ok' };
     case 16: return d.chance(0.5) ? { t: 'free', tag: other.tag } : { t: 'carryOn' };
     case 17: return d.chance(0.3) ? { t: 'role', id: other.id, role: d.pick(['hunter', 'runner', 'out']) } : { t: 'stops', on: d.chance(0.5) };
-    case 18: return d.chance(0.05) ? { t: 'end' } : { t: 'ok' };
+    case 18: return d.chance(0.05) ? { t: 'end' } : d.chance(0.15) ? { t: 'longer' } : { t: 'ok' };
     case 19: return d.chance(0.1) ? { t: 'kick', id: other.id } : d.chance(0.3) ? { t: 'host', id: other.id } : { t: 'ok' };
     case 20: return d.chance(0.1) ? { t: 'leave' } : { t: 'ok' };
     case 21: return { t: 'team', id: other.id, team: d.upTo(5) };
@@ -210,6 +210,9 @@ function sense(game: Game, now: number) {
     if (!count('hunter') || !count('runner')) throw new Error('nobody is left on one side');
     if (play === 'tag' && d.players.some((p) => game.tookPart(p) && !p.it)) throw new Error('nobody counts how long someone was it');
     if ((play === 'tag' || play === 'sardines') && d.players.some((p) => p.role === 'out' && p.caughtHow === 'tag')) throw new Error(`out in ${play}`);
+    d.plan?.windows.forEach((w, i, all) => {
+      if (!(w.reveal < w.start && w.start < w.end && w.end < d.endsAt) || (i && Math.abs(w.reveal - all[i - 1].end) > 1)) throw new Error(`the zone shrinks at ${JSON.stringify(w)}, in a game until ${d.endsAt}`);
+    });
     const spots = d.objectives?.open ?? [];
     if (d.objectives && !spots.length) throw new Error('there are objectives left, and none to go to');
     // To the nearest metre, because they are rounded.
