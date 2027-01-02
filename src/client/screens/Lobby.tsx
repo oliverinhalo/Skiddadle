@@ -536,7 +536,10 @@ function Rules({ state, pins, hunting, talk }: { state: StateMsg; pins: string[]
   const active = PRESETS.find((p) => Object.entries(p.settings).every(([k, v]) => s[k as keyof Settings] === v));
   return (
     <section>
-      <RulesTitle s={s} />
+      <div className="players-head">
+        <RulesTitle s={s} />
+        <Ideas s={s} set={set} />
+      </div>
       <div className="presets">
         {PRESETS.map((p) => (
           <button key={p.id} type="button" aria-pressed={p === active} onClick={() => set(p.settings)}>
@@ -553,7 +556,6 @@ function Rules({ state, pins, hunting, talk }: { state: StateMsg; pins: string[]
         <button type="button" className="text-button more" aria-expanded={more} onClick={() => setMore(!more)}>
           {more ? 'Fewer rules' : 'More rules'} <Icon name="chevron" size={18} turn={more ? 180 : 0} />
         </button>
-        <Ideas s={s} set={set} />
         <WriteHouseRules state={state} />
       </div>
       <HouseRules state={state} />

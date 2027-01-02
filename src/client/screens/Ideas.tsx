@@ -10,7 +10,7 @@ export function Ideas({ s, set }: { s: Settings; set: (patch: Partial<Settings>)
   const on = ideaOf(s);
   return (
     <>
-      <button type="button" className="text-button more" onClick={() => setOpen(true)}>Game ideas</button>
+      <button type="button" className="text-button" onClick={() => setOpen(true)}>Game ideas</button>
       {open && (
         <Sheet title="Game ideas" onClose={() => setOpen(false)}>
           <div className="modes ideas">

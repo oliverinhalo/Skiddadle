@@ -48,7 +48,7 @@ export default async function vip() {
   await ada.getByRole('button', { name: /^Bodyguard/ }).click();
   await bob.getByRole('heading', { name: 'Rules Bodyguard' }).waitFor();
   assert.deepEqual(await on(), [true, false, false]);
-  await ada.locator('.rule-tools').scrollIntoViewIfNeeded();
+  await ada.getByRole('heading', { name: 'Rules Bodyguard' }).evaluate((h) => h.scrollIntoView({ block: 'center' }));
   await ada.screenshot({ path: `${SHOTS}/ideas-on.png` });
   await ada.press('Undo');
   await bob.getByRole('heading', { name: 'Rules', exact: true }).waitFor();
