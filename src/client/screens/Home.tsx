@@ -17,6 +17,7 @@ import { PastGames } from './Record';
 import { Reel, SCENES } from './Reel';
 import { Scanner } from './Scan';
 import { AccountSheet } from './Account';
+import { TellUs } from './TellUs';
 import './home.css';
 
 /** Only for whoever runs the site, so nobody else has to load it. */
@@ -33,7 +34,7 @@ export function Home() {
   const { code: there, link, bye } = useNet();
   const { account } = useAccount();
   const update = useAppUpdate();
-  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'admin' | 'more' | null>(
+  const [open, setOpen] = useState<'help' | 'start' | 'join' | 'iphone' | 'account' | 'admin' | 'more' | 'tell' | null>(
     () => (new URLSearchParams(location.search).has('payment') || (!account && awaited()?.open) ? 'account' : null),
   );
   const [problem, setProblem] = useState('');
@@ -185,6 +186,7 @@ export function Home() {
           <a className="menu-row" href={androidAppLink()}>Open the Android app <Icon name="chevron" turn={-90} /></a>
           <a className="menu-row" href={APK_URL} download>Download the Android app <Icon name="save" /></a>
         </>}
+        <button type="button" className="menu-row" onClick={() => setOpen('tell')}>Something wrong? Tell us <Icon name="chevron" turn={-90} /></button>
         {account?.admin && <button type="button" className="menu-row" onClick={() => setOpen('admin')}>Admin panel <Icon name="chevron" turn={-90} /></button>}
         {VERSION && <a className="menu-row" href={`${REPO_URL}/releases`} target="_blank" rel="noopener noreferrer">What’s new <span className="count">v{VERSION}</span></a>}
         {LEGAL_MENU.map(({ href, label }) => (
@@ -203,6 +205,7 @@ export function Home() {
           <p className="aside">Keep the screen on during a game. iPhones stop a web page sharing your location when they lock.</p>
         </Sheet>
       )}
+      {open === 'tell' && <TellUs email={account?.email ?? ''} onClose={() => setOpen(null)} />}
       {open === 'join' && <JoinSheet onClose={() => setOpen(null)} />}
       {open === 'admin' && <Sheet title="Admin panel" onClose={() => setOpen('more')}><Suspense fallback={<Loading label="Loading" />}><Admin /></Suspense></Sheet>}
       {open === 'account' && <AccountSheet hosting={wanted !== null} onClose={closeAccount} onReady={() => {

@@ -63,8 +63,10 @@ export async function sendWeeklyReport(env: Env) {
     `Signups: ${report.signups}`,
     `Games played: ${report.games}`,
     `Amount earned: £${(report.earned / 100).toFixed(2)}`,
+    `Messages to read in the admin panel: ${report.told}`,
+    `Different errors this week: ${report.broke}`,
     '', 'Paid lifetime passes:', lifetime,
   ].join('\n');
-  const html = `<h1>${SITE_NAME} weekly report</h1><ul><li>Signups: ${report.signups}</li><li>Games played: ${report.games}</li><li>Amount earned: £${(report.earned / 100).toFixed(2)}</li></ul><h2>Paid lifetime passes</h2><pre>${escapeHtml(lifetime)}</pre>`;
+  const html = `<h1>${SITE_NAME} weekly report</h1><ul><li>Signups: ${report.signups}</li><li>Games played: ${report.games}</li><li>Amount earned: £${(report.earned / 100).toFixed(2)}</li><li>Messages to read in the admin panel: ${report.told}</li><li>Different errors this week: ${report.broke}</li></ul><h2>Paid lifetime passes</h2><pre>${escapeHtml(lifetime)}</pre>`;
   await sendEmail(env, env.ADMIN_EMAIL, `${SITE_NAME} weekly report`, text, html);
 }

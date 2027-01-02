@@ -10,6 +10,7 @@ import { paymentsApi, sumupNotify } from './payments';
 import { findPlaces } from './places';
 import { MAX_LETTER } from './room';
 import { currentAccount } from './session';
+import { broke, tell } from './tell';
 
 export { AccountStore } from './accounts';
 export { GameRoom } from './room';
@@ -68,7 +69,7 @@ async function codeFrom(key: string, attempt: number, env: Env): Promise<string>
   return even.slice(0, CODE_LENGTH).map((byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join('');
 }
 
-async function api(request: Request, env: Env, url: URL, path: string): Promise<Response> {
+async function api(request: Request, env: Env, url: URL, path: string, ctx: ExecutionContext): Promise<Response> {
   if (path === '/api/payments/sumup-notify') return sumupNotify(request, env);
   if (path.startsWith('/api/auth/') || path.startsWith('/api/account/') || path.startsWith('/api/admin/')
     || path.startsWith('/api/payments/') || path === '/api/leaderboard') {
@@ -87,6 +88,12 @@ async function api(request: Request, env: Env, url: URL, path: string): Promise<
     const lng = Number(request.cf?.longitude);
     const known = request.cf?.latitude != null && Number.isFinite(lat) && Number.isFinite(lng);
     return json(known ? { lat, lng } : {});
+  }
+
+  if ((path === '/api/tell' || path === '/api/broke') && request.method === 'POST') {
+    const origin = request.headers.get('origin');
+    if (origin && origin !== url.origin) return json({ error: 'Cross-site request refused.' }, 403);
+    return path === '/api/tell' ? tell(request, env, ctx) : broke(request, env);
   }
 
   if (path === '/api/push') return json({ key: (await env.ACCOUNTS.getByName('global').pushKeys()).publicKey });
@@ -180,10 +187,13 @@ export default {
     const path = url.pathname;
     if (!path.startsWith('/api/')) return page(request, env, url, ctx);
     try {
-      return await api(request, env, url, path);
+      return await api(request, env, url, path, ctx);
     } catch (e) {
       // What went wrong is for the log. Whoever asked gets a plain answer, and the app can say it.
       console.error(request.method, path, e);
+      // The code of a game stays out of it.
+      const what = `${request.method} ${path.replace(/(\/games\/)[^/]+/, '$1…').slice(0, 100)}\n${String(e).slice(0, 300)}`;
+      ctx.waitUntil(env.ACCOUNTS.getByName('global').broke(what, '', 'the server').catch(() => {}));
       return json({ error: 'Something went wrong here. Try again.' }, 500);
     }
   },

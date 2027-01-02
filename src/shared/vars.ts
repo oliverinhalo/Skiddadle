@@ -5,6 +5,8 @@ export const REPO_URL = 'https://github.com/oliverinhalo/Skidaddle';
 /** The same website with the same games, whichever of these it is opened at. */
 export const ADDRESSES = ['skidaddle.jacoblevy.co.uk', 'skiddadle.jacoblevy.co.uk', 'skiddadle.jacobelilevy.workers.dev'];
 export const ACCOUNT_TITLE = 'Accounts & scores';
+/** How much somebody can write under "Tell us". */
+export const TELL_LENGTH = 1000;
 
 export const LEGAL_LINKS = {
   terms: { href: '/terms', label: 'Terms of Service', consentLabel: 'Terms of Service' },

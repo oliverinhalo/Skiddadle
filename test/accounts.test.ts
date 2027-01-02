@@ -82,6 +82,87 @@ function storeFor(adminEmail = 'admin@example.com', adminAccounts?: string, rese
   return { store, ready, db };
 }
 
+describe('what people write', () => {
+  it('asks for one email a day, and lets go of it after a while', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    try {
+      const day = 24 * 60 * 60_000;
+      const { store, ready } = storeFor();
+      await ready;
+      const texts = () => store.adminStats().told.map((it) => it.text);
+      expect(store.tell('one', 'kim@example.com', 'v1')).toEqual({ first: true });
+      vi.advanceTimersByTime(day - 1);
+      expect(store.tell('two', '', 'v1')).toEqual({ first: false });
+      vi.advanceTimersByTime(1);
+      expect(store.tell('three', 'kim@example.com', 'v1')).toEqual({ first: true });
+      expect(texts()).toEqual(['three', 'two', 'one']);
+      expect(store.weeklyReport(0).told).toBe(3);
+      // Dealt with by mistake, and back again. Otherwise it goes after a month.
+      const [{ id }] = store.adminStats().told;
+      store.dealtWith(id, true);
+      expect(texts()).toEqual(['two', 'one']);
+      vi.advanceTimersByTime(29 * day);
+      store.tell('four', '', 'v1');
+      store.dealtWith(id, false);
+      expect(texts()).toEqual(['four', 'three', 'two', 'one']);
+      store.dealtWith(id, true);
+      vi.advanceTimersByTime(31 * day);
+      store.tell('five', '', 'v1');
+      store.dealtWith(id, false);
+      expect(texts()).toEqual(['five', 'four', 'two', 'one']);
+      vi.advanceTimersByTime(120 * day);
+      store.tell('six', '', 'v1');
+      expect(texts()).toEqual(['six', 'five', 'four']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('goes with the account of whoever wrote it, and has an end', async () => {
+    const { store, ready } = storeFor();
+    await ready;
+    store.createAccount('kim@example.com', 'Kim', 'salt', 'hash', 'user-1');
+    store.createChallenge('challenge-1', 'user-1', 'good', Date.now() + 60_000);
+    await store.verifyChallenge('challenge-1', 'good', 'session', Date.now() + 60_000);
+    store.tell('from Kim', 'kim@example.com', 'v1');
+    for (let i = 1; i < 1000; i++) store.tell('more', '', 'v1');
+    expect(store.tell('too many', '', 'v1')).toBeNull();
+    expect(await store.deleteAccount('user-1')).toBe(true);
+    expect(store.weeklyReport(0).told).toBe(999);
+    expect(store.tell('room again', '', 'v1')).toEqual({ first: false });
+  });
+});
+
+describe('what broke', () => {
+  it('is counted, and over after a month without it', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    try {
+      const day = 24 * 60 * 60_000;
+      const { store, ready } = storeFor();
+      await ready;
+      store.broke('x is undefined', 'v1.0.99', 'iPhone 18');
+      vi.advanceTimersByTime(20 * day);
+      store.broke('x is undefined', 'v1.0.99', 'Android 16');
+      store.broke('x is undefined', 'v1.0.100', 'Android 16');
+      expect(store.adminStats().broke.map(({ version, phone, count }) => [version, phone, count]).sort()).toEqual([['v1.0.100', 'Android 16', 1], ['v1.0.99', 'Android 16', 2]]);
+      vi.advanceTimersByTime(20 * day);
+      store.broke('something else', 'v1.0.100', 'iPhone 18');
+      expect(store.adminStats().broke).toHaveLength(3);
+      expect(store.weeklyReport(Date.now() - 7 * day)).toMatchObject({ broke: 1 });
+      vi.advanceTimersByTime(11 * day);
+      store.weeklyReport(0);
+      expect(store.adminStats().broke.map((it) => it.what)).toEqual(['something else']);
+      for (let i = 0; i < 300; i++) store.broke(`nonsense ${i}`, '', '');
+      expect(store.weeklyReport(0).broke).toBe(200);
+      // What is known already still counts.
+      store.broke('something else', 'v1.0.100', 'iPhone 19');
+      expect(store.adminStats().broke.find((it) => it.what === 'something else')).toMatchObject({ count: 2, phone: 'iPhone 19' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('account storage', () => {
   it('authorizes only addresses in the configured admin secrets', async () => {
     const { store, ready } = storeFor('', 'admin@example.com, second@example.com');

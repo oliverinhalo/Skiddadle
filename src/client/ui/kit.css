@@ -40,6 +40,7 @@ h3 { font-size: var(--t-body); margin-top: var(--s6); }
 .count { color: var(--soft); font-weight: 400; }
 .hint { padding-bottom: var(--s4); }
 .hint, .aside { color: var(--soft); font-size: var(--t-note); text-wrap: pretty; }
+.aside a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .problem { color: var(--stop); font-size: var(--t-note); font-weight: 600; }
 .code { font-family: var(--wide); font-weight: 800; font-stretch: 84%; letter-spacing: 0.06em; }
 

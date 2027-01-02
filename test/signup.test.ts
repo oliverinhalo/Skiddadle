@@ -169,10 +169,39 @@ it('deletes an account for whoever knows its password, and signs them out', asyn
   await signUp('gone@example.com');
 });
 
+it('takes what people write, without an account, and tells whoever runs the site once a day', async () => {
+  const write = (body: object, headers: Record<string, string> = {}) => fetch(`${SITE}/api/tell`, {
+    method: 'POST', body: JSON.stringify(body),
+    headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36', ...headers },
+  }).then((r) => r.status);
+  const told = () => out.mails.filter((it) => /^Somebody wrote/.test(it.subject));
+  expect(await write({ text: '   ' })).toBe(400);
+  expect(await write({ text: 'x'.repeat(1001) })).toBe(400);
+  expect(await write({ text: 'Hello', reply: 'nobody' })).toBe(400);
+  expect(await write({ text: 'Hello' }, { origin: 'https://elsewhere.example' })).toBe(403);
+  expect(told()).toEqual([]);
+  expect(await write({ text: 'The map was <b>black</b>.\nTwice.', reply: 'Kim@example.com', version: '1.0.99', app: true })).toBe(201);
+  await expect.poll(() => told().length).toBe(1);
+  expect(told()[0]).toMatchObject({ to: 'boss@example.com', text: expect.stringContaining('v1.0.99, Android 16, Chrome 143, the app\nAnswer to: kim@example.com') });
+  expect(told()[0].html).toContain('The map was &#60;b&#62;black');
+  // The fifth in a minute from one place, counting the ones that made no sense. The next has to wait.
+  expect(await write({ text: 'And again', version: '<script>' })).toBe(201);
+  expect(await write({ text: 'And again' })).toBe(429);
+  expect(told()).toHaveLength(1);
+});
+
+it('hears from a phone that something broke', async () => {
+  const say = (body: object) => fetch(`${SITE}/api/broke`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.status);
+  expect(await say({})).toBe(404);
+  expect(await say({ what: 'x'.repeat(801) })).toBe(404);
+  expect(await say({ what: 'TypeError: x is undefined\nindex-abc.js:1:2', version: '1.0.99' })).toBe(201);
+  expect(await say({ what: 'TypeError: x is undefined\nindex-abc.js:1:2', version: '1.0.99' })).toBe(201);
+});
+
 describe('the admin panel', () => {
   const ROUTES: [string, unknown?][] = [
     ['stats'], ['prices'], ['prices', { game: 100, lifetime: 1000 }], ['accounts?q='], ['weekly-report'], ['grant', { email: 'x@example.com' }],
-    ['revoke', { email: 'x@example.com' }], ['game-passes', { email: 'x@example.com', change: 1 }], ['copy?table=accounts'], ['copy', { table: 'accounts', rows: [] }], ['anything-new'],
+    ['revoke', { email: 'x@example.com' }], ['game-passes', { email: 'x@example.com', change: 1 }], ['copy?table=accounts'], ['copy', { table: 'accounts', rows: [] }], ['told', { id: 1, done: true }], ['anything-new'],
   ];
   it('stays shut for everybody else, and for the right password without the second step', async () => {
     // Nothing that the server answers to is left off the list.
@@ -196,7 +225,16 @@ describe('the admin panel', () => {
     expect(made!.link).toContain(made!.secret);
     const code = await codeAt(made!.secret, Math.floor(Date.now() / 30_000));
     expect((await api('/api/admin/step', { code }, boss.cookie)).status).toBe(200);
-    expect((await api('/api/admin/stats', undefined, boss.cookie)).status).toBe(200);
+    expect((await api('/api/admin/stats', undefined, boss.cookie)).body!.broke).toMatchObject([{ what: 'TypeError: x is undefined\nindex-abc.js:1:2', version: 'v1.0.99', count: 2 }]);
+    const read = async () => (await api('/api/admin/stats', undefined, boss.cookie)).body!.told as { id: number; text: string; reply: string; about: string }[];
+    const [second, first] = await read();
+    expect(first).toMatchObject({ text: 'The map was <b>black</b>.\nTwice.', reply: 'kim@example.com', about: 'v1.0.99, Android 16, Chrome 143, the app' });
+    expect(second).toMatchObject({ text: 'And again', reply: '', about: 'Android 16, Chrome 143' });
+    expect((await api('/api/admin/told', { id: second.id, done: true }, boss.cookie)).status).toBe(200);
+    expect((await read()).map((it) => it.id)).toEqual([first.id]);
+    expect((await api('/api/admin/told', { id: second.id, done: false }, boss.cookie)).status).toBe(200);
+    expect(await read()).toHaveLength(2);
+    expect((await api('/api/admin/told', { id: 'all', done: true }, boss.cookie)).status).toBe(404);
     expect((await api('/api/admin/anything-new', undefined, boss.cookie)).status).toBe(404);
 
     // Whoever gets hold of the password later stands before the same door, and cannot set up an app of their own.
