@@ -1,8 +1,9 @@
-import { type FormEvent, Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { COUNTS_FROM, type Replay, type StateMsg } from '../../shared/protocol';
 import { ACCOUNT_TITLE, HOST_PASSES, type HostPass, LEGAL_CONSENT_ERROR, LEGAL_LINKS, formatPrice } from '../../shared/vars';
 import { type AccountInfo, awaitCode, awaited, follow, mistyped, refreshAccount, request, updateAccount, useAccount } from '../account';
 import { useBack } from '../back';
+import { net } from '../net';
 import { store } from '../platform';
 import { part } from '../update';
 import { Icon } from '../ui/icons';
@@ -41,7 +42,7 @@ const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : what.end
 
 // ---- coming back from the payment page ----------------------------------------
 
-type Payment = 'checking' | 'confirmed' | 'failed' | 'late' | 'cancelled';
+type Payment = 'checking' | 'confirmed' | 'failed' | 'late' | 'cancelled' | 'elsewhere';
 /** What the payment page sent back in the address. Kept here, so that the address can be cleaned and the sheet closed. */
 let returned = (() => {
   const params = new URLSearchParams(location.search);
@@ -50,6 +51,8 @@ let returned = (() => {
   const reference = params.get('reference') ?? '';
   return { cancelled: how === 'cancelled', reference: /^[a-f0-9]{32}$/.test(reference) ? reference : null };
 })();
+/** The game that waits for this pass, if it was bought from there. The way to the payment page leads out of it. */
+let waiting = returned && store.get<string | null>('paying', null);
 const cleanAddress = () => {
   if (new URLSearchParams(location.search).has('payment')) history.replaceState(history.state, '', location.pathname);
 };
@@ -71,7 +74,7 @@ function usePayment(): [Payment | null, () => void] {
     let tries = 0;
     let timer: ReturnType<typeof setTimeout>;
     const settle = (to: Payment) => {
-      if (to !== 'late') returned = null;
+      if (to !== 'late' && to !== 'elsewhere') returned = null;
       setPayment(to);
     };
     const check = async () => {
@@ -85,8 +88,10 @@ function usePayment(): [Payment | null, () => void] {
           await refreshAccount(true);
           return here && settle('confirmed');
         }
-      } catch {
-        // No signal, or signed out in between. The next try may do better.
+      } catch (e) {
+        // Nobody is signed in. They went to pay from the app, and ended up in the browser of their phone.
+        if (here && mistyped(e)) return settle('elsewhere');
+        // No signal. The next try may do better.
       }
       if (!here) return;
       if (tries > WAITS.length || !reference) {
@@ -113,10 +118,13 @@ type Tab = 'passes' | 'runs' | 'scores' | 'you';
 const TABS: { value: Tab; label: string }[] = [{ value: 'runs', label: 'Runs' }, { value: 'scores', label: 'Scores' }, { value: 'passes', label: 'Passes' }, { value: 'you', label: 'You' }];
 
 /**
- * `hosting` is for whoever wanted to start a game, and cannot without an account or a pass. `onReady` starts it.
+ * `hosting` is for whoever wanted to start a game, and cannot without an account or a pass. `onReady` starts it, and
+ * `ready` is what the button for that says.
  * `keeping` is for a guest who wants to save the game they have just played, and then `onReady` does that.
  */
-export function AccountSheet({ onClose, onReady, hosting = false, keeping = false }: { onClose: () => void; onReady: () => void; hosting?: boolean; keeping?: boolean }) {
+export function AccountSheet({ onClose, onReady, hosting = false, keeping = false, ready = 'Start a game' }: {
+  onClose: () => void; onReady: () => void; hosting?: boolean; keeping?: boolean; ready?: string;
+}) {
   const { account, checked } = useAccount();
   const [checking, setChecking] = useState(!checked);
   const [payment, checkAgain] = usePayment();
@@ -136,6 +144,7 @@ export function AccountSheet({ onClose, onReady, hosting = false, keeping = fals
   const signedIn = (next: AccountInfo) => {
     updateAccount(next);
     if (keeping) return onReady();
+    if (payment === 'elsewhere') return checkAgain();
     if (!hosting) return;
     if (next.lifetime || next.gamePasses > 0) onReady();
     else setTab('passes');
@@ -148,10 +157,13 @@ export function AccountSheet({ onClose, onReady, hosting = false, keeping = fals
         <p role="status">{payment === 'confirmed' ? <><b>Your pass is ready</b> The payment is confirmed.</>
           : payment === 'failed' ? <><b>The payment did not go through</b> You did not get a pass. You can try again below.</>
           : payment === 'cancelled' ? <><b>Payment cancelled</b> You have not been charged.</>
+          : payment === 'elsewhere' ? <><b>Nearly there</b> If you came from the app, go back to it. Otherwise sign in here. Your pass shows up as soon as the payment is confirmed.</>
           : payment === 'late' ? <><b>Still waiting for the payment</b> This can take a few minutes. If you paid, your pass shows up here by itself.</>
           : <><b><Busy>Checking your payment</Busy></b> This takes a few seconds.</>}</p>
         {payment === 'late' && <button type="button" className="button" onClick={checkAgain}>Check again</button>}
-        {payment === 'confirmed' && account && <button type="button" className="button yes" onClick={onReady}>Start a game</button>}
+        {payment === 'confirmed' && account && (waiting && net.token(waiting)
+          ? <button type="button" className="button yes" onClick={() => { onClose(); net.visit(waiting); }}>Back to your game</button>
+          : <button type="button" className="button yes" onClick={onReady}>{ready}</button>)}
       </div>}
       {!checked && checking ? <Loading label="Checking your account" /> : !account ? <>
         <SignIn hosting={hosting} keeping={keeping} onDone={signedIn} />
@@ -162,7 +174,7 @@ export function AccountSheet({ onClose, onReady, hosting = false, keeping = fals
       </> : <>
         <Segmented<Tab> label="What to show" value={tab} onChange={setTab} options={TABS} />
         <Slide at={TABS.findIndex((it) => it.value === tab)}>
-          {tab === 'passes' ? <Passes account={account} hosting={hosting} />
+          {tab === 'passes' ? <Passes account={account} hosting={hosting} paid={payment === 'confirmed'} go={hosting && payment !== 'confirmed' && <button type="button" className="slab go" onClick={onReady}>{ready}</button>} />
             : tab === 'runs' ? <Runs account={account} />
             : tab === 'scores' ? <Leaders />
             : <You account={account} />}
@@ -320,7 +332,7 @@ function SignIn({ hosting, keeping, onDone }: { hosting: boolean; keeping: boole
         <p className="aside">We sent a code with six digits to <b>{email}</b>. You only do this once.</p>
         <CodeField label="Email code" value={code} onChange={setCode} />
         {wrong}
-        <button className="slab go" disabled={code.length !== 6 || busy}>{busy ? <Busy>Checking</Busy> : hosting ? 'Verify and start the game' : keeping ? 'Verify and save the game' : 'Verify email'}</button>
+        <button className="slab go" disabled={code.length !== 6 || busy}>{busy ? <Busy>Checking</Busy> : hosting ? 'Verify and go on' : keeping ? 'Verify and save the game' : 'Verify email'}</button>
         <div className="account-links">{back}
           <button type="button" className="text-button" disabled={busy} onClick={() => void again()}>Send another code</button>
         </div>
@@ -385,7 +397,8 @@ const WHAT: Record<HostPass, [string, string]> = {
 /** Anyone may host where it is free, and where payments are not set up there is nothing to buy yet. */
 type Prices = Record<HostPass, number> & { hosting: 'sold' | 'free' | 'closed' };
 
-function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }) {
+/** `go` leads on to the game they wanted, for when they may host after all. Whoever has just `paid` is not asked to buy another. */
+function Passes({ account, hosting, paid, go }: { account: AccountInfo; hosting: boolean; paid: boolean; go: ReactNode }) {
   const [pass, setPass] = useState<HostPass>('game');
   const [agree, setAgree] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -403,8 +416,8 @@ function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }
       document.removeEventListener('visibilitychange', back);
     };
   }, []);
-  if (prices.hosting === 'free') return <p className="pass-now"><b>Hosting is free here</b> Host as many games as you like.</p>;
-  if (account.lifetime) return <p className="pass-now"><b>Lifetime pass</b> Host as many games as you like.</p>;
+  if (prices.hosting === 'free') return <><p className="pass-now"><b>Hosting is free here</b> Host as many games as you like.</p>{go}</>;
+  if (account.lifetime) return <><p className="pass-now"><b>Lifetime pass</b> Host as many games as you like.</p>{go}</>;
   const buy = async (e: FormEvent) => {
     e.preventDefault();
     if (opening) return;
@@ -413,18 +426,21 @@ function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }
     setOpening(true);
     try {
       const found = await request<{ url: string } | { paid: true }>('/api/payments/checkout', { method: 'POST', body: JSON.stringify({ pass }) });
-      if ('url' in found) return location.assign(found.url);
+      if ('url' in found) {
+        waiting = net.get().code ?? waiting;
+        store.set('paying', waiting);
+        return location.assign(found.url);
+      }
       await refreshAccount(true);
       toast('That payment had gone through already. Your pass is ready.');
       setOpening(false);
     } catch (error) {
-      const { message } = error as Error;
-      // The server's own words here are for whoever runs the site.
-      setProblem(message.startsWith('SumUp') ? 'The payment page did not open, and nothing was charged. Try again a little later.' : message);
+      setProblem((error as Error).message);
       setOpening(false);
     }
   };
   const left = <p className="pass-now"><b>{account.gamePasses ? `${many(account.gamePasses, 'game')} to host` : hosting ? 'Your free game is used' : 'No games left to host'}</b> Joining games is always free.</p>;
+  if (paid || (account.gamePasses && go)) return <>{left}{go}</>;
   if (prices.hosting === 'closed') return <>{left}<p className="aside">Passes are not on sale here yet.</p></>;
   return (
     <form onSubmit={buy}>

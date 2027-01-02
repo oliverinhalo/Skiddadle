@@ -5,7 +5,7 @@ import { type AppUpdate, dismissPermission, updateApp, useAppUpdate } from '../a
 import { canDraw } from '../map/can';
 import { type Mine, lostAnswer, net, useNet } from '../net';
 import { capital, dayAndTime } from '../plans';
-import { awaited, refreshAccount, useAccount } from '../account';
+import { awaited, needsPass, refreshAccount, useAccount } from '../account';
 import { APK_URL, Shell, androidAppLink, appLink, iPhoneBrowser, isIOS, mayScan, native, shellCan, store, triedApp } from '../platform';
 import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
@@ -90,7 +90,7 @@ export function Home() {
       await net.create(name, practice);
       setMine(true);
     } catch (e) {
-      if (e instanceof Error && (e.message.startsWith('Sign in to host') || e.message.startsWith('Buy a single-game'))) {
+      if (needsPass(e)) {
         setWanted(name);
         setOpen('account');
       } else setProblem(explain(e));

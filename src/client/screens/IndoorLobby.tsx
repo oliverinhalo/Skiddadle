@@ -8,6 +8,7 @@ import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
 import { Fold, Stepper, Toggle } from '../ui/kit';
 import { HEAD_STARTS, LobbyHead, Players, WayOut, YourPhone, notHere, upTo } from './Lobby';
+import { PassSheet } from './PassSheet';
 import { PlanButton, PlanLine, usePlan } from './Plan';
 import { refereeLine } from './Referee';
 import { HouseRules, WriteHouseRules } from './HouseRules';
@@ -38,6 +39,7 @@ export function IndoorLobby({ state }: { state: StateMsg }) {
   return (
     <>
       <WayOut state={state} />
+      {you.host && <PassSheet />}
       <div className="page lobby">
         <div className="leaf">
           <LobbyHead state={state} />

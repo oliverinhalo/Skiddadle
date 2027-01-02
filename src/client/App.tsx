@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { cleanCode, isCode } from '../shared/protocol';
+import { NEEDS_PASS, cleanCode, isCode } from '../shared/protocol';
 import { loadAnalytics } from './analytics';
 import { goBack, holdPlace, leanBack, watchSteps } from './back';
 import { locator } from './location';
@@ -98,7 +98,7 @@ export function App() {
     window.addEventListener('keydown', escape);
     // Whoever follows a link to a game is about to need it.
     const idle = setTimeout(() => void loadGame(), net.get().code ? 0 : 1500);
-    const offError = net.onError(tellProblem);
+    const offError = net.onError((msg) => void (msg === NEEDS_PASS || tellProblem(msg)));
     let offBack = () => {};
     if (native) {
       void part(() => import('@capacitor/app'))().then(async ({ App: Shell }) => {

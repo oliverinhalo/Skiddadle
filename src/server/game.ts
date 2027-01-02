@@ -99,6 +99,8 @@ const LOST_AFTER = 60_000;
 const HOST_GRACE = 90_000;
 /** In a game on poor signal: the same, and how old a position may be for the time outside the zone to go on counting. */
 const HOST_GRACE_PATCHY = 300_000;
+/** Long enough to find a card, and to type in all of it. */
+const HOST_PAYS = 900_000;
 const EDGE_FRESH = 10_000;
 /** The same game waits this long at the end for hunters with no signal, and this long for the rest once there is word from them. */
 const OVERTIME = 60_000;
@@ -323,6 +325,8 @@ export interface GameData {
   meetAt: number;
   /** The time that everybody has been reminded of already. */
   reminded: number;
+  /** The host is away to pay for this game, and until then nobody takes their place. */
+  hostBackBy: number;
   /** As many as there can be. The first `settings.teams` of them play. */
   teams: Team[];
   /** The team that hunts. Until the start, null unless the host picked one. */
@@ -414,6 +418,7 @@ export class Game {
     d.houseRules ??= '';
     d.meetAt ??= 0;
     d.reminded ??= 0;
+    d.hostBackBy ??= 0;
     d.swapAt ??= 0;
     d.winners ??= null;
     d.turns ??= [];
@@ -471,6 +476,7 @@ export class Game {
       houseRules: '',
       meetAt: 0,
       reminded: 0,
+      hostBackBy: 0,
       away: [],
       objectives: null,
       asking: null,
@@ -789,9 +795,16 @@ export class Game {
     this.tell({ kind: 'host', id: next.id });
   }
 
+  /** It takes a pass, and the page to pay on is another one. */
+  goesToPay(now: number) {
+    this.d.hostBackBy = now + HOST_PAYS;
+    this.dirty = true;
+  }
+
   private setHost(id: string) {
     const { d } = this;
     d.hostId = id;
+    d.hostBackBy = 0;
     // They no longer have to ask. Everyone else who did is now asking them.
     d.floor.asking = d.floor.asking.filter((a) => a !== id);
   }
@@ -1405,7 +1418,7 @@ export class Game {
     const asked = d.players.filter((p) => p.push);
     // They can still come back, like anyone else who is late.
     this.putAside(d.players.filter((p) => this.absent(p, now)));
-    d.meetAt = 0;
+    d.meetAt = d.hostBackBy = 0;
     const playing = d.players.filter((p) => !this.referee(p));
 
     const hunters = d.settings.teams ? this.huntingTeam(playing.length) : this.pickHunters(playing.length);
@@ -1669,10 +1682,10 @@ export class Game {
 
   /** When somebody else becomes the host, if this one does not come back. Until a planned game begins, everybody is away. */
   private get hostGoneAt(): number {
-    const { hostId, settings, meetAt } = this.d;
+    const { hostId, settings, meetAt, hostBackBy } = this.d;
     const host = this.player(hostId);
     if (!host || host.online) return Infinity;
-    return Math.max(host.offlineAt + (settings.patchy ? HOST_GRACE_PATCHY : HOST_GRACE), meetAt && meetAt + HOST_LATE);
+    return Math.max(host.offlineAt + (settings.patchy ? HOST_GRACE_PATCHY : HOST_GRACE), meetAt && meetAt + HOST_LATE, hostBackBy);
   }
 
   /**

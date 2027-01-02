@@ -8,6 +8,7 @@ import {
   type Letter,
   type Line,
   MAX_PLAYERS,
+  NEEDS_PASS,
   type Replay,
   type Role,
   type Sent,
@@ -142,13 +143,18 @@ export class GameRoom extends DurableObject<Env> {
     return hostKey;
   }
 
-  /** Claims the host's pass the first time this room starts, not when the lobby is created. */
-  private async startPassProblem(): Promise<string | null> {
+  /**
+   * Claims a pass the first time this room starts, not when the lobby is created. It comes from whoever made the game,
+   * or else from whoever is the host by now.
+   */
+  private async startPassProblem(host: string): Promise<string | null> {
     const game = this.game;
     if (!game || game.d.practice || freeHosting(this.env) || !this.ownerAccountId) return null;
-    const claimed = await this.env.ACCOUNTS.getByName('global')
-      .claimHostPass(this.ownerAccountId, `${game.d.code}:${game.d.createdAt}`);
-    return claimed ? null : 'Buy a single-game or lifetime hosting pass to start a game.';
+    const accounts = this.env.ACCOUNTS.getByName('global');
+    for (const who of new Set([this.ownerAccountId, this.accountPlayers[host]])) {
+      if (who && await accounts.claimHostPass(who, `${game.d.code}:${game.d.createdAt}`)) return null;
+    }
+    return NEEDS_PASS;
   }
 
   /** Everyone's steps, a batch to a row, because writes are what the free plan has least of. */
@@ -298,8 +304,11 @@ export class GameRoom extends DurableObject<Env> {
       who.got = m.n;
     }
     if (m.t === 'start' && this.game.d.hostId === id && this.game.d.phase === 'lobby' && !this.game.startBlocker(now)) {
-      const passProblem = await this.startPassProblem();
-      if (passProblem) return this.refuse(back, passProblem);
+      const passProblem = await this.startPassProblem(id);
+      if (passProblem) {
+        if (this.game) this.apply(() => this.game!.goesToPay(now));
+        return this.refuse(back, passProblem);
+      }
       if (!this.game) return;
     }
     // The next round clears this one away, so it has to be in the accounts by then. Nobody has to wait for that to work.

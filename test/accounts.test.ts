@@ -259,6 +259,9 @@ describe('account storage', () => {
     expect(store.availableHostPasses('player')).toBe(2);
     expect(store.claimHostPass('player', 'GAME2:1')).toBe(true);
     expect(store.claimHostPass('player', 'GAME2:1')).toBe(true);
+    // Whoever is the host in a later round does not pay for the same game again.
+    expect(store.claimHostPass('somebody-else', 'GAME2:1')).toBe(true);
+    expect(store.claimHostPass('somebody-else', 'GAME9:1')).toBe(false);
     expect(store.availableHostPasses('player')).toBe(1);
     expect(store.completePayment('sumup-game', 500, 'GBP')).toBe(false);
 

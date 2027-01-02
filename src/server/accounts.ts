@@ -216,6 +216,7 @@ export class AccountStore extends DurableObject<Env> {
       // Without these, each of these questions reads the whole table.
       sql.exec('CREATE INDEX IF NOT EXISTS runs_by_account ON runs (account_id, created_at)');
       sql.exec('CREATE INDEX IF NOT EXISTS passes_by_account ON host_passes (account_id)');
+      sql.exec('CREATE INDEX IF NOT EXISTS passes_by_game ON host_passes (used_game_id)');
       sql.exec('CREATE INDEX IF NOT EXISTS entitlements_by_account ON entitlements (account_id)');
       sql.exec('CREATE INDEX IF NOT EXISTS entitlements_by_email ON entitlements (email)');
       sql.exec('CREATE INDEX IF NOT EXISTS payments_by_account ON payments (account_id, created_at)');
@@ -578,10 +579,8 @@ export class AccountStore extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     const email = sql.exec<{ email: string }>('SELECT email FROM accounts WHERE id = ?', accountId).toArray()[0]?.email ?? '';
     if (this.hasLifetimePass(accountId, email)) return true;
-    const alreadyClaimed = sql.exec<{ id: string }>(
-      'SELECT id FROM host_passes WHERE account_id = ? AND used_game_id = ? LIMIT 1',
-      accountId, gameId,
-    ).toArray().length > 0;
+    // Whoever paid for it. The host may be somebody else by now.
+    const alreadyClaimed = sql.exec<{ id: string }>('SELECT id FROM host_passes WHERE used_game_id = ? LIMIT 1', gameId).toArray().length > 0;
     if (alreadyClaimed) return true;
     return sql.exec<{ id: string }>(
       `UPDATE host_passes SET used_game_id = ?

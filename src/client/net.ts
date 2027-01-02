@@ -14,6 +14,7 @@ import {
   type StateMsg,
   newest,
 } from '../shared/protocol';
+import { Refused } from './account';
 import { carryOn } from './alone';
 import { Outbox, type Unsent, called, worth } from './outbox';
 import { SERVER, post, store } from './platform';
@@ -270,7 +271,7 @@ class Net {
       if (res.status === 429) throw new Error('Too many new games at once. Wait a minute.');
       if (!res.ok) {
         const body = await res.json().catch(() => null) as { error?: string } | null;
-        throw new Error(body?.error || 'Could not make a game. Try again.');
+        throw new Refused(body?.error || 'Could not make a game. Try again.', res.status);
       }
       return (await res.json()) as { code: string; hostKey: string };
     };

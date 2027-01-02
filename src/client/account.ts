@@ -105,12 +105,14 @@ export function refreshAccount(force = false): Promise<AccountInfo | null> {
 }
 
 /** What the server says went wrong, and whether it was a password or a code that was not right. */
-class Refused extends Error {
+export class Refused extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
   }
 }
 export const mistyped = (error: unknown) => error instanceof Refused && error.status === 401;
+/** Hosting takes an account here, or a pass. */
+export const needsPass = (error: unknown) => error instanceof Refused && (error.status === 401 || error.status === 402);
 
 /** Asks the server for something, and puts what it says went wrong into an error. */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
