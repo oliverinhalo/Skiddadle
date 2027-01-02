@@ -461,6 +461,8 @@ export type ServerMsg =
   | { t: 'event'; e: GameEvent }
   | { t: 'error'; msg: string }
   | { t: 'replay'; replay: Replay }
+  /** One path in the replay, which has more to it now that a phone is back. */
+  | { t: 'route'; id: string; track: Track }
   /** The steps a phone took without signal have arrived, up to this one. */
   | { t: 'kept'; until: number }
   /** Sent whole when you connect, and one at a time after that. Only lines that were meant for you. */

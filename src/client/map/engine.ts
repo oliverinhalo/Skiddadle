@@ -645,6 +645,8 @@ export class MapEngine {
         const el = document.createElement('div');
         el.className = `pip pip-${pip.kind} side-${pip.side}`;
         el.setAttribute('role', 'img');
+        // Until labels.ts has found a place for it, so that names never lie on one heap.
+        el.dataset.name = 'none';
         el.innerHTML = '<i class="acc"></i><i class="cone"></i><i class="wave"></i><b></b><span></span>';
         const marker = new Marker({ element: el }).setLngLat([pip.lng, pip.lat]).addTo(this.map);
         s = { marker, el, pip, from: pip, at: pip, since: 0, far: 0 };

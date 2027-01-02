@@ -102,6 +102,9 @@ export class GameRoom extends DurableObject<Env> {
   private accountPlayers: Record<string, string> = {};
   /** Steps came in after the end, so what is in the accounts lacks them. */
   private patched = false;
+  /** How many times steps were put away, and where they led. See `tracks`. */
+  private parts = 0;
+  private routes: { from: string; all: Record<string, Track> } | null = null;
   private saves: Promise<void> = Promise.resolve();
   /** Who can still get the last round, once that has been looked up. */
   private guests: string[] | null = null;
@@ -161,6 +164,7 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   private addToTrail(steps: Step[]) {
+    this.parts++;
     this.ctx.storage.sql.exec('INSERT INTO trail VALUES (?)', JSON.stringify(steps));
   }
 
@@ -310,23 +314,24 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   /**
-   * Someone is back who had no signal for a while. If the game is over by now, everyone's replay is missing a piece.
+   * Someone is back who had no signal for a while. If the game is over by now, everyone's replay is missing a piece,
+   * and gets only that: with fifty players the whole of it can be a megabyte.
    * Says up to when the steps were that have arrived.
    */
   private fillIn(id: string, steps: Track, now: number, back?: Back): number | undefined {
     let used = 0;
     this.apply(() => void (used = this.game!.fillIn(id, steps, now)), back);
-    if (used) this.passOnSteps();
+    if (used) this.passOnSteps(id);
     const until = Array.isArray(steps) ? Number(steps.at(-1)?.[0]) : NaN;
     return Number.isFinite(until) ? until : undefined;
   }
 
-  private passOnSteps() {
+  private passOnSteps(id: string) {
     this.patched = true;
     this.saveSoon();
-    const replay = this.replay();
-    if (!replay) return;
-    const raw = JSON.stringify({ t: 'replay', replay } satisfies ServerMsg);
+    const track = this.replay()?.tracks[id];
+    if (!track) return;
+    const raw = JSON.stringify({ t: 'route', id, track } satisfies ServerMsg);
     for (const [socket, owner] of this.sockets()) {
       const p = this.game!.player(owner);
       if (p && this.game!.insider(p)) this.push(socket, raw);
@@ -587,6 +592,7 @@ export class GameRoom extends DurableObject<Env> {
     if (game.clearTracks) {
       game.clearTracks = false;
       this.ctx.storage.sql.exec('DELETE FROM trail');
+      this.routes = null;
     }
     for (const { id, was } of game.returned.splice(0)) this.goOnAs(id, was);
     this.checkTalks();
@@ -830,7 +836,18 @@ export class GameRoom extends DurableObject<Env> {
     }
   }
 
+  /**
+   * Where everyone has been. At the end of a game every phone asks for it at the same moment, and with fifty players and
+   * three hours it takes an eighth of a second, so it is made once, until another step is added.
+   */
   private tracks(): Record<string, Track> {
+    const { tracks, d } = this.game!;
+    const from = `${d.startedAt} ${this.parts} ${tracks.length}`;
+    if (this.routes?.from !== from) this.routes = { from, all: this.gather() };
+    return this.routes.all;
+  }
+
+  private gather(): Record<string, Track> {
     const all: Record<string, Track> = {};
     const { tracks, d } = this.game!;
     const add = ([id, at, lat, lng]: Step) => void (all[id] ??= []).push([d.startedAt + at, lat, lng]);

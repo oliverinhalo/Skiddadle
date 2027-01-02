@@ -109,8 +109,8 @@ export default async function saved() {
   assert.equal(await runs.count(), 3, 'not every round was saved');
   await runs.nth(1).click();
   const run = ann.locator('.past-sheet');
-  await run.getByRole('heading', { name: 'Runners win' }).waitFor();
-  await run.getByText(/^Hide and seek, 0:\d\d$/).waitFor();
+  await run.getByRole('heading', { name: 'Runners won' }).waitFor();
+  await run.getByText(/, hide and seek, lasted 0:\d\d$/).waitFor();
   await run.locator('.lasted').getByText('Anonymous').waitFor();
   assert.equal(await run.getByText('Bea').count(), 0, 'somebody is named who did not want to be');
   assert.equal(await ann.locator('.archive-map').count(), 0);

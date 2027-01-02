@@ -51,7 +51,10 @@ it('plays a big game on a small part of the free plan', async () => {
   await walk(930);
   const { phase, startedAt, endedAt } = ada.state.game;
   expect(phase).toBe('ended');
+  await ada.say({ t: 'replay' });
+  const { read } = room.rows;
   for (const p of phones) await p.say({ t: 'replay' });
+  expect(room.rows.read, 'the replay was made again for every phone').toBe(read);
   await ada.say({ t: 'again' });
   await sleep(1);
   // Out of 100,000 written and 5,000,000 read in a day.
@@ -593,10 +596,14 @@ it('puts what a phone kept without signal into everyone\'s replay, also after th
 
   // Hers come when the game is over, and one of them for the second time.
   await cat.say({ t: 'trail', steps: [...steps, ...steps.slice(4)] });
-  expect(hunter.count('replay')).toBe(2);
-  expect(hunter.last('replay')!.replay.tracks[cat.id].length).toBe(5);
+  expect(hunter.last('route')).toMatchObject({ id: cat.id });
+  expect(hunter.last('route')!.track.length).toBe(5);
   await cat.say({ t: 'trail', steps: 'nonsense' } as never);
-  expect(hunter.count('replay')).toBe(2);
+  expect(hunter.count('route')).toBe(1);
+  // The others have the rest already. Whoever asks now gets all of it.
+  expect(hunter.count('replay')).toBe(1);
+  await hunter.say({ t: 'replay' });
+  expect(hunter.last('replay')!.replay.tracks[cat.id]).toEqual(hunter.last('route')!.track);
 });
 
 /** As a phone sends it that cannot keep a line open. */

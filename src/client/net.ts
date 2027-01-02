@@ -560,6 +560,12 @@ class Net {
       case 'replay':
         this.update({ replay: m.replay });
         break;
+      case 'route': {
+        // Without a replay yet, this is in the one that comes.
+        const { replay } = this.snap;
+        if (replay) this.update({ replay: { ...replay, tracks: { ...replay.tracks, [m.id]: m.track } } });
+        break;
+      }
       case 'kept':
         this.onKept(m.until);
         break;

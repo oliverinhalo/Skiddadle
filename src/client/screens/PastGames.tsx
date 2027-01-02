@@ -19,7 +19,7 @@ const markOf = (p: PastGame['players'][number]) => (p.startRole === 'out' ? 'ref
 const whereOf = (g: PastGame) => (g.practice ? 'practice' : g.play && Object.hasOwn(WAYS, g.play) ? WAYS[g.play].name.toLowerCase() : g.place);
 
 /** Such as "Sat 27 Dec, 14:05". The year only once it is another one. */
-function when(at: number): string {
+export function when(at: number): string {
   const day = new Date(at);
   const year = day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
   return day.toLocaleString(navigator.language, { weekday: year ? undefined : 'short', day: 'numeric', month: 'short', year, hour: 'numeric', minute: '2-digit' });
