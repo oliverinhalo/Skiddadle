@@ -50,6 +50,11 @@
 .account-list .who a { justify-self: start; padding-block: var(--s1); color: inherit; font-size: var(--t-note); font-weight: 600; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .account-list .wrote { padding-top: var(--s2); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
 .account-list i { min-width: 1.4em; color: var(--soft); font-style: normal; }
+/* Lighter than the tabs above it, which it belongs to one of. */
+.leaders .segmented { padding: 0; background: none; }
+.leaders .segmented > i { inset: 0 auto 0 0; width: calc(100% / var(--of)); background: var(--well); box-shadow: none; }
+.leaders .slide { margin-top: var(--s2); }
+.leaders .account-list i { min-width: 2em; font-variant-numeric: tabular-nums; }
 .account-sure { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); width: 100%; padding: var(--s1) 0 var(--s3); font-size: var(--t-note); }
 .account-sure p { flex: 1 1 10em; }
 .account-sure .button { min-height: 44px; }

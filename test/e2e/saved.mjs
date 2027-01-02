@@ -99,7 +99,7 @@ export default async function saved() {
 
   await ann.goto(SITE);
   // Each list fails once, and comes without another tap.
-  for (const list of ['account/runs', 'leaderboard']) await ann.route(`**/api/${list}`, (route) => route.abort('connectionreset'), { times: 1 });
+  for (const list of ['account/runs', 'leaderboard*']) await ann.route(`**/api/${list}`, (route) => route.abort('connectionreset'), { times: 1 });
   await ann.getByRole('button', { name: /^Signed in as/ }).click();
   const runs = sheet.getByRole('button', { name: /^(Won|Played)/ });
   const trying = sheet.getByText('Could not reach the server. Still trying.');
@@ -121,4 +121,18 @@ export default async function saved() {
   await trying.waitFor();
   await ann.screenshot({ path: `${SHOTS}/saved-trying.png` });
   await sheet.getByText('Nobody is on it yet. Rounds of 2 minutes or more count').waitFor();
+  await sheet.getByRole('button', { name: 'This month' }).click();
+  await sheet.getByText('Nobody is on it yet this month.').waitFor();
+  await sheet.getByRole('button', { name: 'Together' }).click();
+  await sheet.getByText('Play a round with somebody who has an account too').waitFor();
+  // What it looks like with people on it, as nobody here has two minutes.
+  const names = ['Ben', 'Annabel Featherstonehaugh-Montgomery', 'Ann', 'Theo', 'Priya'];
+  await ann.route('**/api/leaderboard?of=ever', (route) => route.fulfill({ json: {
+    leaders: names.map((name, i) => ({ place: i === 4 ? 128 : i + 1, name, you: i === 4, games: 12 - i, wins: 9 - i * 2, score: 41 - i * 9, catches: 3, distance: 5000 })),
+  } }));
+  await sheet.getByRole('button', { name: 'All time' }).click();
+  await sheet.getByText('Priya (you)').waitFor();
+  await sheet.getByText('1 win in 8 rounds').waitFor();
+  await ann.still('.leaders li');
+  await ann.screenshot({ path: `${SHOTS}/saved-leaders.png` });
 }

@@ -116,7 +116,8 @@ it('keeps account APIs private and requires email delivery before signup', async
   })).status).toBe(401);
   expect(await (await fetch(`${URL}/api/payments/prices`)).json()).toEqual({ game: 100, lifetime: 1000, hosting: 'free' });
   expect((await fetch(`${URL}/api/payments/status?reference=00000000000000000000000000000000`)).status).toBe(401);
-  expect((await fetch(`${URL}/api/leaderboard`)).status).toBe(200);
+  for (const of of ['', '?of=month', '?of=nonsense']) expect(await (await fetch(`${URL}/api/leaderboard${of}`)).json()).toEqual({ leaders: [] });
+  expect((await fetch(`${URL}/api/leaderboard?of=together`)).status).toBe(401);
   expect((await fetch(`${URL}/api/auth/forgot`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.20' },

@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { COUNTS_FROM, type Replay, type StateMsg, wonBy } from '../shared/protocol';
+import { type Board, type BoardRow, COUNTS_FROM, type Replay, type StateMsg, wonBy } from '../shared/protocol';
 import { same } from './password';
 import { type PushKeys, newPushKeys } from './push';
 import { newSecret, stepOf } from './totp';
@@ -50,6 +50,10 @@ export const COPIED = {
   welcomed: ['email_hash'],
 } as const;
 type Cell = string | number | null;
+/** What somebody's rounds come to. */
+type Scored = Omit<BoardRow, 'place' | 'you'> & { id: string };
+/** When the month began, in the same time zone for everyone. */
+const monthOf = (now: number) => Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth());
 /** A piece of a copy is about this many letters. */
 const PIECE = 4_000_000;
 
@@ -164,7 +168,8 @@ export class AccountStore extends DurableObject<Env> {
   /** Visits since the last write. Thousands can come at once, and a write for each is more than one place can do. */
   private visits = new Map<string, number>();
   /** Adding up everybody's games is a lot of reading, and a minute old is new enough. */
-  private board: { at: number; rows: ReturnType<AccountStore['addUp']> } | null = null;
+  /** By the time from which their rounds count. */
+  private boards = new Map<number, { at: number; rows: Scored[] }>();
   /** When each open payment was last looked into. */
   private chased = new Map<string, number>();
 
@@ -519,7 +524,7 @@ export class AccountStore extends DurableObject<Env> {
       if (saved() !== was) continue;
       this.ctx.storage.sql.exec('UPDATE runs SET state = ?, replay = ?, distance = ? WHERE id = ? AND account_id = ?',
         JSON.stringify(whole.state), storedReplay, state.players.find((p) => p.id === state.you.id)?.distance ?? 0, id, accountId);
-      this.board = null;
+      this.boards.clear();
       return;
     }
   }
@@ -541,7 +546,7 @@ export class AccountStore extends DurableObject<Env> {
 
   deleteRun(id: string, accountId: string) {
     this.ctx.storage.sql.exec('DELETE FROM runs WHERE id = ? AND account_id = ?', id, accountId);
-    this.board = null;
+    this.boards.clear();
   }
 
   /**
@@ -581,7 +586,7 @@ export class AccountStore extends DurableObject<Env> {
     sql.exec("UPDATE admin_log SET about = 'a deleted account' WHERE about = ?", account.email.toLowerCase());
     sql.exec('INSERT OR IGNORE INTO gone (id) VALUES (?)', accountId);
     sql.exec('DELETE FROM accounts WHERE id = ?', accountId);
-    this.board = null;
+    this.boards.clear();
     return true;
   }
 
@@ -1029,23 +1034,34 @@ export class AccountStore extends DurableObject<Env> {
         ).rowsWritten ? 1 : 0;
       }
     });
-    this.board = null;
+    this.boards.clear();
     return added;
   }
 
-  leaderboard() {
-    if (!this.board || this.board.at < Date.now() - 60_000) this.board = { at: Date.now(), rows: this.addUp() };
-    return this.board.rows;
+  /** The first hundred, and whoever asks if they come after those. Without an account there is nobody to have played together with. */
+  leaderboard(which: Board = 'ever', accountId = ''): BoardRow[] {
+    const rows = which === 'together' ? this.addUp('r.id IN (SELECT id FROM runs WHERE account_id = ?)', accountId) : this.boardFrom(which === 'month' ? monthOf(Date.now()) : 0);
+    return rows.flatMap(({ id, ...row }, i) => (i < 100 || id === accountId ? [{ place: i + 1, you: id === accountId, ...row }] : []));
   }
 
-  private addUp() {
-    return this.ctx.storage.sql.exec<{ name: string; games: number; wins: number; score: number; catches: number; distance: number }>(
-      `SELECT a.name, COUNT(r.id) AS games, SUM(r.won) AS wins, SUM(r.score) AS score,
+  private boardFrom(from: number) {
+    const kept = this.boards.get(from);
+    if (kept && kept.at >= Date.now() - 60_000) return kept.rows;
+    // Last month's is of no use any more.
+    for (const other of this.boards.keys()) if (other && other !== from) this.boards.delete(other);
+    const rows = this.addUp('r.created_at >= ?', from);
+    this.boards.set(from, { at: Date.now(), rows });
+    return rows;
+  }
+
+  private addUp(only: string, value: Cell) {
+    return this.ctx.storage.sql.exec<Scored>(
+      `SELECT a.id, a.name, COUNT(r.id) AS games, SUM(r.won) AS wins, SUM(r.score) AS score,
        SUM(r.catches) AS catches, SUM(r.distance) AS distance FROM accounts a
        JOIN runs r ON r.account_id = a.id
-       WHERE COALESCE(json_extract(r.state, '$.game.endedAt') - json_extract(r.state, '$.game.startedAt'), ?) >= ?
-       GROUP BY a.id ORDER BY wins DESC, score DESC, a.name LIMIT 100`,
-      COUNTS_FROM * 60_000, COUNTS_FROM * 60_000,
+       WHERE ${only} AND COALESCE(json_extract(r.state, '$.game.endedAt') - json_extract(r.state, '$.game.startedAt'), ?) >= ?
+       GROUP BY a.id ORDER BY wins DESC, score DESC, a.name`,
+      value, COUNTS_FROM * 60_000, COUNTS_FROM * 60_000,
     ).toArray();
   }
 
