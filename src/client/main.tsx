@@ -10,6 +10,10 @@ import { net } from './net';
 import { native } from './platform';
 import { keepUpToDate } from './update';
 
+try {
+  // It got here. See index.html.
+  sessionStorage.removeItem('skiddadle.tries');
+} catch {}
 keepUpToDate();
 keepAppUpToDate();
 createRoot(document.getElementById('root')!).render(<Safety><App /></Safety>);
