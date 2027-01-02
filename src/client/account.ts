@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { SERVER, store } from './platform';
-import { pause } from './update';
+import { rest } from './update';
 
 export interface AccountInfo {
   id: string;
@@ -136,7 +136,7 @@ export function follow<T>(get: () => Promise<T>, got: (it: T) => void, wrong: (w
       // An answer, and the next one would be the same.
       if (error instanceof Refused && error.status < 500) return wrong(error.message);
       wrong('Could not reach the server. Still trying.');
-      await pause(Math.min(2000 * 2 ** tries, 30_000));
+      await rest(tries);
     }
   })();
   return () => void (here = false);

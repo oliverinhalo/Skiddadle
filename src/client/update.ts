@@ -36,7 +36,7 @@ async function check() {
 }
 
 /** A while, or until the signal is back. */
-export const pause = (ms: number) => new Promise<void>((done) => {
+const pause = (ms: number) => new Promise<void>((done) => {
   const go = () => {
     clearTimeout(timer);
     removeEventListener('online', go);
@@ -45,6 +45,8 @@ export const pause = (ms: number) => new Promise<void>((done) => {
   const timer = setTimeout(go, ms);
   addEventListener('online', go);
 });
+/** Between one try and the next, for what nobody can ask for again with a button. */
+export const rest = (tries: number) => pause(Math.min(2000 * 2 ** tries, 30_000));
 
 /**
  * Fetches a part of the app that was not in the first download. Without signal it goes on trying. Loading the page again
