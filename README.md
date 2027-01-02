@@ -169,7 +169,7 @@ To try the game alone, choose **Play against bots** and tap the map to walk. The
 
 ## Host your own
 
-Skidaddle runs on one [Cloudflare Worker](https://workers.cloudflare.com), and the free plan is enough to start with. There is no separate server or database. Once it is set up, every change that reaches the `main` branch is tested, put online and shown to everyone by itself.
+Skidaddle runs on one [Cloudflare Worker](https://workers.cloudflare.com), and the free plan is enough to start with. It carries about 28 hours of games a day, all of them together, so some 50 games of half an hour, or fewer with very large groups. After that they stop until midnight UTC, or go on with the [paid plan](https://developers.cloudflare.com/workers/platform/pricing/). There is no separate server or database. Once it is set up, every change that reaches the `main` branch is tested, put online and shown to everyone by itself.
 
 1. **Fork this repository** on GitHub, and allow workflows under **Actions**.
 2. **Make a free [Cloudflare account](https://dash.cloudflare.com/sign-up).** Open **Workers & Pages** once, so that Cloudflare gives you a `workers.dev` address.
@@ -203,7 +203,7 @@ Every new account is verified with a code by email, sent with [Resend](https://r
 
 Save your own email address as the secret `ADMIN_EMAIL`, then make an account on your site with that address. **Admin panel** then shows in the menu on the first screen. It opens with your password and a code from an authenticator app, which it helps you set up the first time, and stays open for 12 hours on that device.
 
-There you change the prices, give passes to an email address or take them away, look up accounts, and see visits, game modes and sales. You also read there what players wrote under **Something wrong? Tell us**, and which errors people's phones ran into. `ADMIN_EMAIL` gets an email for each payment, one when somebody writes, at most once a day, and a report every Monday.
+There you change the prices, give passes to an email address or take them away, look up accounts, and see visits, game modes, sales and how much of the free plan the day's games have used. You also read there what players wrote under **Something wrong? Tell us**, and which errors people's phones ran into. `ADMIN_EMAIL` gets an email for each payment, one when somebody writes, at most once a day, one on a day that uses most of the free plan, and a report every Monday.
 
 - **More admins:** save their addresses as the secret `ADMIN_ACCOUNTS`, with commas between them. **What admins did** in the panel lists who changed a price, gave or took away a pass, or downloaded a copy, for half a year.
 - **Lost the authenticator app:** save any new word as the secret `ADMIN_RESET`. Every admin then sets up a new one.

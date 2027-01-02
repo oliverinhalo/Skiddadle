@@ -33,8 +33,8 @@ export default async function surprises() {
   const all = [
     { runner: 'Hunters see you live for 20 seconds.', hunter: 'You see every runner live for 20 seconds.', band: ['Hunters see you live', 'You see every runner live'], log: 'The lights went on' },
     { runner: 'The hunters are off your map for a minute.', hunter: 'Runners cannot see you for a minute.', band: ['They are not on your map', 'Runners cannot see you'], log: 'The hunters vanished' },
-    { runner: 'Fog! The next ping finds nobody.', hunter: 'Fog! The next ping finds nobody.', band: ['The next ping finds nobody', 'The next ping finds nobody'], log: 'Fog came up' },
-    { runner: 'A gift! Everyone has one more power-up.', hunter: 'A gift! Everyone has one more power-up.', log: 'Everyone got a power-up' },
+    { runner: 'Fog. The next ping finds nobody.', hunter: 'Fog. The next ping finds nobody.', band: ['The next ping finds nobody', 'The next ping finds nobody'], log: 'Fog came up' },
+    { runner: 'A gift. Everyone has one more power-up.', hunter: 'A gift. Everyone has one more power-up.', log: 'Everyone got a power-up' },
   ];
   const it = await Promise.any(all.map((one) => bob.getByText(one.runner).first().waitFor({ timeout: 90_000 }).then(() => one)));
   await ada.getByText(it.hunter).first().waitFor();

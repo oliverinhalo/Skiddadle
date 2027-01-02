@@ -17,6 +17,7 @@ import {
   VOICE,
 } from '../shared/protocol';
 import { prepareArchivedRun } from './accounts';
+import { noteAwake } from './allowance';
 import { type Env, freeHosting } from './env';
 import { calendarFile } from './calendar';
 import { Game, type GameData, type Player, Refused, type Speech, type Step, randomId } from './game';
@@ -30,6 +31,8 @@ const SAVE_EVERY = 10_000;
 /** Changes closer together than this share one write, and one message to each phone. */
 const SAVE_GAP = 1000;
 const TELL_GAP = 200;
+/** How many ticks are counted together. An update in between loses no more than these. */
+const COUNT_EVERY = 300;
 /** With nobody connected and nothing heard for this long, the clock stops until somebody is back. */
 const EMPTY_AFTER = 60_000;
 const MAX_MESSAGE = 8192;
@@ -95,6 +98,8 @@ export class GameRoom extends DurableObject<Env> {
   /** Phones on a poor line, which are told where people are less often. */
   private weak = new WeakSet<WebSocket>();
   private ticks = 0;
+  /** Of those, the ones that nobody has counted yet. */
+  private awake = 0;
   private rates = new WeakMap<WebSocket, { second: number; count: number }>();
   /** By player. */
   private talks = new Map<string, Talk>();
@@ -683,6 +688,12 @@ export class GameRoom extends DurableObject<Env> {
   private stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.countAwake();
+  }
+
+  private countAwake() {
+    if (this.awake && this.env.ACCOUNTS) this.ctx.waitUntil(noteAwake(this.env, this.awake));
+    this.awake = 0;
   }
 
   /** Friends often just close the page, and a clock nobody sees still uses up the day's allowance. */
@@ -693,6 +704,7 @@ export class GameRoom extends DurableObject<Env> {
   private tick() {
     const game = this.game;
     if (!game?.running) return this.stop();
+    if (++this.awake >= COUNT_EVERY) this.countAwake();
     const now = Date.now();
     this.apply(() => game.advance(now));
     this.ticks++;

@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { SITE_NAME, formatPrice } from '../../shared/vars';
 import { follow, request } from '../account';
+import { minutes } from '../ui/format';
 import { Busy, Loading, Problem, toast } from '../ui/kit';
 import { Copies } from './Copies';
 import { type Deed, Did } from './Did';
@@ -10,6 +11,8 @@ import { type Message, Told } from './Told';
 interface Stats {
   access: { day: string; source: string; device: string; count: number }[];
   modes: { day: string; mode: string; count: number }[];
+  /** How long games ran, by day in UTC, and what the free plan carries in one. */
+  awake: { days: { day: string; seconds: number }[]; free: number };
   accounts: number;
   payments: { id: string; email: string; kind: string; amount: number; createdAt: number }[];
   signups: { day: string; count: number }[];
@@ -247,6 +250,7 @@ function Panel() {
           ))}
           {!stats.modes.length && <li className="aside">No finished games yet.</li>}</ol>
         </section>
+        <Room {...stats.awake} />
         {stats.broke.length > 0 && <section>
           <h3>What broke</h3>
           <p className="aside">Errors on people’s phones and on the server in the last month. They do not say who it was.</p>
@@ -260,5 +264,24 @@ function Panel() {
         <Copies />
       </>}
     </div>
+  );
+}
+
+/** How much of a day on Cloudflare's free plan the games take. */
+function Room({ days, free }: Stats['awake']) {
+  const today = days.find((it) => it.day === new Date().toISOString().slice(0, 10))?.seconds ?? 0;
+  const most = days.reduce<Stats['awake']['days'][number] | null>((a, b) => (a && a.seconds >= b.seconds ? a : b), null);
+  const row = (what: string, when: string, seconds: number) => (
+    <li><span className="who"><b>{what}</b><small>{when}</small></span><b>{minutes(Math.round(seconds / 60))}, {Math.round(seconds / free * 100)}%</b></li>
+  );
+  return (
+    <section>
+      <h3>Room on the free plan</h3>
+      <p className="aside">Cloudflare’s free plan carries about {Math.round(free / 3600)} hours of games a day, all of them together. After that they stop until midnight UTC, and the admin gets an email well before. With the paid plan they go on.</p>
+      <ol className="account-list">
+        {row('Games today', 'Since midnight UTC', today)}
+        {most && row('Busiest day', `${most.day}, of the last 30`, most.seconds)}
+      </ol>
+    </section>
   );
 }

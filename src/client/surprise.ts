@@ -14,11 +14,11 @@ export function surpriseNews(what: Surprise, role: Role): string {
   const runner = role === 'runner', hunter = role === 'hunter';
   switch (what) {
     case 'lights':
-      return `Lights on! ${runner ? 'Hunters see you live' : hunter ? 'You see every runner live' : 'Hunters see every runner live'} for ${SURPRISE_LASTS.lights / 1000} seconds.`;
+      return `Lights on. ${runner ? 'Hunters see you live' : hunter ? 'You see every runner live' : 'Hunters see every runner live'} for ${SURPRISE_LASTS.lights / 1000} seconds.`;
     case 'vanish':
       return `${runner ? 'The hunters are off your map' : hunter ? 'Runners cannot see you' : 'Runners cannot see the hunters'} for a minute.`;
-    case 'fog': return 'Fog! The next ping finds nobody.';
-    case 'gift': return runner || hunter ? 'A gift! Everyone has one more power-up.' : 'Everyone got one more power-up.';
+    case 'fog': return 'Fog. The next ping finds nobody.';
+    case 'gift': return runner || hunter ? 'A gift. Everyone has one more power-up.' : 'Everyone got one more power-up.';
   }
 }
 
