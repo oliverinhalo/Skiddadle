@@ -119,6 +119,21 @@ it('lets what somebody says grow in its place, among what people wrote', async (
   expect(all.at(-1)).toBe('Talk 149');
 });
 
+it('puts the path of somebody who is back into the replay it has', async () => {
+  const net = await inGame();
+  const hear = async (m: object) => {
+    sockets[0].hear(JSON.stringify(m));
+    await vi.advanceTimersByTimeAsync(20);
+    return net.get().replay;
+  };
+  const [old, longer] = [[[1000, 51, 0]], [[1000, 51, 0], [6000, 51.1, 0]]];
+  // Nobody has looked at the replay yet. It has all of it once they do.
+  expect(await hear({ t: 'route', id: 'bob', track: longer })).toBeNull();
+  const whole = { tracks: { bob: old, cat: old }, freed: [], plan: null };
+  expect(await hear({ t: 'replay', replay: whole })).toEqual(whole);
+  expect(await hear({ t: 'route', id: 'bob', track: longer })).toEqual({ ...whole, tracks: { bob: longer, cat: old } });
+});
+
 describe('losing signal', () => {
   it('backs off instead of hammering, and slips back into the same game', async () => {
     const net = await inGame();

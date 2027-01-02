@@ -596,10 +596,14 @@ it('puts what a phone kept without signal into everyone\'s replay, also after th
 
   // Hers come when the game is over, and one of them for the second time.
   await cat.say({ t: 'trail', steps: [...steps, ...steps.slice(4)] });
-  expect(hunter.count('replay')).toBe(2);
-  expect(hunter.last('replay')!.replay.tracks[cat.id].length).toBe(5);
+  expect(hunter.last('route')).toMatchObject({ id: cat.id });
+  expect(hunter.last('route')!.track.length).toBe(5);
   await cat.say({ t: 'trail', steps: 'nonsense' } as never);
-  expect(hunter.count('replay')).toBe(2);
+  expect(hunter.count('route')).toBe(1);
+  // The others have the rest already. Whoever asks now gets all of it.
+  expect(hunter.count('replay')).toBe(1);
+  await hunter.say({ t: 'replay' });
+  expect(hunter.last('replay')!.replay.tracks[cat.id]).toEqual(hunter.last('route')!.track);
 });
 
 /** As a phone sends it that cannot keep a line open. */

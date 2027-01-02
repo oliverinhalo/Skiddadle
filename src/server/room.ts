@@ -314,23 +314,24 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   /**
-   * Someone is back who had no signal for a while. If the game is over by now, everyone's replay is missing a piece.
+   * Someone is back who had no signal for a while. If the game is over by now, everyone's replay is missing a piece,
+   * and gets only that: with fifty players the whole of it can be a megabyte.
    * Says up to when the steps were that have arrived.
    */
   private fillIn(id: string, steps: Track, now: number, back?: Back): number | undefined {
     let used = 0;
     this.apply(() => void (used = this.game!.fillIn(id, steps, now)), back);
-    if (used) this.passOnSteps();
+    if (used) this.passOnSteps(id);
     const until = Array.isArray(steps) ? Number(steps.at(-1)?.[0]) : NaN;
     return Number.isFinite(until) ? until : undefined;
   }
 
-  private passOnSteps() {
+  private passOnSteps(id: string) {
     this.patched = true;
     this.saveSoon();
-    const replay = this.replay();
-    if (!replay) return;
-    const raw = JSON.stringify({ t: 'replay', replay } satisfies ServerMsg);
+    const track = this.replay()?.tracks[id];
+    if (!track) return;
+    const raw = JSON.stringify({ t: 'route', id, track } satisfies ServerMsg);
     for (const [socket, owner] of this.sockets()) {
       const p = this.game!.player(owner);
       if (p && this.game!.insider(p)) this.push(socket, raw);
