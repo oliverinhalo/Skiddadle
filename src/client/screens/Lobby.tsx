@@ -536,7 +536,7 @@ function Rules({ state, pins, hunting, talk }: { state: StateMsg; pins: string[]
   const active = PRESETS.find((p) => Object.entries(p.settings).every(([k, v]) => s[k as keyof Settings] === v));
   return (
     <section>
-      <div className="players-head">
+      <div className="rules-head">
         <RulesTitle s={s} />
         <Ideas s={s} set={set} />
       </div>
