@@ -1,6 +1,6 @@
 /* Someone waiting: a hollow runner, with a ring round them that fills as they are set free. */
 .pip.pip-waiting { --held: 0; --goal: #c4007a; }
-[data-theme='night'] .pip.pip-waiting { --goal: #ff5cbc; }
+[data-map='night'] .pip.pip-waiting { --goal: #ff5cbc; }
 .pip-waiting { z-index: 1; }
 /* Bigger while somebody is there, so that the ring shows round whoever is standing next to them. */
 .pip-waiting b { --d: calc(32px + clamp(0, var(--held) * 100, 1) * 20px); width: var(--d); height: var(--d); background: conic-gradient(var(--goal) calc(var(--held) * 360deg), var(--rim) 0); color: var(--c); box-shadow: 0 0 0 2px var(--c); font-size: 13px; isolation: isolate; }

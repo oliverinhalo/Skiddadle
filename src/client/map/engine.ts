@@ -26,7 +26,9 @@ import { drew, fromKept, viaKept } from './kept';
 import keptUrl from './kept.worker.js?url';
 import { Mender } from './mend';
 import { edges, shade } from './shade';
-import { type Theme, mapStyle } from './style';
+import type { Skin } from './skin';
+import { spotImages } from './spots';
+import { mapStyle } from './style';
 import { DEEPEST } from './tiles';
 
 setWorkerUrl(workerUrl);
@@ -153,10 +155,12 @@ export class MapEngine {
   /** Called when the player drags the map themselves. */
   onPan: (() => void) | null = null;
 
-  constructor(el: HTMLElement, private theme: Theme) {
+  constructor(el: HTMLElement, private skin: Skin) {
+    // Players stand out on the map they are on, whatever the colours of the rest of the app.
+    el.dataset.map = skin.theme;
     this.map = new MapLibre({
       container: el,
-      style: mapStyle(theme),
+      style: mapStyle(skin),
       center: [-0.1657, 51.5073],
       zoom: 13,
       maxPitch: 65,
@@ -283,15 +287,18 @@ export class MapEngine {
   /** There is signal again, so whatever is missing from the map is fetched, or taken from the phone. */
   mend = () => this.mender.hurry();
 
-  setTheme(theme: Theme) {
-    if (theme === this.theme) return;
-    this.theme = theme;
+  /** The same map in other colours, or drawn another way. Everything on it stays where it is. */
+  setSkin(skin: Skin) {
+    if (skin === this.skin) return;
+    this.skin = skin;
     this.ready = false;
-    this.map.setStyle(mapStyle(theme), { diff: false });
+    this.map.getContainer().dataset.map = skin.theme;
+    this.map.setStyle(mapStyle(skin), { diff: false });
   }
 
   private dress() {
-    const { map, theme } = this;
+    const { map, skin: { theme, look } } = this;
+    if (look === 'detailed') for (const [id, picture, pixelRatio] of spotImages(theme)) map.addImage(id, picture, { pixelRatio });
     for (const id of ['off', 'outside', 'edge', 'next', 'final', 'clues', 'trails']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0.02 });
     const under = map.getLayer('street-name') ? 'street-name' : undefined;
     // Off limits is under the paper, so that whatever of it is outside the zone fades with the rest, and under the names of lakes.
@@ -360,7 +367,7 @@ export class MapEngine {
   private clues: { clues: Clue[]; about: string[] } = { clues: [], about: [] };
   private drawClues() {
     if (!this.ready) return;
-    const { map, base, theme, clues: { clues, about } } = this;
+    const { map, base, skin: { theme }, clues: { clues, about } } = this;
     if (map.getLayer('shade')) map.removeLayer('shade');
     if (map.getSource('shade')) map.removeSource('shade');
     this.source('clues').setData(base && clues.length ? { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: edges(base, clues) } } : EMPTY);

@@ -1,6 +1,6 @@
 /* Objectives are controls: the magenta circles an orienteer has to visit, with their numbers. */
 .pip.pip-control { --c: #c4007a; --on: #fff; --held: 0; }
-[data-theme='night'] .pip.pip-control { --c: #ff5cbc; --on: #111; }
+[data-map='night'] .pip.pip-control { --c: #ff5cbc; --on: #111; }
 .pip-control { z-index: 1; }
 /* Bigger while somebody holds it, so that the ring shows round whoever is standing there. */
 .pip-control b { --d: calc(42px + clamp(0, var(--held) * 100, 1) * 10px); width: var(--d); height: var(--d); background: conic-gradient(var(--c) calc(var(--held) * 360deg), var(--on) 0); color: var(--c); font-family: var(--wide); font-size: 18px; font-weight: 840; font-stretch: 80%; box-shadow: 0 1px 6px 1px rgb(0 0 0 / 0.25); isolation: isolate; }

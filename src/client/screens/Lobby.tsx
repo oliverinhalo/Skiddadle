@@ -20,6 +20,7 @@ import { play } from '../fx';
 import { dayAndTime, fullDay } from '../plans';
 import { SOUNDS_LIKE, noiseOf, sideName } from '../indoors';
 import { Colours, Fold, IconButton, QrCode, Segmented, Sheet, Stepper, TallCard, Toggle, arrive, loadQr, toast, useClearance } from '../ui/kit';
+import { MapLook } from '../ui/MapLook';
 import { lastGame, offWords, rememberGame, zoneWidth } from '../zones';
 import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
@@ -372,6 +373,7 @@ export function YourPhone({ state }: { state: StateMsg }) {
       {!indoors && <BackgroundLine state={state} />}
       <SaveToggle state={state} />
       <Colours />
+      {!indoors && <MapLook />}
     </section>
   );
 }

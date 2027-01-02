@@ -27,6 +27,7 @@ import { clock, metres, useClock } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon, type IconName } from '../ui/icons';
 import { Colours, Digits, Fold, HoldButton, IconButton, Segmented, Sheet, Toasts, Toggle, arrive, letGo, springy, toast, useClearance, useDialog, wide } from '../ui/kit';
+import { MapLook } from '../ui/MapLook';
 import { placeNames } from '../ui/labels';
 import { canSpeak, setVoice, speak, voiceOn } from '../voice';
 import { BackgroundLine } from './Background';
@@ -1003,6 +1004,7 @@ export function Menu({ state, onClose }: { state: StateMsg; onClose: () => void 
       {!game.practice && <RadioTools />}
       {you.host && !game.practice && <Poor settings={game.settings} />}
       <Colours />
+      {!indoors && <MapLook />}
       {!indoors && <BackgroundLine state={state} />}
       {/* Up to 50 people, so they wait until someone wants them. */}
       <button type="button" className="menu-row" aria-expanded={listed} onClick={() => setListed(!listed)}>

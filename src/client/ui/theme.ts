@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { Theme } from '../map/style';
+import { LOOKS, type Look, type Skin, type Theme } from '../map/skin';
 import { Shell, native, shellCan, store } from '../platform';
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -62,6 +62,43 @@ const follow = (fn: () => void) => {
   subs.add(fn);
   return () => void subs.delete(fn);
 };
-export const useTheme = () => useSyncExternalStore(follow, current);
 export const useKeptDark = () => useSyncExternalStore(follow, () => hidden);
 export const useThemeChoice = () => useSyncExternalStore(follow, (): Choice => choice ?? 'auto');
+
+/** What somebody chose for the map. Its colours follow the app's unless they are set apart. */
+export interface MapChoice {
+  look: Look;
+  light: Choice;
+  flat: boolean;
+  large: boolean;
+}
+const PLAIN: MapChoice = { look: 'simple', light: 'auto', flat: false, large: false };
+/** Nothing that was stored by another version can leave somebody without a map. */
+function read(): MapChoice {
+  const { look, light, flat, large } = { ...PLAIN, ...store.get<Partial<MapChoice> | null>('map', null) };
+  return {
+    look: LOOKS.includes(look) ? look : PLAIN.look,
+    light: light === 'day' || light === 'night' ? light : 'auto',
+    flat: flat === true,
+    large: large === true,
+  };
+}
+let map = read();
+
+export function setMap(to: Partial<MapChoice>) {
+  map = { ...map, ...to };
+  store.set('map', map);
+  subs.forEach((fn) => fn());
+}
+export const useMapChoice = () => useSyncExternalStore(follow, () => map);
+
+let skin: Skin | null = null;
+/** The map as it is now. Hiding in the dark comes before what anybody chose. */
+export function mapSkin(): Skin {
+  const { look, light, flat, large } = map;
+  const theme = hidden || light === 'auto' ? current() : light;
+  // The same one for as long as nothing changes, or the map would be drawn anew each time.
+  if (skin?.theme !== theme || skin.look !== look || skin.flat !== flat || skin.large !== large) skin = { theme, look, flat, large };
+  return skin;
+}
+export const useMapSkin = () => useSyncExternalStore(follow, mapSkin);

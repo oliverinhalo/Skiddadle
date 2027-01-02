@@ -9,6 +9,7 @@ The values are in `src/client/ui/tokens.css`, and the shared pieces in `kit.css`
 | Magenta | The zone, and being outside it. Nothing else | One meaning for each colour |
 | Hunters | Orange squares, with dark text on them | White on that orange is too hard to read |
 | Runners | Discs, black by day and white at night | They stand out on every part of the map |
+| The map | Simple unless somebody chooses Detailed or Bold. In each, the zone stands out and the places keep off the colours of the game. Players go by the colours of the map, not of the app | A map is a matter of taste, and the game is not |
 | Side | Always a shape and a word as well | Nobody should depend on colour |
 | Red | Only for what cannot be undone | |
 | Orange buttons | One on a screen | It is clear what comes next |

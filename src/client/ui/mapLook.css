@@ -1,0 +1,6 @@
+.looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); padding: var(--s2) 0 var(--s3); }
+.looks button { display: grid; gap: var(--s2); padding: 0; font-size: min(var(--t-note), 4.2vw); font-weight: 600; line-height: 1.2; color: var(--soft); text-align: center; }
+/* The ring lies outside the picture, with a little air between them, so that it shows on every map. */
+.looks img { display: block; width: 100%; height: auto; aspect-ratio: 112 / 92; object-fit: cover; border-radius: var(--r-control); corner-shape: var(--corner); box-shadow: 0 0 0 1px var(--line); transition: box-shadow 0.2s; }
+.looks [aria-pressed='true'] { color: var(--ink); }
+.looks [aria-pressed='true'] img { box-shadow: 0 0 0 2.5px var(--paper), 0 0 0 5px var(--ink); }

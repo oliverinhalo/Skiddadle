@@ -24,7 +24,7 @@ npm run e2e             # whole games in real browsers, a few minutes
 
 - `npm run e2e -- rounds practice` plays only those games. Each is a file in `test/e2e`.
 - `GAMES=2000 FROM=1000 npx vitest run test/random.test.ts` plays 2000 random games against the rules.
-- `node scripts/screens.mjs` redraws the picture in the README, and `scripts/preview.mjs` the one that chat apps show.
+- `node scripts/screens.mjs` redraws the picture in the README, and `scripts/preview.mjs` the one that chat apps show. After a change to `src/client/map/style.ts` or `spots.ts`, `scripts/looks.mjs` redraws the pictures in the settings.
 - A change to `android` also plays a round in the real app, on GitHub.
 
 Keep a pull request to one thing, with a test for what it changes. Say in plain words what somebody playing will notice. Everything that reaches `main` goes online by itself a few minutes later.

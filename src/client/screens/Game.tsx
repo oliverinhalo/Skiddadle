@@ -24,7 +24,7 @@ import { amWaiting, isNews, mySide } from '../rescue';
 import { standingLine, standings, withMe } from '../teams';
 import { clearNews, clearToasts, toast } from '../ui/kit';
 import { isDark } from '../sun';
-import { darkOutside, keepDark, useTheme } from '../ui/theme';
+import { darkOutside, keepDark, useMapSkin } from '../ui/theme';
 import { speak } from '../voice';
 import { bandFor, followSignal } from '../signal';
 import { useMute } from '../sound';
@@ -163,17 +163,17 @@ function Game({ state }: { state: StateMsg }) {
 function Outdoors({ state, running, onKeep }: { state: StateMsg; running: boolean; onKeep: () => void }) {
   const { game } = state;
   const { link } = useNet();
-  const theme = useTheme();
+  const skin = useMapSkin();
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapEngine | null>(null);
   useEffect(() => {
-    const engine = new MapEngine(box.current!, theme);
+    const engine = new MapEngine(box.current!, skin);
     setMap(engine);
     // End-to-end tests read the camera through this.
     if (import.meta.env.DEV) (window as unknown as { __map: MapEngine }).__map = engine;
     return () => engine.destroy();
   }, []);
-  useEffect(() => map?.setTheme(theme), [map, theme]);
+  useEffect(() => map?.setSkin(skin), [map, skin]);
   useEffect(() => {
     if (!running || game.practice) return;
     const look = () => {

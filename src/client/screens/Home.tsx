@@ -11,6 +11,7 @@ import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Busy, Colours, IconButton, Loading, Problem, QrCode, Sheet, toast, useWrong } from '../ui/kit';
+import { MapLook } from '../ui/MapLook';
 import { VERSION, part, rest } from '../update';
 import { NoMap } from './NoMap';
 import { PastGames } from './Record';
@@ -188,12 +189,13 @@ export function Home() {
         </>}
         <button type="button" className="menu-row" onClick={() => setOpen('tell')}>Something wrong? Tell us <Icon name="chevron" turn={-90} /></button>
         {account?.admin && <button type="button" className="menu-row" onClick={() => setOpen('admin')}>Admin panel <Icon name="chevron" turn={-90} /></button>}
+        <Colours />
+        <MapLook />
         {VERSION && <a className="menu-row" href={`${REPO_URL}/releases`} target="_blank" rel="noopener noreferrer">What’s new <span className="count">v{VERSION}</span></a>}
         {LEGAL_MENU.map(({ href, label }) => (
           <a key={href} className="menu-row" href={href} target="_blank" rel="noopener noreferrer">{label}</a>
         ))}
         <a className="menu-row" href={REPO_URL} target="_blank" rel="noopener noreferrer">Source code on GitHub</a>
-        <Colours />
       </Sheet>}
       {open === 'iphone' && (
         <Sheet title="Put it on your iPhone" onClose={() => setOpen(null)}>

@@ -11,7 +11,7 @@ import { useKey } from '../keys';
 import { clock } from '../ui/format';
 import { IconButton, Sheet } from '../ui/kit';
 import { keepNamesApart } from '../ui/labels';
-import { useTheme } from '../ui/theme';
+import { useMapSkin } from '../ui/theme';
 import { Bars } from './Lasted';
 import { LogList, when } from './PastGames';
 
@@ -52,19 +52,19 @@ function Chase({ run, onClose }: Props) {
   const [map, setMap] = useState<MapEngine | null>(null);
   const [at, setAt] = useState(0);
   const [playing, setPlaying] = useState(!still.matches);
-  const theme = useTheme();
+  const skin = useMapSkin();
   const span = Math.max(1000, game.endedAt - game.startedAt);
   const lines = useMemo(() => (replay.log ? logLines({ ...game, log: replay.log, players, teams: game.teams?.list ?? null }) : []), [run]);
 
   useEffect(() => {
-    const engine = new MapEngine(box.current!, theme);
+    const engine = new MapEngine(box.current!, skin);
     setMap(engine);
     return () => engine.destroy();
   }, []);
 
   useEffect(() => {
-    map?.setTheme(theme);
-  }, [map, theme]);
+    map?.setSkin(skin);
+  }, [map, skin]);
 
   useEffect(() => {
     if (!map || !game.zone) return;

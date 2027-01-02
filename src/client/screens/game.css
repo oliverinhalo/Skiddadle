@@ -221,16 +221,19 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 .poster-sheet .slab { position: sticky; bottom: 0; }
 
 /* ---- people and things on the map ---- */
+/* The map can be light while the app is dark, and the other way round. What lies on it goes by the map. */
+[data-map='day'] { --course: #c4007a; --on-course: #ffffff; }
+[data-map='night'] { --course: #ff5cbc; --on-course: #111111; }
 .pip { width: 0; height: 0; pointer-events: none; --c: #111; --on: #fff; --rim: #fff; --fresh: 1; }
-[data-theme='night'] .pip { --c: #fff; --on: #111; --rim: #111; }
+[data-map='night'] .pip { --c: #fff; --on: #111; --rim: #111; }
 .pip.side-hunter { --c: #ff5a1f; --on: #111; }
 .pip > * { position: absolute; left: 0; top: 0; }
 .pip b { transform: translate(-50%, -50%); width: 28px; height: 28px; border-radius: 50%; background: var(--c); color: var(--on); box-shadow: 0 0 0 3px var(--rim), 0 1px 6px 3px rgb(0 0 0 / 0.25); font-size: 15px; line-height: 1; font-weight: 700; display: grid; place-items: center; }
 /* Orange hardly shows on yellow ground or grey roofs, so it is the dark line round it that is seen first. */
 .pip-hunter b { border-radius: 6px; box-shadow: 0 0 0 3px var(--rim), 0 0 0 4.5px rgb(17 17 17 / 0.75); }
-[data-theme='night'] .pip-hunter b { box-shadow: 0 0 0 3px var(--rim), 0 0 0 4.5px rgb(255 255 255 / 0.55); }
+[data-map='night'] .pip-hunter b { box-shadow: 0 0 0 3px var(--rim), 0 0 0 4.5px rgb(255 255 255 / 0.55); }
 .pip span { transform: translate(-50%, 18px); white-space: nowrap; color: #111; font-size: var(--t-small); font-weight: 700; line-height: 1.2; letter-spacing: 0; transition: opacity 0.2s; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff, 0 0 5px #fff; }
-[data-theme='night'] .pip span { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 4px #000, 0 0 5px #000; }
+[data-map='night'] .pip span { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 4px #000, 0 0 5px #000; }
 /* labels.ts moves a name to wherever there is room for it, or hides it. */
 .pip[data-name='above'] span { transform: translate(-50%, calc(-100% - 18px)); }
 .pip[data-name='right'] span { transform: translate(21px, -50%); }
