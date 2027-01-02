@@ -41,6 +41,18 @@ export default async function vip() {
   assert.deepEqual(await on(), [false, true, false]);
   await mode(/^Rescue/).click();
   assert.deepEqual(await on(), [false, false, true]);
+  // Or all the rules at once, from the list. What was there before is one tap away.
+  await ada.press('Game ideas');
+  await ada.still('.ideas');
+  await ada.screenshot({ path: `${SHOTS}/ideas.png` });
+  await ada.getByRole('button', { name: /^Bodyguard/ }).click();
+  await bob.getByRole('heading', { name: 'Rules Bodyguard' }).waitFor();
+  assert.deepEqual(await on(), [true, false, false]);
+  await ada.locator('.rule-tools').scrollIntoViewIfNeeded();
+  await ada.screenshot({ path: `${SHOTS}/ideas-on.png` });
+  await ada.press('Undo');
+  await bob.getByRole('heading', { name: 'Rules', exact: true }).waitFor();
+  assert.deepEqual(await on(), [false, false, true]);
   // The host reads what comes of being caught where the guests do, and not only under More rules.
   await ada.locator('.now').getByText('Caught runners become hunters.').waitFor();
   await mode(/^VIP/).click();
