@@ -452,6 +452,9 @@ export interface Replay {
   plan: ZonePlan | null;
 }
 
+/** Why a game does not start, in words that the host's phone knows, so that it can offer a way on. */
+export const NEEDS_PASS = 'This game needs a hosting pass before it can start.';
+
 export type ServerMsg =
   | StateMsg
   /** `got` is the last of the numbered messages from this player that got through. See `Sent`. */

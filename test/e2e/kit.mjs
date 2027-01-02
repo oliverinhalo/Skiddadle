@@ -33,19 +33,46 @@ await new Promise((done) => listener.listen(0, '127.0.0.1', done));
 export const out = await outside();
 const scratch = mkdtempSync(join(tmpdir(), 'skiddadle-'));
 const { ai, ...config } = readConfig({ config: 'wrangler.jsonc' }).rawConfig;
-writeFileSync(join(scratch, 'wrangler.json'), JSON.stringify({
-  ...config,
-  main: resolve('test/model.ts'),
-  assets: { ...config.assets, directory: resolve(config.assets.directory) },
-  services: [{ binding: ai.binding, service: config.name, entrypoint: 'Model' }],
-  vars: { WORDS: `http://127.0.0.1:${listener.address().port}`, FREE_HOSTING: 'true', ADMIN_EMAIL: 'boss@example.com', OUTSIDE: out.url, RESEND_API_KEY: 'test', SUMUP_API_KEY: 'test', SUMUP_MERCHANT_CODE: 'TEST' },
-}));
-const server = spawn(
-  process.execPath,
-  ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--config', join(scratch, 'wrangler.json'), '--port', String(PORT), '--inspector-port', '0',
-    '--persist-to', scratch, '--show-interactive-dev-session=false'],
-  { stdio: 'ignore', detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } },
-);
+const vars = { WORDS: `http://127.0.0.1:${listener.address().port}`, FREE_HOSTING: 'true', ADMIN_EMAIL: 'boss@example.com', OUTSIDE: out.url, RESEND_API_KEY: 'test', SUMUP_API_KEY: 'test', SUMUP_MERCHANT_CODE: 'TEST' };
+const servers = [];
+/** The built site, with a database of its own. */
+function serve(port, more = {}) {
+  const folder = mkdtempSync(join(scratch, 'site-'));
+  writeFileSync(join(folder, 'wrangler.json'), JSON.stringify({
+    ...config,
+    main: resolve('test/model.ts'),
+    assets: { ...config.assets, directory: resolve(config.assets.directory) },
+    services: [{ binding: ai.binding, service: config.name, entrypoint: 'Model' }],
+    vars: { ...vars, ...more },
+  }));
+  servers.push(spawn(
+    process.execPath,
+    ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--config', join(folder, 'wrangler.json'), '--port', String(port), '--inspector-port', '0',
+      '--persist-to', folder, '--show-interactive-dev-session=false'],
+    { stdio: 'ignore', detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } },
+  ));
+}
+serve(PORT);
+
+/** Waits until a site answers. */
+export async function awake(site) {
+  for (let i = 0; ; i++) {
+    if (await fetch(`${site}/api/where`).then((r) => r.ok, () => false)) return;
+    if (i > 150) throw new Error('The server did not start.');
+    await new Promise((done) => setTimeout(done, 200));
+  }
+}
+
+/** The site as it is where hosting takes a pass, and its address. */
+export async function shop() {
+  const gate = createTcp();
+  await new Promise((done) => gate.listen(0, '127.0.0.1', done));
+  const { port } = gate.address();
+  await new Promise((done) => gate.close(done));
+  serve(port, { FREE_HOSTING: 'false' });
+  await awake(`http://localhost:${port}`);
+  return `http://localhost:${port}`;
+}
 const proxy = process.env.HTTPS_PROXY && { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' };
 /**
  * What the microphone hears: something like syllables, five a second and each at its own height. The browser's own stand-in
@@ -400,5 +427,5 @@ export async function poorLine() {
 export async function close() {
   await browser.close();
   out.close();
-  process.kill(-server.pid, 'SIGKILL');
+  for (const { pid } of servers) process.kill(-pid, 'SIGKILL');
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { POINTS, type Replay, type StateMsg } from '../src/shared/protocol';
+import { NEEDS_PASS, POINTS, type Replay, type StateMsg } from '../src/shared/protocol';
 import { Room } from './room';
 
 const CENTER = { lat: 51.5073, lng: -0.1657 };
@@ -64,7 +64,62 @@ it('keeps the lobby open and explains when no game pass is available to start', 
   await vi.advanceTimersByTimeAsync(1000);
   expect(ada.state.game.phase).toBe('lobby');
   expect(bob.state.game.phase).toBe('lobby');
-  expect(ada.last('error')?.msg).toBe('Buy a single-game or lifetime hosting pass to start a game.');
+  expect(ada.last('error')?.msg).toBe(NEEDS_PASS);
+});
+
+it('keeps the host who goes to pay, also if the server sleeps meanwhile, but not for ever', async () => {
+  let passes = 0;
+  const room = await Room.open(false, { ACCOUNTS: accountsFor(async () => passes > 0) }, 'user-1');
+  const { ada, bob } = await lobby(room);
+  await ada.say({ t: 'start' });
+  const { token } = ada.last('welcome')!;
+  await ada.hangUp();
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  await room.settled();
+  await room.wake();
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  passes = 1;
+  const back = await room.phone({ t: 'resume', token });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(back.state.you.host).toBe(true);
+  await back.say({ t: 'start' });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(bob.state.game.phase).toBe('hiding');
+  await back.say({ t: 'end' });
+  await back.say({ t: 'again' });
+  // They only get that long for the game that took a pass.
+  await back.hangUp();
+  await vi.advanceTimersByTimeAsync(100_000);
+  expect(bob.state.you.host).toBe(true);
+});
+
+it('lets somebody else take over from a host who went to pay and never came back', async () => {
+  const room = await Room.open(false, { ACCOUNTS: accountsFor(async () => false) }, 'user-1');
+  const { ada, bob } = await lobby(room);
+  await ada.say({ t: 'start' });
+  await ada.hangUp();
+  await vi.advanceTimersByTimeAsync(14 * 60_000);
+  expect(bob.state.you.host).toBe(false);
+  await vi.advanceTimersByTimeAsync(2 * 60_000);
+  expect(bob.state.you.host).toBe(true);
+});
+
+it('takes the pass of whoever is the host by now, if whoever made the game has none left', async () => {
+  const asked: string[] = [];
+  const room = await Room.open(false, { ACCOUNTS: accountsFor(async (who) => !!asked.push(who) && who === 'user-2') }, 'user-1');
+  const ada = await room.phone({ t: 'join', name: 'Ada', hostKey: room.hostKey }, 'user-1');
+  const bob = await room.phone({ t: 'join', name: 'Bob' }, 'user-2');
+  await vi.advanceTimersByTimeAsync(1000);
+  await ada.say({ t: 'zone', zone: { type: 'circle', center: CENTER, radius: 500 } });
+  await ada.say({ t: 'start' });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(bob.state.game.phase).toBe('lobby');
+  expect(asked).toEqual(['user-1']);
+  await ada.say({ t: 'host', id: bob.id });
+  await bob.say({ t: 'start' });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(bob.state.game.phase).toBe('hiding');
+  expect(asked).toEqual(['user-1', 'user-1', 'user-2']);
 });
 
 it('saves every round, with the points of that round, also when the host plays again at once', async () => {

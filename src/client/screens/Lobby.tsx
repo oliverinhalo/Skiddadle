@@ -31,6 +31,7 @@ import { SaveMap } from './SaveMap';
 import { Returned } from './Latecomer';
 import { SoundCard } from './Sound';
 import { TalkLine } from './Talk';
+import { PassSheet } from './PassSheet';
 import { PlanButton, PlanLine, usePlan } from './Plan';
 import { PickReferee, refereeLine } from './Referee';
 import { PickTeam, TeamGroups } from './Teams';
@@ -149,6 +150,7 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
   return (
     <>
       <WayOut state={state} />
+      {you.host && <PassSheet />}
       <LobbyPanel map={map} panel={panel}>
         <LobbyHead state={state} />
 
