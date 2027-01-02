@@ -23,6 +23,7 @@ npm run e2e             # whole games in real browsers, a few minutes
 ```
 
 - `npm run e2e -- rounds practice` plays only those games. Each is a file in `test/e2e`.
+- `node test/copy.mjs` runs the checks on a copy that has its own name, prices and settings. Tests may not count on this site's.
 - `GAMES=2000 FROM=1000 npx vitest run test/random.test.ts` plays 2000 random games against the rules.
 - `node scripts/screens.mjs` redraws the picture in the README, and `scripts/preview.mjs` the one that chat apps show.
 - A change to `android` also plays a round in the real app, on GitHub.

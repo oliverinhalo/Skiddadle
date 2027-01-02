@@ -51,7 +51,7 @@ The **Ship** workflow builds both apps for your own address, and adds them to yo
    keytool -list -v -keystore key.p12 -storepass skiddadle
    ```
 
-4. Give your app a name of its own, or it cannot be installed beside this one. Change `app.skiddadle` in `android/app/build.gradle` (`applicationId`), `public/.well-known/assetlinks.json` and the Xcode project.
+4. Give your app a name of its own, or it cannot be installed beside this one. Change `app.skiddadle` in `android/app/build.gradle` (`applicationId`), `public/.well-known/assetlinks.json` and the Xcode project. The name under its icon is in `android/app/src/main/res/values/strings.xml` and `ios/App/App/Info.plist`.
 5. In `android/app/src/main/AndroidManifest.xml`, replace the two extra web addresses with your own, or take them out.
 
 To work on an app itself, open it in Android Studio, or in Xcode on a Mac:

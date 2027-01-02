@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { codeAt } from '../src/server/totp';
+import { HOST_PASSES, formatPrice } from '../src/shared/vars';
 import { outside } from './outside';
 
 /** Accounts and payments on the real Worker, with stand-ins for the services that send email and take money. */
@@ -28,8 +29,9 @@ beforeAll(async () => {
   writeFileSync(join(folder, 'wrangler.json'), JSON.stringify({
     ...rest, main: resolve('test/model.ts'), assets: { ...config.assets, directory: resolve('dist') },
     // All of these tests come from one address. How often one account or mailbox may be tried is left as it is.
-    ratelimits: config.ratelimits.map((it: { name: string }) => (it.name === 'AUTH' ? it : { ...it, simple: { limit: 10_000, period: 60 } })),
-    vars: { ...config.vars, OUTSIDE: out.url, RESEND_API_KEY: 'test', SUMUP_API_KEY: 'test', ADMIN_EMAIL: 'boss@example.com' },
+    ratelimits: config.ratelimits.map((it: { name: string }) => ({ ...it, simple: { limit: it.name === 'AUTH' ? 5 : 10_000, period: 60 } })),
+    // None of this site's own settings, which are different ones wherever somebody runs a copy.
+    vars: { OUTSIDE: out.url, EMAIL_FROM: 'Test <test@example.com>', RESEND_API_KEY: 'test', SUMUP_API_KEY: 'test', SUMUP_MERCHANT_CODE: 'TEST', ADMIN_EMAIL: 'boss@example.com' },
   }));
   server = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--local', '--config', join(folder, 'wrangler.json'), '--port', String(PORT),
     '--inspector-port', '0', '--persist-to', folder, '--show-interactive-dev-session=false'],
@@ -241,9 +243,12 @@ describe('the admin panel', () => {
     const did = async () => ((await api('/api/admin/stats', undefined, boss.cookie)).body!.did as { who: string; what: string; about: string }[])
       .map(({ who, what, about }) => `${who}: ${what}${about && `, ${about}`}`);
     expect(await did()).toEqual(['boss@example.com: Set up an authenticator app']);
+    const was = { game: HOST_PASSES.game.amount, lifetime: HOST_PASSES.lifetime.amount };
+    expect((await api('/api/payments/prices')).body).toMatchObject(was);
+    const now = { game: was.game + 50, lifetime: was.lifetime + 500 };
     for (const [route, body, line] of [
-      ['prices', { game: 150, lifetime: 1000 }, 'Changed the price of a game from £1 to £1.50'],
-      ['prices', { game: 150, lifetime: 1500 }, 'Changed the price of a lifetime pass from £10 to £15'],
+      ['prices', { ...was, game: now.game }, `Changed the price of a game from ${formatPrice(was.game)} to ${formatPrice(now.game)}`],
+      ['prices', now, `Changed the price of a lifetime pass from ${formatPrice(was.lifetime)} to ${formatPrice(now.lifetime)}`],
       ['grant', { email: 'Nosy@example.com' }, 'Gave a lifetime pass, nosy@example.com'],
       ['game-passes', { email: 'nosy@example.com', change: 1 }, 'Gave a game pass, nosy@example.com'],
       ['game-passes', { email: 'nosy@example.com', change: -1 }, 'Took away a game pass, nosy@example.com'],
@@ -256,7 +261,7 @@ describe('the admin panel', () => {
       expect(await did()).toEqual([`boss@example.com: ${line}`, ...before]);
     }
     const all = await did();
-    for (const [route, body] of [['prices', { game: 150, lifetime: 1500 }], ['revoke', { email: 'nobody@example.com' }], ['prices', { game: -1 }], ['copy?table=runs']] as typeof ROUTES) {
+    for (const [route, body] of [['prices', now], ['revoke', { email: 'nobody@example.com' }], ['prices', { game: -1 }], ['copy?table=runs']] as typeof ROUTES) {
       await api(`/api/admin/${route}`, body, boss.cookie);
     }
     expect(await did(), 'something that changed nothing, or the next piece of a copy, got a line').toEqual(all);

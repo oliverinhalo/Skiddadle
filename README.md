@@ -272,7 +272,7 @@ These are in `src/shared/vars.ts`.
 
 | Name | What it does |
 |---|---|
-| `SITE_NAME` | What the site calls itself |
+| `SITE_NAME` | What the site calls itself. The apps have [names of their own](docs/apps.md#your-own-apps) |
 | `REPO_URL` | Where **Source code** in the menu leads |
 | `ADDRESSES` | Every address of the same site, so that a code scanned on one opens on the others |
 | `HOST_PASSES` | What passes are called, and what they cost until you change that in the admin panel |

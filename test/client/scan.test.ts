@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 vi.mock('../../src/client/fx', () => ({ play() {} }));
 vi.mock('../../src/client/platform', () => ({ SERVER: 'https://skiddadle.example' }));
+vi.mock('../../src/shared/vars', () => ({ SITE_NAME: 'Test', ADDRESSES: ['one.example', 'two.example', 'three.example'] }));
 const { gameIn } = await import('../../src/client/screens/Scan');
 
 it('finds the game in a code from this website', () => {
@@ -15,13 +16,13 @@ it.each(['https://elsewhere.example/BCDFG', 'https://skiddadle.example/', 'https
 afterEach(() => void vi.resetModules());
 
 it('takes a code from any address of the same website, and from no other', async () => {
-  vi.doMock('../../src/client/platform', () => ({ SERVER: 'https://skiddadle.jacobelilevy.workers.dev' }));
+  vi.doMock('../../src/client/platform', () => ({ SERVER: 'https://three.example' }));
   const { gameIn } = await import('../../src/client/screens/Scan');
-  expect(gameIn('https://skidaddle.jacoblevy.co.uk/BCDFG')).toBe('BCDFG');
-  expect(gameIn('https://skiddadle.jacoblevy.co.uk/BCDFG')).toBe('BCDFG');
-  expect(gameIn('https://skidaddle.app/BCDFG')).toBe(null);
-  expect(gameIn('https://skidaddle.jacoblevy.co.uk.evil.test/BCDFG')).toBe(null);
+  expect(gameIn('https://one.example/BCDFG')).toBe('BCDFG');
+  expect(gameIn('https://two.example/BCDFG')).toBe('BCDFG');
+  expect(gameIn('https://four.example/BCDFG')).toBe(null);
+  expect(gameIn('https://one.example.evil.test/BCDFG')).toBe(null);
 });
 
-it('on a site of its own, does not take codes from this one', () =>
-  expect(gameIn('https://skidaddle.jacoblevy.co.uk/BCDFG')).toBe(null));
+it('on a site of its own, does not take codes from the others', () =>
+  expect(gameIn('https://one.example/BCDFG')).toBe(null));

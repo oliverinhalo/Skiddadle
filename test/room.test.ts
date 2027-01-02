@@ -3,6 +3,7 @@ import type { GameData } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
 import type { Replay } from '../src/shared/protocol';
 import type { Settings } from '../src/shared/settings';
+import { SITE_NAME } from '../src/shared/vars';
 import { Room, type Socket } from './room';
 
 const CENTER = { lat: 51.5073, lng: -0.1657 };
@@ -273,7 +274,7 @@ it('keeps a planned game while everyone is away, and puts it in their calendar',
   const stamp = (at: number) => new Date(at).toISOString().replace(/[-:]|\.\d+/g, '');
   const { duration, headStart } = ada.state.game.settings;
   const whole = file.replace(/\r\n /g, '');
-  for (const line of [`DTSTART:${stamp(at)}`, `DTEND:${stamp(at + duration * 60_000 + headStart * 1000)}`, `SUMMARY:Skidaddle with P0`, 'URL:https://example.com/BCDFG']) {
+  for (const line of [`DTSTART:${stamp(at)}`, `DTEND:${stamp(at + duration * 60_000 + headStart * 1000)}`, `SUMMARY:${SITE_NAME} with P0`, 'URL:https://example.com/BCDFG']) {
     expect(whole.split('\r\n')).toContain(line);
   }
   expect(whole).toContain('DESCRIPTION:The code is BCDFG. Open this to join: https://example.com/BCDFG');

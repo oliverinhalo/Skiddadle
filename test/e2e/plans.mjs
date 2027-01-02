@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { SITE_NAME } from '../../src/shared/vars.ts';
 import { SHOTS, SITE, metres, phone } from './kit.mjs';
 
 /** What Google does for a browser with a window, and nobody does here. The address leads nowhere. */
@@ -80,12 +81,12 @@ export default async function plans() {
   await title.waitFor();
   const file = await fetch(await toCalendar.evaluate((a) => a.href));
   assert.match(file.headers.get('content-type'), /^text\/calendar/);
-  assert.match(await file.text(), /SUMMARY:Skidaddle with Ada\r\n/);
+  assert.ok((await file.text()).includes(`SUMMARY:${SITE_NAME} with Ada\r\n`));
   assert.match(await bob.getByRole('link', { name: 'Directions' }).getAttribute('href'), /destination=51\.50\d+,-0\.16\d+$/);
   await bob.evaluate(fakePush);
   const notify = bob.getByRole('button', { name: 'Notify me' });
   await notify.tap();
-  await bob.getByText(/^Notifications are off for Skidaddle/).waitFor();
+  await bob.getByText(`Notifications are off for ${SITE_NAME}`).waitFor();
   await bob.context().grantPermissions(['geolocation', 'notifications'], { origin: SITE });
   await notify.tap();
   await bob.getByRole('button', { name: 'Notify me', pressed: true }).waitFor();
@@ -105,7 +106,7 @@ export default async function plans() {
   await bob.screenshot({ path: `${SHOTS}/plan-home.png` });
   await push(bob, { ...note, kind: 'now' });
   for (let i = 0; i < 50 && !(await shown()).length; i++) await bob.waitForTimeout(100);
-  assert.deepEqual(await shown(), [{ title: 'Skidaddle with Ada', body: 'It can start at any moment.', tag: code }]);
+  assert.deepEqual(await shown(), [{ title: `${SITE_NAME} with Ada`, body: 'It can start at any moment.', tag: code }]);
   await bob.reload();
   await bob.locator('.planned').tap();
   await bob.locator('.plan h2').waitFor();

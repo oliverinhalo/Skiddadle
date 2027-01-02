@@ -15,3 +15,15 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+
+  copy:
+    # Somebody else's copy, with settings of its own, has to pass the same checks, or theirs never goes online.
+    # Only before a change is merged, so that nothing waits for it.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: node test/copy.mjs

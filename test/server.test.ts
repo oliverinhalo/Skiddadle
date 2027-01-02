@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { ClientMsg, ServerMsg, StateMsg } from '../src/shared/protocol';
+import { HOST_PASSES } from '../src/shared/vars';
 
 /** Plays against the real Worker and Durable Object, in Cloudflare's own runtime. */
 const PORT = await new Promise<number>((done) => {
@@ -114,7 +115,7 @@ it('keeps account APIs private and requires email delivery before signup', async
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ pass: 'game' }),
   })).status).toBe(401);
-  expect(await (await fetch(`${URL}/api/payments/prices`)).json()).toEqual({ game: 100, lifetime: 1000, hosting: 'free' });
+  expect(await (await fetch(`${URL}/api/payments/prices`)).json()).toEqual({ game: HOST_PASSES.game.amount, lifetime: HOST_PASSES.lifetime.amount, hosting: 'free' });
   expect((await fetch(`${URL}/api/payments/status?reference=00000000000000000000000000000000`)).status).toBe(401);
   for (const of of ['', '?of=month', '?of=nonsense']) expect(await (await fetch(`${URL}/api/leaderboard${of}`)).json()).toEqual({ leaders: [] });
   expect((await fetch(`${URL}/api/leaderboard?of=together`)).status).toBe(401);

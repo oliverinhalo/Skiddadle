@@ -12,6 +12,15 @@ export default defineConfig({
   plugins: [
     react(),
     {
+      name: 'site-name',
+      // As an entity, a quotation mark in the name ends neither an attribute nor the script.
+      transformIndexHtml: { order: 'pre', handler: (html) => html.replaceAll('Skidaddle', SITE_NAME.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)) },
+      closeBundle() {
+        const file = 'dist/manifest.webmanifest';
+        if (this.environment.mode === 'build') writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), name: SITE_NAME, short_name: SITE_NAME }));
+      },
+    },
+    {
       name: 'version-file',
       apply: 'build',
       closeBundle: () => writeFileSync('dist/version.json', JSON.stringify({ build })),
