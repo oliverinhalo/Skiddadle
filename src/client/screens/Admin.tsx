@@ -3,6 +3,7 @@ import { SITE_NAME, formatPrice } from '../../shared/vars';
 import { follow, request } from '../account';
 import { Busy, Loading, Problem, toast } from '../ui/kit';
 import { Copies } from './Copies';
+import { type Deed, Did } from './Did';
 import { SecondStep, type Step } from './SecondStep';
 import { type Message, Told } from './Told';
 
@@ -15,6 +16,7 @@ interface Stats {
   refused: number;
   told: Message[];
   broke: { what: string; version: string; phone: string; count: number; lastAt: number }[];
+  did: Deed[];
 }
 
 /** In pence. */
@@ -254,6 +256,7 @@ function Panel() {
               <small>{[it.version, it.phone, new Date(it.lastAt).toLocaleDateString()].filter(Boolean).join(', ')}</small></span><b>{it.count}</b></li>
           ))}</ol>
         </section>}
+        {stats.did.length > 0 && <Did log={stats.did} />}
         <Copies />
       </>}
     </div>

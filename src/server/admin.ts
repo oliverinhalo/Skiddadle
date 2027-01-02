@@ -1,4 +1,4 @@
-import { SITE_NAME } from '../shared/vars';
+import { SITE_NAME, formatPrice } from '../shared/vars';
 import { COPIED } from './accounts';
 import { CODE_FOR, mailCode } from './email';
 import type { Env } from './env';
@@ -26,6 +26,7 @@ async function secondStep(request: Request, env: Env, path: string, tokenHash: s
   }
   if (path === '/api/admin/step') {
     if (!(await accounts.passSecondFactor(tokenHash, admin.id, body.code))) return json({ error: 'That code is not correct. Type the one that shows now.' }, 401);
+    if (admin.step === 'setup') await accounts.adminDid(admin.email.toLowerCase(), 'Set up an authenticator app');
     return json({ step: 'open' });
   }
   return json({ error: 'Not found.' }, 404);
@@ -42,6 +43,9 @@ export async function adminApi(request: Request, env: Env, path: string): Promis
   if (path.startsWith('/api/admin/step')) return secondStep(request, env, path, await sha256(token), admin);
   if (admin.step !== 'open') return json({ error: 'Type the code from your authenticator app first.', step: admin.step }, 403);
 
+  /** Every change goes in the log, and so does taking a copy with everybody's address in it. */
+  const did = (what: string, about?: string, inPieces?: boolean) => accounts.adminDid(admin.email.toLowerCase(), what, about, inPieces);
+
   if (path === '/api/admin/weekly-report' && request.method === 'GET') {
     return json(await accounts.weeklyReport(Date.now() - 7 * 24 * 60 * 60_000));
   }
@@ -54,8 +58,11 @@ export async function adminApi(request: Request, env: Env, path: string): Promis
     if (![prices.game, prices.lifetime].every((amount) => Number.isSafeInteger(amount) && amount >= 0 && amount <= 100000)) {
       return json({ error: 'Prices must be whole pence from £0 to £1,000.' }, 400);
     }
+    const was = await accounts.getPrices();
     await accounts.setPrice('game', prices.game);
     await accounts.setPrice('lifetime', prices.lifetime);
+    if (was.game !== prices.game) await did(`Changed the price of a game from ${formatPrice(was.game)} to ${formatPrice(prices.game)}`);
+    if (was.lifetime !== prices.lifetime) await did(`Changed the price of a lifetime pass from ${formatPrice(was.lifetime)} to ${formatPrice(prices.lifetime)}`);
     return json(prices);
   }
   if (path === '/api/admin/stats' && request.method === 'GET') {
@@ -86,6 +93,7 @@ export async function adminApi(request: Request, env: Env, path: string): Promis
       return json({ error: 'Enter a valid email address.' }, 400);
     }
     if (!(await accounts.revokeHostingAccess(email))) return json({ error: 'Verified account not found.' }, 404);
+    await did('Took away every unused pass', email);
     return json({ ok: true });
   }
   if (path === '/api/admin/game-passes' && request.method === 'POST') {
@@ -96,6 +104,7 @@ export async function adminApi(request: Request, env: Env, path: string): Promis
       return json({ error: 'Choose a valid account and add or remove one pass.' }, 400);
     }
     if (!(await accounts.adjustFreePasses(email, change))) return json({ error: 'Verified account not found.' }, 404);
+    await did(change > 0 ? 'Gave a game pass' : 'Took away a game pass', email);
     return json({ ok: true });
   }
   if (path === '/api/admin/grant' && request.method === 'POST') {
@@ -103,6 +112,7 @@ export async function adminApi(request: Request, env: Env, path: string): Promis
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     if (!emailPattern.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400);
     await accounts.grantLifetime(email, randomHex(16));
+    await did('Gave a lifetime pass', email);
     return json({ ok: true }, 201);
   }
   // A copy of everything to keep somewhere else, and putting back what is missing. In pieces, as it can be a lot.
@@ -111,13 +121,16 @@ export async function adminApi(request: Request, env: Env, path: string): Promis
     const table = params.get('table') ?? '';
     const after = params.get('after') ?? '0';
     if (!Object.hasOwn(COPIED, table) || !/^\d{1,15}$/.test(after)) return json({ error: 'Not found.' }, 404);
+    await did('Downloaded a copy of everything', undefined, true);
     return json(await accounts.copyOut(table as keyof typeof COPIED, Number(after)));
   }
   if (path === '/api/admin/copy' && request.method === 'POST') {
     const body = await bodyOf(request, 24_000_000) as { table?: unknown; rows?: unknown } | null;
     if (typeof body?.table !== 'string' || !Object.hasOwn(COPIED, body.table) || !Array.isArray(body.rows)) return json({ error: 'That is not a copy from here.' }, 400);
     const added = await accounts.copyIn(body.table as keyof typeof COPIED, body.rows);
-    return added === null ? json({ error: 'That is not a copy from here.' }, 400) : json({ added });
+    if (added === null) return json({ error: 'That is not a copy from here.' }, 400);
+    await did('Put a copy back', undefined, true);
+    return json({ added });
   }
   return null;
 }

@@ -203,7 +203,7 @@ Save your own email address as the secret `ADMIN_EMAIL`, then make an account on
 
 There you change the prices, give passes to an email address or take them away, look up accounts, and see visits, game modes and sales. You also read there what players wrote under **Something wrong? Tell us**, and which errors people's phones ran into. `ADMIN_EMAIL` gets an email for each payment, one when somebody writes, at most once a day, and a report every Monday.
 
-- **More admins:** save their addresses as the secret `ADMIN_ACCOUNTS`, with commas between them.
+- **More admins:** save their addresses as the secret `ADMIN_ACCOUNTS`, with commas between them. **What admins did** in the panel lists who changed a price, gave or took away a pass, or downloaded a copy, for half a year.
 - **Lost the authenticator app:** save any new word as the secret `ADMIN_RESET`. Every admin then sets up a new one.
 - **Backups:** Cloudflare keeps 30 days of history of the database. **Download a copy**, at the end of the panel, gives you one to keep elsewhere, without passwords. **Put a copy back** adds what is missing and changes nothing else. Keep the file safe and delete it after 30 days, as the privacy page promises.
 

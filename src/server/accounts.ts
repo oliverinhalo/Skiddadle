@@ -27,6 +27,11 @@ const TOLD_MOST = 1000;
 /** An error that nobody has run into for a month is over. */
 const BROKE_FOR = 30 * DAY;
 const BROKE_MOST = 200;
+/** What each admin did is kept for half a year, and never more than this many. */
+const DID_FOR = 180 * DAY;
+const DID_MOST = 1000;
+/** A copy goes in many pieces, and is one thing to have done. */
+const DID_ONCE = 10 * 60_000;
 /** How long the admin panel stays open after a code from the authenticator app. */
 const OPEN_FOR = 12 * 60 * 60_000;
 
@@ -253,6 +258,9 @@ export class AccountStore extends DurableObject<Env> {
       sql.exec(`CREATE TABLE IF NOT EXISTS broke (
         what TEXT NOT NULL, version TEXT NOT NULL, phone TEXT NOT NULL, count INTEGER NOT NULL, last_at INTEGER NOT NULL,
         PRIMARY KEY (what, version)
+      )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS admin_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL, what TEXT NOT NULL, about TEXT NOT NULL, created_at INTEGER NOT NULL
       )`);
       this.forgetTold();
       sql.exec(`CREATE TABLE IF NOT EXISTS settings (
@@ -568,6 +576,9 @@ export class AccountStore extends DurableObject<Env> {
     sql.exec("UPDATE payments SET account_id = NULL, email = '' WHERE account_id = ?", accountId);
     sql.exec('DELETE FROM second_factor WHERE account_id = ?', accountId);
     sql.exec('DELETE FROM told WHERE reply = ?', account.email.toLowerCase());
+    // That it was done stays, and to whom or by whom does not.
+    sql.exec("UPDATE admin_log SET who = 'a deleted account' WHERE who = ?", account.email.toLowerCase());
+    sql.exec("UPDATE admin_log SET about = 'a deleted account' WHERE about = ?", account.email.toLowerCase());
     sql.exec('INSERT OR IGNORE INTO gone (id) VALUES (?)', accountId);
     sql.exec('DELETE FROM accounts WHERE id = ?', accountId);
     this.board = null;
@@ -729,6 +740,17 @@ export class AccountStore extends DurableObject<Env> {
   private forgetTold() {
     this.ctx.storage.sql.exec('DELETE FROM told WHERE created_at < ? OR done_at < ?', Date.now() - TOLD_FOR, Date.now() - DEALT_FOR);
     this.ctx.storage.sql.exec('DELETE FROM broke WHERE last_at < ?', Date.now() - BROKE_FOR);
+    this.ctx.storage.sql.exec('DELETE FROM admin_log WHERE created_at < ?', Date.now() - DID_FOR);
+  }
+
+  /** Writes down what an admin did, and to whose account, for the other admins to see. */
+  adminDid(who: string, what: string, about = '', inPieces = false) {
+    const sql = this.ctx.storage.sql;
+    const now = Date.now();
+    if (inPieces && sql.exec('SELECT id FROM admin_log WHERE who = ? AND what = ? AND created_at > ?', who, what, now - DID_ONCE).toArray().length) return;
+    sql.exec('INSERT INTO admin_log (who, what, about, created_at) VALUES (?, ?, ?, ?)', who, what, about, now);
+    sql.exec('DELETE FROM admin_log WHERE id <= (SELECT MAX(id) FROM admin_log) - ?', DID_MOST);
+    this.forgetTold();
   }
 
   /** Counts an error, with the phone that had it last. */
@@ -872,6 +894,9 @@ export class AccountStore extends DurableObject<Env> {
       ).toArray(),
       broke: sql.exec<{ what: string; version: string; phone: string; count: number; lastAt: number }>(
         'SELECT what, version, phone, count, last_at AS lastAt FROM broke ORDER BY last_at DESC LIMIT 20',
+      ).toArray(),
+      did: sql.exec<{ id: number; who: string; what: string; about: string; createdAt: number }>(
+        'SELECT id, who, what, about, created_at AS createdAt FROM admin_log ORDER BY id DESC LIMIT 100',
       ).toArray(),
       // Payment pages that SumUp would not open, since the last one that it did.
       refused: sql.exec<{ total: number }>(

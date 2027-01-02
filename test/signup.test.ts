@@ -237,6 +237,32 @@ describe('the admin panel', () => {
     expect((await api('/api/admin/told', { id: 'all', done: true }, boss.cookie)).status).toBe(404);
     expect((await api('/api/admin/anything-new', undefined, boss.cookie)).status).toBe(404);
 
+    // Whatever an admin changes is in the log for the other admins. Ticking off a message is the one thing that is not worth a line.
+    const did = async () => ((await api('/api/admin/stats', undefined, boss.cookie)).body!.did as { who: string; what: string; about: string }[])
+      .map(({ who, what, about }) => `${who}: ${what}${about && `, ${about}`}`);
+    expect(await did()).toEqual(['boss@example.com: Set up an authenticator app']);
+    for (const [route, body, line] of [
+      ['prices', { game: 150, lifetime: 1000 }, 'Changed the price of a game from £1 to £1.50'],
+      ['prices', { game: 150, lifetime: 1500 }, 'Changed the price of a lifetime pass from £10 to £15'],
+      ['grant', { email: 'Nosy@example.com' }, 'Gave a lifetime pass, nosy@example.com'],
+      ['game-passes', { email: 'nosy@example.com', change: 1 }, 'Gave a game pass, nosy@example.com'],
+      ['game-passes', { email: 'nosy@example.com', change: -1 }, 'Took away a game pass, nosy@example.com'],
+      ['revoke', { email: 'nosy@example.com' }, 'Took away every unused pass, nosy@example.com'],
+      ['copy', { table: 'accounts', rows: [] }, 'Put a copy back'],
+      ['copy?table=accounts', undefined, 'Downloaded a copy of everything'],
+    ] as [string, unknown, string][]) {
+      const before = await did();
+      expect((await api(`/api/admin/${route}`, body, boss.cookie)).status, route).toBeLessThan(300);
+      expect(await did()).toEqual([`boss@example.com: ${line}`, ...before]);
+    }
+    const all = await did();
+    for (const [route, body] of [['prices', { game: 150, lifetime: 1500 }], ['revoke', { email: 'nobody@example.com' }], ['prices', { game: -1 }], ['copy?table=runs']] as typeof ROUTES) {
+      await api(`/api/admin/${route}`, body, boss.cookie);
+    }
+    expect(await did(), 'something that changed nothing, or the next piece of a copy, got a line').toEqual(all);
+    const routes = readFileSync('src/server/admin.ts', 'utf8').split("if (path === '/api/admin/").slice(1).filter((it) => it.includes("request.method === 'POST'"));
+    expect(routes.filter((it) => !it.includes('await did(')).map((it) => it.split("'")[0]), 'an admin can change something and nobody sees who').toEqual(['told']);
+
     // Whoever gets hold of the password later stands before the same door, and cannot set up an app of their own.
     const thief = await api('/api/auth/start', { email: 'boss@example.com', password: PASSWORD });
     for (const [route, body] of ROUTES) expect(await api(`/api/admin/${route}`, body, thief.cookie)).toMatchObject({ status: 403, body: { step: 'code' } });
