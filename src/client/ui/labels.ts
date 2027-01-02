@@ -2,7 +2,7 @@ type Box = [left: number, top: number, right: number, bottom: number];
 
 /** Half a player's disc or square, with its rim. */
 const DOT = 17;
-/** Where a name can go, best first, as the middle of its box. styles.css does the moving. */
+/** Where a name can go, best first, as the middle of its box. game.css does the moving. */
 const PLACES: Record<string, (w: number, h: number) => [number, number]> = {
   below: (_, h) => [0, 18 + h / 2],
   above: (_, h) => [0, -18 - h / 2],
@@ -45,4 +45,12 @@ export function placeNames(map: HTMLElement, foe: 'hunter' | 'runner') {
     }) ?? 'none';
     if (spot !== now) p.el.dataset.name = spot;
   }
+}
+
+/** For a replay, which has no clock of its own to go by. */
+export function keepNamesApart(map: HTMLElement) {
+  const tidy = () => placeNames(map, 'hunter');
+  tidy();
+  const id = setInterval(tidy, 250);
+  return () => clearInterval(id);
 }

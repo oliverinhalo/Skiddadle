@@ -51,7 +51,10 @@ it('plays a big game on a small part of the free plan', async () => {
   await walk(930);
   const { phase, startedAt, endedAt } = ada.state.game;
   expect(phase).toBe('ended');
+  await ada.say({ t: 'replay' });
+  const { read } = room.rows;
   for (const p of phones) await p.say({ t: 'replay' });
+  expect(room.rows.read, 'the replay was made again for every phone').toBe(read);
   await ada.say({ t: 'again' });
   await sleep(1);
   // Out of 100,000 written and 5,000,000 read in a day.

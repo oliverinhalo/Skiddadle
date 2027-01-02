@@ -7,7 +7,7 @@ import { SHOTS, SITE, broken, close, pages } from './kit.mjs';
 const GAMES = [
   'rounds', 'compass', 'questions', 'catching', 'signal', 'patchy', 'friends', 'rescue', 'teams', 'indoors', 'tag', 'practice',
   'talk', 'bluetooth', 'layouts', 'updates', 'recovery', 'vip', 'door', 'account', 'admin', 'referee', 'saved', 'plans',
-  'streets', 'opening',
+  'streets', 'opening', 'crowd',
 ];
 
 let failed = false;

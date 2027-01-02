@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { NOISES, TRY_EVERY, type Noise, type Pin, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings, huntersAmong, infectionOn, mayTeam, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import { SITE_NAME } from '../../shared/vars';
 import { type Zone, finalRadius, inPlay, lastCircle } from '../../shared/zone';
 import { useBack } from '../back';
+import { listed } from '../listed';
 import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { net } from '../net';
@@ -204,7 +206,8 @@ export function Lobby({ map, state }: { map: MapEngine; state: StateMsg }) {
           <footer className="start-bar">
             <p>{!game.zone ? 'First, mark where everyone can play.' : blocker ?? (missing.length ? notHere(missing)
               : !game.practice && waiting.length
-              ? waiting.length > 1 ? `${waiting.length} players need to turn on location.`
+              ? waiting.length > 3 ? `${waiting.length} players need to turn on location.`
+                : waiting.length > 1 ? `${listed(waiting.map((p, i) => (p.id !== you.id ? p.name : i ? 'you' : 'You')))} need to turn on location.`
                 : waiting[0].id === you.id ? 'You need to turn on location.' : `${waiting[0].name} needs to turn on location.`
               : me && !game.practice && !referee && !inPlay(game.zone, me) ? 'You are outside the zone.'
               : stopping.length > 1 ? `${stopping.length} phones have background use turned off.`
@@ -402,6 +405,9 @@ function LocationCard({ gps }: { gps: string }) {
   );
 }
 
+/** With more players than this, the list only begins. The rules are under it, and would be a long way down. */
+const MANY = 12;
+
 const pinName = (s: Settings, pin: Pin) => (pin === 'auto' ? 'Random' : pin === 'referee' ? 'Referee' : sideName(s, pin));
 const NEXT_PIN: Record<Pin, Pin> = { auto: 'hunter', hunter: 'runner', runner: 'auto', referee: 'auto' };
 
@@ -414,6 +420,9 @@ export function Players({ state }: { state: StateMsg }) {
   const [tidying, setTidying] = useState(false);
   const [moving, setMoving] = useState<PublicPlayer | null>(null);
   const [picking, setPicking] = useState(false);
+  const [all, setAll] = useState(false);
+  const head = useRef<HTMLDivElement>(null);
+  const long = players.length > MANY;
   const referees = players.filter((p) => p.pin === 'referee');
   const plan = usePlan(game);
   const ahead = !!plan && !plan.soon;
@@ -423,6 +432,8 @@ export function Players({ state }: { state: StateMsg }) {
   const trying = useTrying();
   const called = (pin: Pin) => pinName(s, pin);
   const move = (p: PublicPlayer) => (teams?.list.length === 2 ? net.send({ t: 'team', id: p.id, team: 1 - p.team! }) : setMoving(p));
+  /** Nobody changes places in it, so that a tap never lands on somebody else. */
+  const shown = (list: PublicPlayer[]) => (!long || all ? list : list.filter((p, i) => i < (teams ? 3 : 8) || p.id === you.id));
   const row = (p: PublicPlayer) => {
           // Only what is out of the ordinary, so that a problem stands out.
           const notes = [
@@ -459,23 +470,30 @@ export function Players({ state }: { state: StateMsg }) {
   };
   return (
     <section>
-      <div className="players-head">
+      <div ref={head} className="players-head">
         <h2>Players <span className="count">{players.length - referees.length}</span></h2>
         {you.host && mayTeam(s) && <button type="button" className="text-button" onClick={() => set({ teams: s.teams ? 0 : 2 })}>{s.teams ? 'No teams' : 'Make teams'}</button>}
       </div>
       {you.host && game.rounds > 0 && !teams && <p className="hint">Random picks whoever has hunted least.</p>}
       {teams ? <>
         {you.host && <Stepper label="Teams" value={s.teams} shown={String(s.teams)} steps={upTo(2, RANGES.teams[1])} onChange={(teams) => set({ teams })} />}
-        <TeamGroups state={state} row={row} />
+        <TeamGroups state={state} row={row} shown={shown} />
         {referees.length > 0 && <ul className="players">{referees.map(row)}</ul>}
-      </> : <ul className="players">{players.map(row)}</ul>}
+      </> : <ul className="players">{shown(players).map(row)}</ul>}
       <div className="player-tools">
+        {long && (
+          <button type="button" className="text-button more" aria-expanded={all} onClick={() => {
+            flushSync(() => setAll(!all));
+            // This button has just gone up with the end of the list.
+            if (all) head.current!.scrollIntoView({ block: 'nearest' });
+          }}>{all ? 'Show fewer' : 'Show everyone'} <Icon name="chevron" size={18} turn={all ? 180 : 0} /></button>
+        )}
         {you.host && teams && players.length - referees.length > 2 && <button type="button" className="text-button more" onClick={() => net.send({ t: 'shuffle' })}>Shuffle the teams</button>}
-        {you.host && indoors && players.length > 1 && <button type="button" className="text-button more" disabled={!!trying} onClick={() => net.send({ t: 'try' })}>Try every phone</button>}
+        {you.host && indoors && players.length > 1 && <button type="button" className="text-button more" disabled={!!trying} onClick={() => { setAll(true); net.send({ t: 'try' }); }}>Try every phone</button>}
         {you.host && !game.practice && <button type="button" className="text-button more" onClick={() => setPicking(true)}>{referees.length ? 'Change the referee' : 'Add a referee'}</button>}
         {you.host && heirs(state).length > 0 && <button type="button" className="text-button more" onClick={() => setHanding(true)}>Change the host</button>}
         {you.host && players.some((p) => !p.bot && p.id !== you.id) && (
-          <button type="button" className="text-button more" aria-pressed={tidying} onClick={() => setTidying(!tidying)}>{tidying ? 'Done' : 'Remove someone'}</button>
+          <button type="button" className="text-button more" aria-pressed={tidying} onClick={() => { setAll(true); setTidying(!tidying); }}>{tidying ? 'Done' : 'Remove someone'}</button>
         )}
       </div>
       {picking && <PickReferee state={state} onClose={() => setPicking(false)} />}

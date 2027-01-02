@@ -17,7 +17,7 @@ import { standingLine, standings } from '../teams';
 import { clock, metres } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { IconButton, Sheet, TallCard, arrive, toast, useClearance } from '../ui/kit';
-import { placeNames } from '../ui/labels';
+import { keepNamesApart } from '../ui/labels';
 import { Confetti } from './Confetti';
 import { KeepLine, whatStays } from './KeepGame';
 import { LogList } from './PastGames';
@@ -146,10 +146,7 @@ export function Results({ map, state, onKeep }: { map: MapEngine; state: StateMs
     stopHoming();
     toast('You are back at the start');
   }, [back]);
-  useEffect(() => {
-    const id = setInterval(() => placeNames(map.map.getContainer(), 'hunter'), 250);
-    return () => clearInterval(id);
-  }, [map]);
+  useEffect(() => keepNamesApart(map.map.getContainer()), [map, replay]);
 
   // The server sends the routes only to people who played.
   const mine = players.find((p) => p.id === state.you.id);

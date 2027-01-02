@@ -102,6 +102,9 @@ export class GameRoom extends DurableObject<Env> {
   private accountPlayers: Record<string, string> = {};
   /** Steps came in after the end, so what is in the accounts lacks them. */
   private patched = false;
+  /** How many times steps were put away, and where they led. See `tracks`. */
+  private parts = 0;
+  private routes: { from: string; all: Record<string, Track> } | null = null;
   private saves: Promise<void> = Promise.resolve();
   /** Who can still get the last round, once that has been looked up. */
   private guests: string[] | null = null;
@@ -161,6 +164,7 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   private addToTrail(steps: Step[]) {
+    this.parts++;
     this.ctx.storage.sql.exec('INSERT INTO trail VALUES (?)', JSON.stringify(steps));
   }
 
@@ -587,6 +591,7 @@ export class GameRoom extends DurableObject<Env> {
     if (game.clearTracks) {
       game.clearTracks = false;
       this.ctx.storage.sql.exec('DELETE FROM trail');
+      this.routes = null;
     }
     for (const { id, was } of game.returned.splice(0)) this.goOnAs(id, was);
     this.checkTalks();
@@ -830,7 +835,18 @@ export class GameRoom extends DurableObject<Env> {
     }
   }
 
+  /**
+   * Where everyone has been. At the end of a game every phone asks for it at the same moment, and with fifty players and
+   * three hours it takes an eighth of a second, so it is made once, until another step is added.
+   */
   private tracks(): Record<string, Track> {
+    const { tracks, d } = this.game!;
+    const from = `${d.startedAt} ${this.parts} ${tracks.length}`;
+    if (this.routes?.from !== from) this.routes = { from, all: this.gather() };
+    return this.routes.all;
+  }
+
+  private gather(): Record<string, Track> {
     const all: Record<string, Track> = {};
     const { tracks, d } = this.game!;
     const add = ([id, at, lat, lng]: Step) => void (all[id] ??= []).push([d.startedAt + at, lat, lng]);

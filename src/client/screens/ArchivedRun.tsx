@@ -1,5 +1,5 @@
 import './game.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Replay, StateMsg } from '../../shared/protocol';
 import { baseRing, zoneStateAt } from '../../shared/zone';
 import { WAYS } from '../indoors';
@@ -10,9 +10,12 @@ import { MapEngine, type Pip, type Trail } from '../map/engine';
 import { useKey } from '../keys';
 import { clock } from '../ui/format';
 import { IconButton, Sheet } from '../ui/kit';
+import { keepNamesApart } from '../ui/labels';
 import { useTheme } from '../ui/theme';
 import { Bars } from './Lasted';
-import { LogList } from './PastGames';
+import { LogList, when } from './PastGames';
+
+const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 interface Props {
   run: { state: StateMsg; replay: Replay };
@@ -29,8 +32,8 @@ function Indoors({ run: { state, replay }, onClose }: Props) {
   const { play } = game.settings;
   const lines = logLines({ ...game, play, log: replay.log ?? [], players, teams: game.teams?.list ?? null });
   return (
-    <Sheet title={headline({ ...game, play, players })} onClose={onClose} className="past-sheet">
-      <p className="past-when">{WAYS[play].name}, {clock(game.endedAt - game.startedAt)}</p>
+    <Sheet title={headline({ ...game, play, players }).replace(/ wins?$/, ' won')} onClose={onClose} className="past-sheet">
+      <p className="past-when">{when(game.endedAt)}, {WAYS[play].name.toLowerCase()}, lasted {clock(game.endedAt - game.startedAt)}</p>
       <Bars bars={lasted(state, replay)} play={play} you={you.id} />
       <section>
         <h2>What happened</h2>
@@ -48,9 +51,10 @@ function Chase({ run, onClose }: Props) {
   const head = useRef(game.startedAt);
   const [map, setMap] = useState<MapEngine | null>(null);
   const [at, setAt] = useState(0);
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(!still.matches);
   const theme = useTheme();
   const span = Math.max(1000, game.endedAt - game.startedAt);
+  const lines = useMemo(() => (replay.log ? logLines({ ...game, log: replay.log, players, teams: game.teams?.list ?? null }) : []), [run]);
 
   useEffect(() => {
     const engine = new MapEngine(box.current!, theme);
@@ -89,6 +93,7 @@ function Chase({ run, onClose }: Props) {
     map.setPips(pips, { glide: false });
     map.setTrails(trails);
   }, [map, at, game, players, replay, span, you.id]);
+  useEffect(() => (map ? keepNamesApart(map.map.getContainer()) : undefined), [map, replay]);
 
   useEffect(() => {
     if (!playing) return;
@@ -114,8 +119,14 @@ function Chase({ run, onClose }: Props) {
     setPlaying(!playing);
   };
   useKey(' ', toggle, { inside: true });
+  const goTo = (then: number) => {
+    box.current!.scrollIntoView({ block: 'nearest' });
+    setAt(Math.max(0, then / span - 0.03));
+    setPlaying(true);
+  };
   return (
-    <Sheet title="Past run replay" onClose={onClose} className="archived-run">
+    <Sheet title={headline({ ...game, players }).replace(/ wins?$/, ' won')} onClose={onClose} className="past-sheet">
+      <p className="past-when">{when(game.endedAt)}, lasted {clock(span)}</p>
       <div ref={box} className="archive-map" role="img" aria-label="Map replay of the saved run" />
       <div className="replay">
         <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause replay' : 'Play replay'} keyName="Space" onClick={toggle} />
@@ -128,6 +139,10 @@ function Chase({ run, onClose }: Props) {
         </div>
         <b>{clock(at * span)}</b>
       </div>
+      {lines.length > 0 && <section>
+        <h2>What happened</h2>
+        <LogList lines={lines} onPick={goTo} />
+      </section>}
       <p className="aside">Players who opted out appear as Anonymous, and their routes are not included.</p>
     </Sheet>
   );

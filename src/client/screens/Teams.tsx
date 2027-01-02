@@ -9,7 +9,7 @@ export const teamColour = (id: number) => ({ '--team': `var(--team-${id})` }) as
 const people = (n: number) => (n === 1 ? '1 player' : `${n} players`);
 
 /** Everyone in the lobby, under the name of their team. */
-export function TeamGroups({ state, row }: { state: StateMsg; row: (p: PublicPlayer) => ReactNode }) {
+export function TeamGroups({ state, row, shown }: { state: StateMsg; row: (p: PublicPlayer) => ReactNode; shown: (list: PublicPlayer[]) => PublicPlayer[] }) {
   const { game, you, players } = state;
   const [naming, setNaming] = useState<number | null>(null);
   const { list, hunting } = game.teams!;
@@ -30,7 +30,7 @@ export function TeamGroups({ state, row }: { state: StateMsg; row: (p: PublicPla
               : you.host ? <button type="button" className="pin" aria-label={`${t.name} runs. Let them hunt.`} onClick={() => net.send({ t: 'hunting', team: i })}>Runs</button>
               : <span className="pin">Runs</span>}
           </div>
-          {members.length ? <ul className="players">{members.map(row)}</ul> : <p className="aside nobody">Nobody yet</p>}
+          {members.length ? <ul className="players">{shown(members).map(row)}</ul> : <p className="aside nobody">Nobody yet</p>}
         </div>
       );
     })}
