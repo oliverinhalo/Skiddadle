@@ -98,9 +98,14 @@ export default async function saved() {
   assert.equal(await late.getByRole('button', { name: /^(Won|Played)/ }).count(), 1, 'the wrong rounds were saved');
 
   await ann.goto(SITE);
+  // Each list fails once, and comes without another tap.
+  for (const list of ['account/runs', 'leaderboard']) await ann.route(`**/api/${list}`, (route) => route.abort('connectionreset'), { times: 1 });
   await ann.getByRole('button', { name: /^Signed in as/ }).click();
   const runs = sheet.getByRole('button', { name: /^(Won|Played)/ });
+  const trying = sheet.getByText('Could not reach the server. Still trying.');
+  await trying.waitFor();
   await runs.first().waitFor();
+  assert.equal(await trying.count(), 0);
   assert.equal(await runs.count(), 3, 'not every round was saved');
   await runs.nth(1).click();
   const run = ann.locator('.past-sheet');
@@ -113,5 +118,7 @@ export default async function saved() {
   // Both were over in seconds, and nobody gets on the leaderboard by that.
   await run.getByRole('button', { name: 'Close' }).click();
   await sheet.getByRole('button', { name: 'Scores' }).click();
+  await trying.waitFor();
+  await ann.screenshot({ path: `${SHOTS}/saved-trying.png` });
   await sheet.getByText('Nobody is on it yet. Rounds of 2 minutes or more count').waitFor();
 }

@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { SITE_NAME, formatPrice } from '../../shared/vars';
-import { request } from '../account';
+import { follow, request } from '../account';
 import { Busy, Loading, Problem, toast } from '../ui/kit';
 import { Copies } from './Copies';
 import { SecondStep, type Step } from './SecondStep';
@@ -37,11 +37,7 @@ const passes = (n: number, kind: string) => `${n} ${kind} game pass${n === 1 ? '
 export default function Admin() {
   const [step, setStep] = useState<Step | null>(null);
   const [problem, setProblem] = useState('');
-  useEffect(() => {
-    let here = true;
-    request<{ step: Step }>('/api/admin/step').then(({ step }) => here && setStep(step), (error: Error) => here && setProblem(error.message));
-    return () => void (here = false);
-  }, []);
+  useEffect(() => follow(() => request<{ step: Step }>('/api/admin/step'), ({ step }) => setStep(step), setProblem), []);
   if (step === 'open') return <Panel />;
   if (step) return <SecondStep step={step} onOpen={() => setStep('open')} />;
   return problem ? <Problem>{problem}</Problem> : <Loading label="Loading" />;
@@ -65,16 +61,11 @@ function Panel() {
   const [problem, setProblem] = useState('');
   const failed = (error: unknown) => setProblem((error as Error).message);
 
-  useEffect(() => {
-    let here = true;
-    Promise.all([request<Stats>('/api/admin/stats'), request<Prices>('/api/admin/prices')]).then(([stats, prices]) => {
-      if (!here) return;
-      setStats(stats);
-      setPrices(prices);
-      setTyped(inPounds(prices));
-    }, (error) => here && failed(error));
-    return () => void (here = false);
-  }, []);
+  useEffect(() => follow(() => Promise.all([request<Stats>('/api/admin/stats'), request<Prices>('/api/admin/prices')]), ([stats, prices]) => {
+    setStats(stats);
+    setPrices(prices);
+    setTyped(inPounds(prices));
+  }, setProblem), []);
 
   const savePrices = async (e: FormEvent) => {
     e.preventDefault();

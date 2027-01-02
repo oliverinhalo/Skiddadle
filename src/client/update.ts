@@ -36,7 +36,7 @@ async function check() {
 }
 
 /** A while, or until the signal is back. */
-const pause = (ms: number) => new Promise<void>((done) => {
+export const pause = (ms: number) => new Promise<void>((done) => {
   const go = () => {
     clearTimeout(timer);
     removeEventListener('online', go);
