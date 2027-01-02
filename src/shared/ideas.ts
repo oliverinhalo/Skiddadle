@@ -30,7 +30,7 @@ export const IDEAS: { name: string; what: string; settings: Partial<Settings> }[
   {
     name: 'Last one standing',
     what: 'The zone closes to almost nothing. Step outside and you are caught, and whoever is caught hunts.',
-    settings: { duration: 20, pingEvery: 60, shrinks: 8, finalPct: 5, penalty: 'out' },
+    settings: { duration: 20, pingEvery: 60, shrinks: 8, finalPct: 5, penalty: 'out', teams: 0 },
   },
   {
     name: 'Blackout',

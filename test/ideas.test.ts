@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { IDEAS, ideaOf, ideaRules } from '../src/shared/ideas';
-import { DEFAULTS, type Settings, mergeSettings, rescueOn, vipOn } from '../src/shared/settings';
+import { DEFAULTS, type Settings, infectionOn, mergeSettings, rescueOn, vipOn } from '../src/shared/settings';
 
 describe('game ideas', () => {
   it('are games that the server plays just as they say', () => {
@@ -10,6 +10,14 @@ describe('game ideas', () => {
       expect(ideaOf(s)?.name).toBe(idea.name);
       // A twist that something else turns off would be a promise that the game does not keep.
       expect([rescueOn(s), vipOn(s)], idea.name).toEqual([!!idea.settings.rescue, !!idea.settings.vip]);
+    }
+  });
+
+  it('keep their word in a lobby that had teams', () => {
+    for (const idea of IDEAS) {
+      const s = mergeSettings({ ...DEFAULTS, teams: 3 }, ideaRules(idea));
+      expect(vipOn(s), idea.name).toBe(!!idea.settings.vip);
+      if (idea.what.includes('whoever is caught hunts')) expect(infectionOn(s), idea.name).toBe(true);
     }
   });
 
