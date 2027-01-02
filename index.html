@@ -5,6 +5,47 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Skidaddle</title>
     <meta name="description" content="Real-world hide and seek on a live map. Draw a zone, share a code, and run." />
+    <script>
+      // With a poor signal the browser asks once for the files that draw the page, and then leaves it empty for good.
+      // This goes on asking. headers.ts knows it by its hash, so it has to change there as well.
+      (() => {
+        const wait = (tries, go) => {
+          const now = () => {
+            clearTimeout(timer);
+            removeEventListener('online', now);
+            go();
+          };
+          const timer = setTimeout(now, Math.min(1000 * 2 ** tries, 30000));
+          addEventListener('online', now);
+        };
+        const dress = (old, tries) => wait(tries, () => {
+          const link = old.cloneNode();
+          link.onerror = () => dress(link, tries + 1);
+          old.replaceWith(link);
+        });
+        // Loading the page again without signal would leave nothing but the browser's own error.
+        const start = (src, tries) => wait(tries, () => fetch(src).then(() => location.reload(), () => start(src, tries + 1)));
+        const say = () => {
+          const root = document.getElementById('root');
+          if (!root.firstChild) root.innerHTML = '<p role="status" style="display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center;text-wrap:balance;color-scheme:light dark;background:Canvas;color:CanvasText">Poor signal. Skidaddle opens as soon as it can.</p>';
+        };
+        const failed = ({ target: it }) => {
+          if (it.tagName === 'LINK' && it.rel === 'stylesheet') dress(it, 0);
+          if (it.tagName !== 'SCRIPT') return;
+          let tries = 0;
+          try {
+            tries = Number(sessionStorage.getItem('skiddadle.tries'));
+            sessionStorage.setItem('skiddadle.tries', tries + 1);
+          } catch {}
+          start(it.src, tries);
+          if (document.readyState === 'loading') addEventListener('DOMContentLoaded', say);
+          else say();
+        };
+        addEventListener('error', failed, true);
+        // What is fetched later takes care of itself. See update.ts.
+        addEventListener('load', () => removeEventListener('error', failed, true));
+      })();
+    </script>
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0e0e0e" media="(prefers-color-scheme: dark)" />
     <meta name="mobile-web-app-capable" content="yes" />
