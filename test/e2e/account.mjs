@@ -27,12 +27,18 @@ export default async function account() {
   await go.click();
   await sheet.getByRole('alert').getByText('Could not reach the server').waitFor();
   assert.equal(await sheet.locator('[aria-invalid]').count(), 0, 'the password is blamed for the signal');
+  // The first file that is asked for when the signal is back still fails, as it can.
+  let refused = 0;
+  await ann.route('**/assets/Game-*.js', (route) => (refused++ ? route.continue() : route.abort('internetdisconnected')));
+  const there = ann.waitForResponse('**/assets/Game-*.js');
   await ann.context().setOffline(false);
   await ann.setViewportSize({ width: 844, height: 390 });
   await ann.emulateMedia({ colorScheme: 'dark' });
   assert.equal(await sheet.getByLabel('Email').inputValue(), 'Ann@Example.com');
   await ann.setViewportSize({ width: 390, height: 844 });
   await ann.emulateMedia({ colorScheme: 'light' });
+
+  await there;
 
   // Back goes back one step, and the code sent first is no good after the second.
   await go.click();

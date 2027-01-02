@@ -8,6 +8,8 @@ export default async function questions() {
   const cat = await phone('questions-cat', { at: metres(200, -120) });
   const dan = await phone('questions-dan', { at: metres(-60, 0), colorScheme: 'dark' });
 
+  // How light the map is counts here, and after dark the game would turn it dark by itself.
+  await ada.addInitScript(() => localStorage.setItem('skiddadle.theme', '"day"'));
   await ada.goto(SITE);
   await ada.press('Start a game');
   await ada.getByLabel('Your name').fill('Ada');
