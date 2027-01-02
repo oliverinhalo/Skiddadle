@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { SERVER, store } from './platform';
+import { rest } from './update';
 
 export interface AccountInfo {
   id: string;
@@ -105,17 +106,40 @@ export function refreshAccount(force = false): Promise<AccountInfo | null> {
 
 /** What the server says went wrong, and whether it was a password or a code that was not right. */
 class Refused extends Error {
-  constructor(message: string, readonly typed: boolean) {
+  constructor(message: string, readonly status: number) {
     super(message);
   }
 }
-export const mistyped = (error: unknown) => error instanceof Refused && error.typed;
+export const mistyped = (error: unknown) => error instanceof Refused && error.status === 401;
 
 /** Asks the server for something, and puts what it says went wrong into an error. */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const { ok, status, body } = await ask(path, { ...init, headers: { 'content-type': 'application/json', ...init?.headers } });
-  if (!ok) throw new Refused((body as { error?: string } | null)?.error || 'That did not work. Try again.', status === 401);
+  if (!ok) throw new Refused((body as { error?: string } | null)?.error || 'That did not work. Try again.', status);
   return body as T;
+}
+
+/**
+ * Reads what a page is there to show. Nobody asked for it with a button that they could press again, so it goes on asking
+ * until it is here or the page is closed, which is what calling the answer does.
+ */
+export function follow<T>(get: () => Promise<T>, got: (it: T) => void, wrong: (words: string) => void = () => {}): () => void {
+  let here = true;
+  void (async () => {
+    for (let tries = 0; here; tries++) {
+      const [it, error] = await get().then((it) => [it, null] as const, (error: unknown) => [null, error] as const);
+      if (!here) return;
+      if (it !== null) {
+        wrong('');
+        return got(it);
+      }
+      // An answer, and the next one would be the same.
+      if (error instanceof Refused && error.status < 500) return wrong(error.message);
+      wrong('Could not reach the server. Still trying.');
+      await rest(tries);
+    }
+  })();
+  return () => void (here = false);
 }
 
 /** A code from an email that somebody still has to type in. */

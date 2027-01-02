@@ -191,8 +191,13 @@ export async function cardIs(page, up) {
     const card = document.querySelector('.tall');
     return card.hasAttribute('data-up') === up && !card.hasAttribute('data-moves');
   }, up);
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
     const card = document.querySelector('.tall');
+    // The list in it glides to where it goes, and may not have begun to.
+    for (let [last, same] = [-1, 0]; same < 10; await new Promise(requestAnimationFrame)) {
+      same = card.scrollTop === last ? same + 1 : 0;
+      last = card.scrollTop;
+    }
     // An iPhone does not scroll anything that lets touches through.
     if (getComputedStyle(card).pointerEvents === 'none') throw new Error('an iPhone could not scroll the card');
     return { top: card.getBoundingClientRect().top, scrolled: card.scrollTop, bar: innerHeight - (document.querySelector('.start-bar')?.getBoundingClientRect().bottom ?? innerHeight) };

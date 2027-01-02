@@ -1,7 +1,7 @@
 import { type FormEvent, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { COUNTS_FROM, type Replay, type StateMsg } from '../../shared/protocol';
 import { ACCOUNT_TITLE, HOST_PASSES, type HostPass, LEGAL_CONSENT_ERROR, LEGAL_LINKS, formatPrice } from '../../shared/vars';
-import { type AccountInfo, awaitCode, awaited, mistyped, refreshAccount, request, updateAccount, useAccount } from '../account';
+import { type AccountInfo, awaitCode, awaited, follow, mistyped, refreshAccount, request, updateAccount, useAccount } from '../account';
 import { useBack } from '../back';
 import { store } from '../platform';
 import { part } from '../update';
@@ -392,11 +392,7 @@ function Passes({ account, hosting }: { account: AccountInfo; hosting: boolean }
   const [problem, setProblem] = useState('');
   /** In pence, as whoever runs the site last set them. Until they are here, the usual ones. */
   const [prices, setPrices] = useState<Prices>({ game: HOST_PASSES.game.amount, lifetime: HOST_PASSES.lifetime.amount, hosting: 'sold' });
-  useEffect(() => {
-    let here = true;
-    request<Prices>('/api/payments/prices').then((now) => here && setPrices(now), () => {});
-    return () => void (here = false);
-  }, []);
+  useEffect(() => follow(() => request<Prices>('/api/payments/prices'), setPrices), []);
   // Back from the payment page. In the apps that is another app, and in some browsers this page never went away.
   useEffect(() => {
     const back = () => void (document.hidden || setOpening(false));
@@ -462,18 +458,12 @@ function Runs({ account }: { account: AccountInfo }) {
     setRuns(next);
   };
   useEffect(() => {
-    let here = true;
     setRuns(runCache.get(account.id) ?? null);
-    request<{ runs: RunSummary[] }>('/api/account/runs').then(({ runs }) => {
-      if (here) keep(runs);
+    return follow(() => request<{ runs: RunSummary[] }>('/api/account/runs'), ({ runs }) => {
+      keep(runs);
       // So that it is there by the time they have picked one.
       if (runs.length) void loadRun();
-    }, (e: Error) => {
-      if (!here) return;
-      setProblem(e.message);
-      setRuns((current) => current ?? []);
-    });
-    return () => void (here = false);
+    }, setProblem);
   }, [account.id]);
   const open = async (id: string) => {
     setProblem('');
@@ -499,7 +489,7 @@ function Runs({ account }: { account: AccountInfo }) {
   };
   return <>
     {problem && <Problem>{problem}</Problem>}
-    {runs === null ? <Loading label="Loading your runs" /> : runs.length ? <ul className="account-list">
+    {runs === null ? !problem && <Loading label="Loading your runs" /> : runs.length ? <ul className="account-list">
       {runs.map((run) => (
         <li key={run.id}>
           <button type="button" className="who" disabled={!!opening} onClick={() => void open(run.id)}>
@@ -514,7 +504,7 @@ function Runs({ account }: { account: AccountInfo }) {
           </div>}
         </li>
       ))}
-    </ul> : !problem && <p className="aside">Nothing here yet. Play a game with Save full replay on, and you can watch the whole chase again.</p>}
+    </ul> : <p className="aside">Nothing here yet. Play a game with Save full replay on, and you can watch the whole chase again.</p>}
     {picked && <Suspense fallback={null}>
       <ArchivedRun run={picked} onClose={() => setPicked(null)} />
     </Suspense>}
@@ -524,14 +514,10 @@ function Runs({ account }: { account: AccountInfo }) {
 function Leaders() {
   const [leaders, setLeaders] = useState(leadersCache);
   const [problem, setProblem] = useState('');
-  useEffect(() => {
-    let here = true;
-    request<{ leaders: BoardRow[] }>('/api/leaderboard').then((board) => {
-      leadersCache = board.leaders;
-      if (here) setLeaders(board.leaders);
-    }, (e: Error) => here && setProblem(e.message));
-    return () => void (here = false);
-  }, []);
+  useEffect(() => follow(() => request<{ leaders: BoardRow[] }>('/api/leaderboard'), (board) => {
+    leadersCache = board.leaders;
+    setLeaders(board.leaders);
+  }, setProblem), []);
   if (!leaders) return problem ? <Problem>{problem}</Problem> : <Loading label="Loading the leaderboard" />;
   if (!leaders.length) return <p className="aside">Nobody is on it yet. Rounds of {COUNTS_FROM} minutes or more count, for players who are signed in and keep Save full replay on.</p>;
   return <>

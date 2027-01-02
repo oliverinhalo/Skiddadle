@@ -11,7 +11,7 @@ import { Wordmark } from '../ui/Wordmark';
 import { aboutGame } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Busy, Colours, IconButton, Loading, Problem, QrCode, Sheet, toast, useWrong } from '../ui/kit';
-import { VERSION, part } from '../update';
+import { VERSION, part, rest } from '../update';
 import { NoMap } from './NoMap';
 import { PastGames } from './Record';
 import { Reel, SCENES } from './Reel';
@@ -66,11 +66,18 @@ export function Home() {
 
   const [{ on: unfinished, planned }, setGames] = useState<{ on: Mine | null; planned: Mine[] }>({ on: null, planned: [] });
   useEffect(() => {
-    let here = true;
-    if (!code) void net.unfinished().then((found) => here && setGames(found));
-    return () => {
-      here = false;
-    };
+    let here = !code;
+    void (async () => {
+      // Somebody whose phone closed the page during a game needs the way back in, also if the signal is poor.
+      for (let tries = 0; here; tries++) {
+        const found = await net.unfinished();
+        if (!here) return;
+        setGames(found);
+        if (found.sure) return;
+        await rest(tries);
+      }
+    })();
+    return () => void (here = false);
   }, [code]);
 
   const returning = !!code && link !== 'idle' && !!net.token(code);

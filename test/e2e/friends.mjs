@@ -172,8 +172,12 @@ export default async function friends() {
   // Losing the page mid-game puts you straight back in, from the link or from the home page.
   await cat.reload();
   await cat.locator('.side-chip.side-runner').waitFor();
+  // Also when the signal is so poor that the first question about it gets lost.
+  let asked = 0;
+  await cat.route(`**/api/games/${code}`, (route) => (asked++ ? route.continue() : route.abort('connectionreset')));
   await cat.goto(SITE);
   await cat.press(`Back to game ${code}`);
+  assert.equal(asked, 2);
   await cat.locator('.side-chip.side-runner').waitFor();
   await cat.press('Caught?');
   await cat.hold(/Or hold/);

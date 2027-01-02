@@ -213,6 +213,8 @@ export default async function rounds() {
   await bob.press(/^What happened/);
   // It opens where it can be read, and anything picked from it shows on the map.
   assert.ok((await cardIs(bob, true)).scrolled > 0, 'the log opened out of sight');
+  const space = await bob.locator('.log').evaluate((log) => [log.getBoundingClientRect().top, innerHeight - log.getBoundingClientRect().bottom]);
+  assert.ok(Math.min(...space) > 0, `the log is ${space.join(' px from the top and ')} px from the bottom`);
   assert.deepEqual(await bob.locator('.log li').allTextContents().then((all) => all.map((t) => t.replace(/^[\d:]+/, ''))),
     ['The game began', 'The hunters set off', 'The runners won'], 'the log of the second round is not its own');
   // The line down the page goes through the marks, and what opens the list is as wide as the list.

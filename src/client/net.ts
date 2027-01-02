@@ -184,8 +184,12 @@ class Net {
     return this.tokens()[code]?.token;
   }
 
-  /** The game this phone was in and that is still on, if the page was closed on the way, and those that are still to come. */
-  async unfinished(): Promise<{ on: Mine | null; planned: Mine[] }> {
+  /**
+   * The game this phone was in and that is still on, if the page was closed on the way, and those that are still to come.
+   * `sure` is false if the server did not say so about all of them.
+   */
+  async unfinished(): Promise<{ on: Mine | null; planned: Mine[]; sure: boolean }> {
+    let sure = true;
     const found = await Promise.all(this.recent().map(async ([code, { meet = 0 }]): Promise<Mine | null> => {
       // With no signal, what was planned is still planned.
       const kept = meet ? { code, at: meet, host: '' } : null;
@@ -195,17 +199,18 @@ class Net {
           this.remember(code, null);
           return null;
         }
-        if (!res.ok) return kept;
+        if (!res.ok) throw new Error(`${res.status}`);
         const { phase, practice, meetAt, host } = (await res.json()) as GameInfo;
         if (!practice && phase === 'lobby') this.notePlan({ code, meetAt: meetAt ?? 0 });
         return practice || phase === 'ended' ? null : { code, at: meetAt ?? 0, host };
       } catch {
+        sure = false;
         return kept;
       }
     }));
     const mine = found.filter((it) => it !== null);
     const later = (it: Mine) => it.at > this.now() + SOON;
-    return { on: mine.find((it) => !later(it)) ?? null, planned: mine.filter(later).sort((a, b) => a.at - b.at) };
+    return { on: mine.find((it) => !later(it)) ?? null, planned: mine.filter(later).sort((a, b) => a.at - b.at), sure };
   }
 
   /** Newest first. Every one costs a question to the server, so there are only a few, besides what was planned. */

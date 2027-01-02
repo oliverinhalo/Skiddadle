@@ -272,16 +272,18 @@ describe('the game this phone is in', () => {
   it('is offered on the first screen for as long as it is on, unless it was only practice', async () => {
     expect((await (await inThem('BCDFG')).unfinished()).on).toBeNull();
     vi.resetModules();
-    expect(await (await inThem('BCDFG', 'GHJKL')).unfinished()).toEqual({ on: { code: 'GHJKL', at: 0, host: 'Ada' }, planned: [] });
+    expect(await (await inThem('BCDFG', 'GHJKL')).unfinished()).toEqual({ on: { code: 'GHJKL', at: 0, host: 'Ada' }, planned: [], sure: true });
     vi.resetModules();
     expect((await (await inThem('MNPQR', 'BCDFG', 'STVWX')).unfinished()).on).toBeNull();
     expect(store.games).not.toHaveProperty('STVWX');
   });
 
-  it('is not offered when there is no signal to ask with', async () => {
+  it('is not offered when there is no signal to ask with, and is once there is', async () => {
     const net = await inThem('BCDFG', 'GHJKL');
     signal = 'refused';
-    expect(await net.unfinished()).toEqual({ on: null, planned: [] });
+    expect(await net.unfinished()).toEqual({ on: null, planned: [], sure: false });
+    signal = 'good';
+    expect(await net.unfinished()).toEqual({ on: { code: 'GHJKL', at: 0, host: 'Ada' }, planned: [], sure: true });
   });
 
   it('is listed until its time if it was planned for later, however long ago this phone was in it', async () => {
@@ -297,6 +299,7 @@ describe('the game this phone is in', () => {
     expect(await net.unfinished()).toEqual({
       on: { code: 'MNPQR', at: soon, host: 'Ada' },
       planned: [{ code: 'BCDFG', at: later - DAY, host: 'Ada' }, { code: 'GHJKL', at: later, host: 'Ada' }],
+      sure: true,
     });
     signal = 'refused';
     // It has learnt the new time.
