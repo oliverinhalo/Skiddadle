@@ -133,6 +133,25 @@ describe('what people write', () => {
   });
 });
 
+describe('how long games ran', () => {
+  it('is added up by day in UTC, and says so once when the free plan is nearly used up', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2027, 0, 2, 23, 0), toFake: ['Date'] });
+    try {
+      const { store, ready } = storeFor();
+      await ready;
+      expect(store.adminStats().awake).toEqual({ days: [], free: 101_562 });
+      expect([300, 70_000, 700, 300, 40_000].map((seconds) => store.played(seconds))).toEqual([false, false, false, true, false]);
+      vi.advanceTimersByTime(60 * 60_000);
+      expect(store.played(300)).toBe(false);
+      expect(store.adminStats().awake.days).toEqual([{ day: '2027-01-03', seconds: 300 }, { day: '2027-01-02', seconds: 111_300 }]);
+      // A month later nobody needs to know.
+      vi.advanceTimersByTime(29 * 24 * 60 * 60_000);
+      store.played(10);
+      expect(store.adminStats().awake.days.map((it) => it.day)).toEqual(['2027-02-01', '2027-01-03']);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe('what broke', () => {
   it('is counted, and over after a month without it', async () => {
     vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });

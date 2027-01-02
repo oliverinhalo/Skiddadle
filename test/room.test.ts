@@ -15,8 +15,8 @@ beforeEach(() => void vi.useFakeTimers({ now: 1_700_000_000_000 }));
 afterEach(() => void vi.useRealTimers());
 
 /** The first phone hosts and hunts. */
-async function begin(players: number, patch: Partial<Settings> = {}) {
-  room = await Room.open();
+async function begin(players: number, patch: Partial<Settings> = {}, env?: Record<string, unknown>) {
+  room = await Room.open(false, env);
   phones = [];
   for (let i = 0; i < players; i++) phones.push(await room.phone({ t: 'join', name: `P${i}`, hostKey: i ? undefined : room.hostKey }));
   await vi.advanceTimersByTimeAsync(1000);
@@ -41,6 +41,29 @@ async function walk(seconds: number) {
 }
 const sleep = (seconds: number) => vi.advanceTimersByTimeAsync(seconds * 1000);
 const replay = (p: Socket) => p.got.findLast((m): m is { t: 'replay'; replay: Replay } => m.t === 'replay')!.replay;
+
+it('counts how long a game ran, and tells the admin once the free plan is nearly used up', async () => {
+  const counted: number[] = [];
+  const mails: { to: string[]; text: string }[] = [];
+  const net = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => (mails.push(JSON.parse(init!.body as string)), Response.json({})));
+  const played = async (seconds: number) => counted.push(seconds) === 2;
+  const ACCOUNTS = { getByName: () => ({ played, recordModes: async () => {} }) };
+  await begin(2, { duration: 15, headStart: 30 }, { FREE_HOSTING: 'true', ACCOUNTS, ADMIN_EMAIL: 'boss@example.com', RESEND_API_KEY: 'test' });
+  await walk(700);
+  expect(counted).toEqual([300, 300]);
+  await walk(300);
+  await room.settled();
+  expect(phones[0].state.game.phase).toBe('ended');
+  expect(counted).toHaveLength(4);
+  const all = counted.reduce((a, b) => a + b);
+  expect(all).toBeGreaterThanOrEqual(925);
+  expect(all).toBeLessThanOrEqual(935);
+  expect(mails).toEqual([expect.objectContaining({ to: ['boss@example.com'], text: expect.stringContaining('more than 19 hours today') })]);
+  // Nobody pays for a lobby that only waits.
+  await sleep(600);
+  expect(counted).toHaveLength(4);
+  net.mockRestore();
+});
 
 it('plays a big game on a small part of the free plan', async () => {
   await begin(25);

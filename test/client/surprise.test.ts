@@ -3,8 +3,8 @@ import { surpriseBand, surpriseNews, surpriseRule } from '../../src/client/surpr
 import { DEFAULTS } from '../../src/shared/settings';
 
 it('tells each side what it means for them', () => {
-  expect(surpriseNews('lights', 'runner')).toBe('Lights on! Hunters see you live for 20 seconds.');
-  expect(surpriseNews('lights', 'hunter')).toBe('Lights on! You see every runner live for 20 seconds.');
+  expect(surpriseNews('lights', 'runner')).toBe('Lights on. Hunters see you live for 20 seconds.');
+  expect(surpriseNews('lights', 'hunter')).toBe('Lights on. You see every runner live for 20 seconds.');
   expect(surpriseNews('vanish', 'runner')).toBe('The hunters are off your map for a minute.');
   expect(surpriseNews('vanish', 'out')).toBe('Runners cannot see the hunters for a minute.');
   expect(surpriseBand('vanish', 'runner')).toEqual(['Hunters vanished', 'They are not on your map']);

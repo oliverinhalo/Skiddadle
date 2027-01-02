@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { type Board, type BoardRow, COUNTS_FROM, type Replay, type StateMsg, wonBy } from '../shared/protocol';
 import { HOST_PASSES, type HostPass } from '../shared/vars';
+import { FREE_AWAKE, NEARLY } from './allowance';
 import { same } from './password';
 import { type PushKeys, newPushKeys } from './push';
 import { newSecret, stepOf } from './totp';
@@ -55,6 +56,9 @@ type Cell = string | number | null;
 type Scored = Omit<BoardRow, 'place' | 'you'> & { id: string };
 /** When the month began, in the same time zone for everyone. */
 const monthOf = (now: number) => Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth());
+/** In UTC, which is when Cloudflare starts a new day. */
+const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
+const AWAKE_FOR = 30 * DAY;
 /** A piece of a copy is about this many letters. */
 const PIECE = 4_000_000;
 
@@ -254,6 +258,7 @@ export class AccountStore extends DurableObject<Env> {
         day TEXT NOT NULL, source TEXT NOT NULL, device TEXT NOT NULL, count INTEGER NOT NULL,
         PRIMARY KEY (day, source, device)
       )`);
+      sql.exec('CREATE TABLE IF NOT EXISTS awake_daily (day TEXT PRIMARY KEY, seconds INTEGER NOT NULL)');
       sql.exec(`CREATE TABLE IF NOT EXISTS mode_events (
         run_id TEXT NOT NULL, day TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY (run_id, mode)
       )`);
@@ -840,6 +845,17 @@ export class AccountStore extends DurableObject<Env> {
     );
   }
 
+  /** Adds to how long games ran today. Says so once, when that comes near what the free plan carries in a day. */
+  played(seconds: number): boolean {
+    const sql = this.ctx.storage.sql;
+    const now = Date.now(), today = dayOf(now);
+    sql.exec('INSERT INTO awake_daily (day, seconds) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET seconds = seconds + excluded.seconds', today, seconds);
+    sql.exec('DELETE FROM awake_daily WHERE day <= ?', dayOf(now - AWAKE_FOR));
+    const total = sql.exec<{ seconds: number }>('SELECT seconds FROM awake_daily WHERE day = ?', today).toArray()[0].seconds;
+    const near = FREE_AWAKE * NEARLY;
+    return total >= near && total - seconds < near;
+  }
+
   grantLifetime(email: string, id: string) {
     this.ctx.storage.sql.exec(
       'INSERT INTO entitlements (id, account_id, email, kind, source, created_at) VALUES (?, (SELECT id FROM accounts WHERE email = ?), ?, ?, ?, ?)',
@@ -883,6 +899,10 @@ export class AccountStore extends DurableObject<Env> {
       modes: sql.exec<{ day: string; mode: string; count: number }>(
         'SELECT day, mode, COUNT(*) AS count FROM mode_events GROUP BY day, mode ORDER BY day DESC LIMIT 500',
       ).toArray(),
+      awake: {
+        days: sql.exec<{ day: string; seconds: number }>('SELECT day, seconds FROM awake_daily ORDER BY day DESC').toArray(),
+        free: FREE_AWAKE,
+      },
       accounts: sql.exec<{ total: number }>(
         'SELECT COUNT(*) AS total FROM accounts WHERE verified = 1',
       ).toArray()[0]?.total ?? 0,

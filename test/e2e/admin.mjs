@@ -71,6 +71,11 @@ export default async function admin() {
   await menu(boss);
   await boss.getByText(/^SumUp did not open the payment page the last 2 times/).waitFor();
   await boss.screenshot({ path: 'test-results/admin-refused.png' });
+  // How much of Cloudflare's free plan the day's games have used.
+  await boss.getByText('Room on the free plan').scrollIntoViewIfNeeded();
+  await boss.getByText(/^Cloudflare’s free plan carries about 28 hours of games a day/).waitFor();
+  await boss.getByText('Games today').waitFor();
+  await boss.screenshot({ path: 'test-results/admin-room.png' });
   // Somebody without an account has something to say, and it is there the next time the panel opens.
   const kim = await phone('kim', { colorScheme: 'dark' });
   await kim.goto(SITE);
