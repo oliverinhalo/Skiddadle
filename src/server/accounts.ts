@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { type Board, type BoardRow, COUNTS_FROM, type Replay, type StateMsg, wonBy } from '../shared/protocol';
+import { HOST_PASSES, type HostPass } from '../shared/vars';
 import { same } from './password';
 import { type PushKeys, newPushKeys } from './push';
 import { newSecret, stepOf } from './totp';
@@ -271,7 +272,6 @@ export class AccountStore extends DurableObject<Env> {
       sql.exec(`CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY, value TEXT NOT NULL
       )`);
-      sql.exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('price.game', '100'), ('price.lifetime', '1000')");
       try {
         sql.exec('ALTER TABLE sessions ADD COLUMN second_until INTEGER NOT NULL DEFAULT 0');
       } catch (error) {
@@ -627,15 +627,16 @@ export class AccountStore extends DurableObject<Env> {
     ).toArray().length > 0;
   }
 
+  /** What `vars.ts` says, until somebody changes it in the admin panel. */
   getPrices() {
     const rows = this.ctx.storage.sql.exec<{ key: string; value: string }>(
       "SELECT key, value FROM settings WHERE key IN ('price.game', 'price.lifetime')",
     ).toArray();
-    return Object.fromEntries(rows.map((row) => [row.key.slice(6), Number(row.value)])) as { game: number; lifetime: number };
+    return { game: HOST_PASSES.game.amount, lifetime: HOST_PASSES.lifetime.amount, ...Object.fromEntries(rows.map((row) => [row.key.slice(6), Number(row.value)])) } as Record<HostPass, number>;
   }
 
-  setPrice(kind: 'game' | 'lifetime', amount: number) {
-    this.ctx.storage.sql.exec('UPDATE settings SET value = ? WHERE key = ?', String(amount), `price.${kind}`);
+  setPrice(kind: HostPass, amount: number) {
+    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', `price.${kind}`, String(amount));
   }
 
   /** Starts a payment, or gives the one that is open already: asking twice must never end in paying twice. */

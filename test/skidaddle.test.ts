@@ -4,7 +4,9 @@ import { serve } from '../scripts/skidaddle.files';
 
 const read = (file: string) => JSON.parse(readFileSync(file, 'utf8').replace(/^\s*\/\/.*$/gm, ''));
 
-it('runs the second site like the main one, but shares nothing of it', () => {
+// Somebody's copy on GitHub has no second site, and its settings are its own.
+const { GITHUB_REPOSITORY = 'oliverinhalo/Skidaddle' } = process.env;
+it.runIf(/^oliverinhalo\//.test(GITHUB_REPOSITORY))('runs the second site like the main one, but shares nothing of it', () => {
   const { name, vars, main: _, assets, ...main } = read('wrangler.jsonc');
   const { name: other, vars: own, main: way, routes, workers_dev, preview_urls, ...rest } = read('wrangler.skidaddle.jsonc');
   expect(rest).toEqual(main);

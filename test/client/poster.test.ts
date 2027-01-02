@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { LogEntry, PublicPlayer, Replay, StateMsg } from '../../src/shared/protocol';
+import { SITE_NAME } from '../../src/shared/vars';
 import { planZone } from '../../src/shared/zone';
 
 vi.hoisted(() => {
@@ -47,7 +48,7 @@ beforeEach(() => {
 it('ends with who won', async () => {
   (await posterOn(g, state(true), replay)).poster();
   expect(said.slice(0, 2)).toEqual(['Runners win', '1 of 2 got away']);
-  expect(said.slice(-2)).toEqual(['Skidaddle', 'example.com']);
+  expect(said.slice(-2)).toEqual([SITE_NAME, 'example.com']);
 });
 
 it('says at every moment how it stands, and who was just caught', async () => {

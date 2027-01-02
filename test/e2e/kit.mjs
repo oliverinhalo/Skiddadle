@@ -32,7 +32,7 @@ await new Promise((done) => listener.listen(0, '127.0.0.1', done));
 /** Email and payments, which only ever get as far as this. */
 export const out = await outside();
 const scratch = mkdtempSync(join(tmpdir(), 'skiddadle-'));
-const { ai, ...config } = readConfig({ config: 'wrangler.jsonc' }).rawConfig;
+const { ai: _, ...config } = readConfig({ config: 'wrangler.jsonc' }).rawConfig;
 const vars = { WORDS: `http://127.0.0.1:${listener.address().port}`, FREE_HOSTING: 'true', ADMIN_EMAIL: 'boss@example.com', OUTSIDE: out.url, RESEND_API_KEY: 'test', SUMUP_API_KEY: 'test', SUMUP_MERCHANT_CODE: 'TEST' };
 const servers = [];
 /** The built site, with a database of its own. */
@@ -42,7 +42,7 @@ function serve(port, more = {}) {
     ...config,
     main: resolve('test/model.ts'),
     assets: { ...config.assets, directory: resolve(config.assets.directory) },
-    services: [{ binding: ai.binding, service: config.name, entrypoint: 'Model' }],
+    services: [{ binding: 'AI', service: config.name, entrypoint: 'Model' }],
     vars: { ...vars, ...more },
   }));
   servers.push(spawn(

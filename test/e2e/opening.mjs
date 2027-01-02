@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { SITE_NAME } from '../../src/shared/vars.ts';
 import { SHOTS, SITE, phone } from './kit.mjs';
 
 /** The site is opened with a poor signal, and the first files it needs do not come at once. It opens all the same. */
@@ -14,7 +15,7 @@ export default async function opening() {
     let loads = 0;
     page.on('load', () => loads++);
     await page.goto(SITE);
-    await page.getByText('Poor signal. Skidaddle opens as soon as it can.').waitFor();
+    await page.getByText(`Poor signal. ${SITE_NAME} opens as soon as it can.`).waitFor();
     await page.screenshot({ path: `${SHOTS}/opening.png` });
     await page.getByRole('button', { name: 'Start a game' }).waitFor();
     assert.equal(lost.times, 3);

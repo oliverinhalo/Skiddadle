@@ -1,6 +1,7 @@
 // Plays whole games in real browsers against the built site, all at once. Run `npm run build` first, then `npm run e2e`.
 // Add names to play only those, or "2/4" for the second of four parts.
 import assert from 'node:assert/strict';
+import { SITE_NAME } from '../../src/shared/vars.ts';
 import { SHOTS, SITE, awake, broken, close, pages } from './kit.mjs';
 
 /** Each is a file here. The longest first, so that every part of "2/4" gets one of those. */
@@ -20,7 +21,7 @@ try {
   assert.equal(page.headers.get('x-frame-options'), 'DENY');
   // Chat apps show these beside a shared link.
   const html = await page.text();
-  assert.match(html, /og:title" content="Join game BCDFG on Skidaddle"/);
+  assert.ok(html.includes(`og:title" content="Join game BCDFG on ${SITE_NAME}"`));
   assert.ok(html.includes(`${SITE}/preview.png`), 'the preview picture needs a whole address');
   assert.equal((await fetch(`${SITE}/preview.png`)).headers.get('content-type'), 'image/png');
   const [, part, parts] = process.argv[2]?.match(/^(\d+)\/(\d+)$/) ?? [];

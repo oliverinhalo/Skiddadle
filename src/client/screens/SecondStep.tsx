@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from 'react';
+import { SITE_NAME } from '../../shared/vars';
 import { mistyped, request } from '../account';
 import { Busy, Problem, QrCode, Slide } from '../ui/kit';
 
@@ -49,7 +50,7 @@ export function SecondStep({ step, onOpen }: { step: 'code' | 'setup'; onOpen: (
         <button type="button" className="slab go" disabled={busy} onClick={() => void mail()}>{busy ? <Busy>Sending</Busy> : 'Email me a code to begin'}</button>
       </>}
       {app && <>
-        <p>Add Skidaddle to an authenticator app, such as Google Authenticator or Passwords on iPhone. Scan this, or tap the link if the app is on this phone.</p>
+        <p>Add {SITE_NAME} to an authenticator app, such as Google Authenticator or Passwords on iPhone. Scan this, or tap the link if the app is on this phone.</p>
         <QrCode text={app.link} label="QR code for your authenticator app" />
         <a className="text-button" href={app.link}>Open my authenticator app</a>
         <p className="aside">Or type this key: <code>{app.secret.match(/.{4}/g)!.join(' ')}</code></p>
