@@ -46,7 +46,7 @@ function rules(d: Dice): Partial<Settings> {
       all[key] = d.chance(0.3) ? d.pick([min, max]) : min + d.upTo(max - min + 1);
     }
   }
-  return { ...all, play: d.pick(PLAYS), swap: d.chance(0.4) ? 0 : 1 + d.upTo(3), penalty: d.pick(['reveal', 'out'] as const), duration: 5 + d.upTo(3), headStart: d.upTo(60), pingEvery: 10 + d.upTo(60), grace: 5 + d.upTo(30), teams: d.chance(0.6) ? 0 : d.upTo(5) };
+  return { ...all, play: d.pick(PLAYS), swap: d.chance(0.4) ? 0 : 1 + d.upTo(3), penalty: d.pick(['reveal', 'out'] as const), duration: 5 + d.upTo(3), headStart: d.upTo(60), pingEvery: 10 + d.upTo(60), grace: 5 + d.upTo(30), linger: d.chance(0.5) ? 0 : 1 + d.upTo(3), teams: d.chance(0.6) ? 0 : d.upTo(5) };
 }
 
 /** Something a player might do just now. */
@@ -124,7 +124,7 @@ function secrets(game: Game, p: Player, view: StateMsg) {
       const mine = game.side(p), theirs = game.side(q);
       if (referee && theirs !== 'out') continue;
       if (mine === 'runner' && theirs === 'runner' && (!d.settings.teams || p.team === q.team) && d.settings.runnersTogether) continue;
-      if (theirs === 'runner' && !q.exposed && !(old && mine !== 'runner' && !d.settings.compassOnly && !d.settings.questions)) throw new Error(`${p.name}, a ${mine}, sees the runner ${q.name} in ${seen}`);
+      if (theirs === 'runner' && !q.exposed && !q.lingers && !(old && mine !== 'runner' && !d.settings.compassOnly && !d.settings.questions)) throw new Error(`${p.name}, a ${mine}, sees the runner ${q.name} in ${seen}`);
       if (theirs === 'hunter' && mine === 'runner' && !d.settings.huntersLive && !old) throw new Error(`${p.name}, a runner, sees the hunter ${q.name} in ${seen}`);
       if (theirs === 'out') throw new Error(`${p.name} sees ${q.name}, who is out, in ${seen}`);
     }
@@ -204,7 +204,7 @@ function sense(game: Game, now: number) {
   if (play !== 'hide' && !indoors) throw new Error(`${play} outside`);
   if (!!d.winners !== (d.phase === 'ended' && (play === 'tag' || play === 'sardines'))) throw new Error(`${d.phase}, and the winners are ${d.winners}`);
   if (d.swapAt && (!swap || d.phase !== 'active' || d.swapAt > d.endsAt)) throw new Error(`sides change at ${d.swapAt - d.startedAt}`);
-  if (indoors && (d.plan || game.tracks.length || d.players.some((p) => p.fix || p.pings.length || p.lost || p.exposed))) throw new Error('somebody has a place in a game indoors');
+  if (indoors && (d.plan || game.tracks.length || d.players.some((p) => p.fix || p.pings.length || p.lost || p.exposed || p.stay || p.lingers))) throw new Error('somebody has a place in a game indoors');
   if (game.running) {
     const count = (role: string) => d.players.filter((p) => p.role === role).length;
     if (!count('hunter') || !count('runner')) throw new Error('nobody is left on one side');
@@ -226,6 +226,7 @@ function sense(game: Game, now: number) {
     if (infectionOn(d.settings) && d.players.some((p) => p.role === 'out' && p.caughtHow === 'tag' && !p.left && !d.log.some((e) => e.kind === 'side' && e.id === p.id))) throw new Error('caught, and not a hunter');
   } else if (d.pause || d.claims.length) throw new Error('something is left of the last round');
   if ((d.phase === 'ended') !== !!d.winner) throw new Error(`${d.phase}, and the winner is ${d.winner}`);
+  for (const p of d.players) if (p.lingers && (!d.settings.linger || d.phase !== 'active' || p.role !== 'runner' || !p.stay?.told)) throw new Error(`${p.name}, a ${p.role}, lingers`);
   const wake = game.nextWake(now, false);
   if (!(wake > now)) throw new Error(`wakes at ${wake - now}`);
 }
@@ -359,7 +360,7 @@ function play(seed: number) {
       check();
       if ((game.d.phase as string) !== 'lobby') break;
       for (const p of game.d.players) {
-        if (p.caughtAt !== null || p.pings.length || p.wait || p.mark || p.tag || p.exposed || p.grab || p.it || p.spare || p.thaw || p.warmth || p.hunted || p.role !== 'runner') throw new Error(`${p.name} brings something along from the last round`);
+        if (p.caughtAt !== null || p.pings.length || p.wait || p.mark || p.tag || p.exposed || p.stay || p.lingers || p.grab || p.it || p.spare || p.thaw || p.warmth || p.hunted || p.role !== 'runner') throw new Error(`${p.name} brings something along from the last round`);
       }
     }
   } catch (e) {

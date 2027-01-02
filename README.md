@@ -88,6 +88,7 @@ The host sets these in the lobby. Most are under **More rules**, and everyone se
 | Runners see each other | On or off | On | With teams, only their own team |
 | Caught runners become hunters | On or off | On | When off, they sit out. Not with teams, rescue or a VIP |
 | Catch by staying close | On or off | Off | Right next to a runner for 5 seconds catches them. For open places, where GPS is good |
+| Runners are seen if they stay put for | Off, or 1 to 30 min | Off | Whoever stays within 30 m for that long is shown live until they move on. They are warned first |
 | Sides change if nobody is caught for | Never, or 1 to 30 min | Never | A hunter and a runner change places |
 | Power-ups each | Off, or 1 to 5 | 1 | |
 | Supply drops | On or off | On | A power-up lands in the zone, and the first one there gets it |

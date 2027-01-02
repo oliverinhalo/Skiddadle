@@ -107,7 +107,7 @@ export function logLines(round: Round<Named> & {
       case 'scan': return { text: play ? `${name(e.id)} made every phone squeak` : `${name(e.id)} used a scan`, side: 'hunter' };
       case 'ghost': return { text: `${name(e.id)} ${play ? 'kept quiet for a squeak' : 'slipped a ping'}`, side: 'runner' };
       case 'decoy': return { text: `${name(e.id)} sent the hunters to a decoy`, side: 'runner' };
-      case 'exposed': return { text: `${name(e.id)} ${e.off ? 'was somewhere off limits' : 'was outside the zone'}, for hunters to see` };
+      case 'exposed': return { text: `${name(e.id)} ${e.lingers ? 'stayed in one place for too long' : e.off ? 'was somewhere off limits' : 'was outside the zone'}, for hunters to see` };
       case 'looted': return { text: `${name(e.id)} took the supply drop: ${PRIZE[e.what]}`, side: e.what === 'scan' ? 'hunter' : 'runner' };
       case 'paused': return { text: e.help ? `${name(e.id)} asked for help` : `${name(e.id)} paused the game` };
       case 'resumed': return { text: 'The game went on' };

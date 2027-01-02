@@ -61,6 +61,7 @@ export function prepareArchivedRun(state: StateMsg, replay: Replay, anonymousIds
       armed: null,
       lastPing: null,
       outsideSince: null,
+      lingers: null,
       lead: null,
       safeUntil: null,
       grab: null,

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { NOISES, TRY_EVERY, type Noise, type Pin, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
+import { LINGER_RANGE, NOISES, TRY_EVERY, type Noise, type Pin, type PublicPlayer, type StateMsg, isReferee } from '../../shared/protocol';
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings, huntersAmong, infectionOn, mayTeam, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import { SITE_NAME } from '../../shared/vars';
@@ -11,7 +11,7 @@ import { locator, useMe } from '../location';
 import type { MapEngine } from '../map/engine';
 import { net } from '../net';
 import { isIOS, joinLink, native, shareGame, store } from '../platform';
-import { endWords, minutes, onFoot, seconds, wide } from '../ui/format';
+import { endWords, metres, minutes, onFoot, seconds, wide } from '../ui/format';
 import { useSettings } from '../ui/held';
 import { Icon } from '../ui/icons';
 import { amReferee } from '../referee';
@@ -48,6 +48,7 @@ const whoSees = (s: Settings) => {
 const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180];
 const PINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1800];
 export const HEAD_STARTS = [0, 15, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900];
+const LINGERS = [0, 1, 2, 3, 5, 7, 10, 15, 20, 30];
 const GRACES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 const SIZES = [5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80];
 export const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -574,6 +575,7 @@ function Rules({ state, pins, hunting, talk }: { state: StateMsg; pins: string[]
           <h3>Twists</h3>
           {!s.teams && <Toggle label="Caught runners become hunters" hint={rescueOn(s) || vipOn(s) ? `Turns ${[rescueOn(s) && 'Rescue', vipOn(s) && 'VIP'].filter(Boolean).join(' and ')} off` : 'When off, they sit out'} value={s.infection} onChange={(infection) => set(infection ? { infection, rescue: false, vip: false } : { infection })} />}
           <Toggle label="Catch by staying close" hint="Right next to a runner for 5 seconds catches them. For open places, where GPS is good" value={s.autoCatch} onChange={(autoCatch) => set({ autoCatch })} />
+          <Stepper label="Runners are seen if they stay put for" value={s.linger} shown={s.linger ? minutes(s.linger) : 'Off'} steps={LINGERS} onChange={(linger) => set({ linger })} />
           <SwapStepper s={s} set={set} />
           <Stepper label="Power-ups each" value={s.powerups} shown={s.powerups ? String(s.powerups) : 'Off'} steps={upTo(0, 5)} onChange={(powerups) => set({ powerups })} />
           <Toggle label="Supply drops" hint="Power-ups land in the zone. First one there gets it" value={s.drops} onChange={(drops) => set({ drops })} />
@@ -603,6 +605,7 @@ function RulesSummary({ s, zone, hunters, referee }: { s: Settings; zone: Zone |
         <li>{zone ? `The zone is ${across(zone)} wide, ${minutes(onFoot(zoneWidth(zone)))} on foot. It ` : 'The zone '}{s.shrinks ? `shrinks ${s.shrinks === 1 ? 'once' : `${s.shrinks} times`}, down to ${zone ? `about ${finalWide(zone, s.finalPct)} wide` : `${s.finalPct}% of its size`}.${zone?.end ? ' It ends at the spot on the map.' : ''}` : 'stays the same size.'}</li>
         {zone?.off && <li>{zone.off.length === 1 ? 'One area is off limits, hatched on the map. Being in it' : `${zone.off.length} areas are off limits, hatched on the map. Being in one`} counts as being outside.</li>}
         <li>{s.penalty === 'out' ? `Stay outside for ${seconds(s.grace)} and you are caught.` : `Stay outside for ${seconds(s.grace)} and hunters see you live.`}</li>
+        {s.linger > 0 && <li>Keep moving. A runner who stays within {metres(LINGER_RANGE)} for {minutes(s.linger)} is seen live until they move on.</li>}
         <li>{whoSees(s)}</li>
         {referee && <li>{referee}</li>}
         {s.objectives > 0 && <li>{mustReach(objectivesFor(s))}</li>}

@@ -1,7 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { type LatLng, bearing, distance } from '../../shared/geo';
-import { type ClientMsg, type Lead, type Ping, type PublicPlayer, type Role, type StateMsg, isReferee } from '../../shared/protocol';
+import { type ClientMsg, LINGER_RANGE, type Lead, type Ping, type PublicPlayer, type Role, type StateMsg, type You, isReferee } from '../../shared/protocol';
 import { MORE_TIME, type Settings, mayBeLonger, objectivesFor, vipOn } from '../../shared/settings';
 import { edgeAt, lastCircle, offDistance, wayBack, zoneEdge } from '../../shared/zone';
 import { useBack } from '../back';
@@ -210,7 +210,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
       const side = t.p.role === 'hunter' ? 'hunter' : 'runner';
       pips.push(
         t.live
-          ? { id: t.p.id, kind: side, side, label: t.p.name, note: talking.has(t.p.id) ? 'talking' : t.p.id === game.vip ? 'VIP' : undefined, why: pause?.help.includes(t.p.id) ? 'needs help' : t.p.exposed ? (edgeAt(zone, t.at, now).off ? 'off limits' : 'outside the zone') : undefined, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], pulse: t.p.role === 'hunter' && threat < CLOSE && away(t.at) < CLOSE ? Math.floor(now / 6000) : 0, ...t.at }
+          ? { id: t.p.id, kind: side, side, label: t.p.name, note: talking.has(t.p.id) ? 'talking' : t.p.id === game.vip ? 'VIP' : undefined, why: pause?.help.includes(t.p.id) ? 'needs help' : t.p.lingers ? 'in one place for too long' : t.p.exposed ? (edgeAt(zone, t.at, now).off ? 'off limits' : 'outside the zone') : undefined, exposed: t.p.exposed || !!pause?.help.includes(t.p.id), acc: live[t.p.id]?.[2], pulse: t.p.role === 'hunter' && threat < CLOSE && away(t.at) < CLOSE ? Math.floor(now / 6000) : 0, ...t.at }
           : { id: t.p.id, kind: 'ping', side, label: t.p.name, note: old(t.when) ? clock(now - t.when) : undefined, fresh: fade(t.when), pulse: t.when, ...t.at },
       );
     }
@@ -431,6 +431,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
   const urgent = pause
     ? pause.help.length ? pause.help.map((id) => (id === you.id ? 'The game has stopped and your friends can see where you are.' : `${nameOf(id)} needs help.`)).join(' ') : 'Paused'
     : you.outsideSince !== null ? (byId.get(you.id)?.exposed ? `Hunters can see you live until you get ${back?.off ? 'out' : 'back in'}.` : back?.off ? 'This spot is off limits. Get out of the hatched area.' : 'You are outside the zone. Get back in.')
+    : you.lingers ? (now < you.lingers.until ? 'Move on, or hunters will see you live.' : 'Hunters can see you live until you move on.')
     : gps === 'denied' ? 'Location is blocked' : '';
 
   // ---- voice -------------------------------------------------------------------
@@ -500,6 +501,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
             </span>
           </div>
         )}
+        {you.lingers && !you.grab && you.outsideSince === null && <MoveOn from={you.lingers} me={me} now={now} />}
         {safe && seenFree && <div className="free-band"><span>Nobody can catch you{!game.practice && <small>New tag code {you.tag}</small>}</span><b>{clock(you.safeUntil! - now)}</b></div>}
         {gps !== 'ok' && (you.role !== 'out' || waiting) && !game.practice && (
           <button type="button" className="alarm gps" onClick={() => (gps === 'denied' && native ? locator.openSettings() : locator.start())}>
@@ -568,7 +570,7 @@ export function Play({ map, state }: { map: MapEngine; state: StateMsg }) {
         team={myTeam(state)?.name} against={game.teams?.list[game.teams.hunting].name} />
       {(open === 'team' || open === 'all') && <TalkSheet state={state} start={open} onMark={() => { setOpen(null); setPlacing('mark'); }} onClose={() => setOpen(null)} />}
       {pocket && you.role !== 'out' && (
-        <Pocket role={you.role} left={clock(deadline - now)} hiding={hiding} outside={you.grab ? 'Get away' : you.outsideSince === null ? null : back?.off ? 'Off limits' : 'Get back in the zone'}
+        <Pocket role={you.role} left={clock(deadline - now)} hiding={hiding} outside={you.grab ? 'Get away' : you.outsideSince === null ? (you.lingers ? 'Move on' : null) : back?.off ? 'Off limits' : 'Get back in the zone'}
           note={asking ? questionsLeft(asking) : undefined} nearest={foes[0] ?? null} lead={lead} me={me} now={now} onOpen={() => setPocket(false)}><PocketTalk state={state} /></Pocket>
       )}
       {open === 'menu' && <Menu state={state} onClose={() => setOpen(null)} />}
@@ -743,6 +745,21 @@ function RunnerPanel({ state, me, now, nearest, danger, hiding, bearingOf, onDec
         <button type="button" className="button primary" disabled={hiding} onClick={onCaught}><Icon name="hand" /> Caught?</button>
       </div>
     </>
+  );
+}
+
+/** Runners who have to keep moving have been here for long enough. Any way is good, so it says how far and not where to. */
+function MoveOn({ from, me, now }: { from: NonNullable<You['lingers']>; me: LatLng | null; now: number }) {
+  const left = from.until - now;
+  const go = me && Math.max(1, Math.ceil(LINGER_RANGE - distance(from, me)));
+  return (
+    <div className={`alarm linger ${left > 0 ? 'soon' : ''}`}>
+      <Icon name="walk" size={24} />
+      <span>
+        <b>{go ? `Move on, ${metres(go)}` : 'Move on'}</b>
+        <small>{left > 0 ? `Hunters see you live in ${clock(left)}` : 'Hunters can see you live'}</small>
+      </span>
+    </div>
   );
 }
 

@@ -36,7 +36,7 @@ class Socket {
     const { t } = JSON.parse(m) as { t: string };
     if (t !== 'join' && t !== 'resume') return;
     this.hear(JSON.stringify({ t: 'welcome', id: 'me', token: 'secret' }));
-    this.hear(JSON.stringify({ t: 'state', now: Date.now(), live: {}, game: { phase: 'active' } }));
+    this.hear(JSON.stringify({ t: 'state', now: Date.now(), live: {}, you: {}, game: { phase: 'active' } }));
   }
   hear(data: string) {
     setTimeout(() => this.onmessage?.({ data }), slow);
@@ -475,7 +475,7 @@ describe('what somebody does without signal', () => {
 });
 
 describe('where no line will open', () => {
-  const state = (more: object = {}) => ({ t: 'state', now: Date.now(), live: { bob: [1, 2, 3] }, game: { phase: 'active', ...more } });
+  const state = (more: object = {}) => ({ t: 'state', now: Date.now(), live: { bob: [1, 2, 3] }, you: {}, game: { phase: 'active', ...more } });
   const noLine = async () => {
     const net = await inGame();
     signal = 'hangs';

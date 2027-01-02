@@ -24,7 +24,8 @@ export function carryOn(state: StateMsg, now: number): StateMsg {
   // Once time is up nobody has to get back in the zone any more, or anywhere else.
   const up = now >= game.endsAt;
   if (up && game.drop) next.drop = null;
-  const you = up && state.you.outsideSince ? { ...state.you, outsideSince: null } : state.you;
+  // Nor does the time run that they can stay in one place, because the server hears nothing of it.
+  const you = (up && state.you.outsideSince) || state.you.lingers ? { ...state.you, lingers: null, ...(up && { outsideSince: null }) } : state.you;
   return you !== state.you || Object.keys(next).length ? { ...state, you, game: { ...game, ...next } } : state;
 }
 

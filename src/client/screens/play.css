@@ -36,7 +36,7 @@
 /* Very large text stops growing once it fills a line. More lines would cover the map that shows the way back. */
 .alarm b { display: block; font-size: min(var(--t-head), 7.5cqw); line-height: 1.15; }
 .alarm small { display: block; margin-top: 2px; color: inherit; font-size: min(var(--t-note), 5.6cqw); font-weight: 600; line-height: 1.25; }
-.alarm.gps { background: var(--sun); color: var(--on-sun); }
+.alarm.gps, .alarm.linger.soon { background: var(--sun); color: var(--on-sun); }
 .alarm ~ .alarm, .free-band ~ .alarm { margin-top: var(--s2); padding-top: var(--s3); border-radius: 22px; }
 .alarm.grab { overflow: hidden; padding-bottom: calc(var(--s3) + 6px); }
 .alarm.grab > i { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--on-course); transform-origin: left; transition: transform 0.5s linear; }

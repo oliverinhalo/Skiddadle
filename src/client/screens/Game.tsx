@@ -338,16 +338,24 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'back':
       play('back');
       return show('Back in play');
+    case 'lingering':
+      // They may be hiding with a hunter close by, so nothing is said out loud.
+      play('back');
+      return notify('Move on. If you stay here, hunters will see you live.');
+    case 'movedOn':
+      play('back');
+      return show('Hunters no longer see you live', 'runner');
     case 'exposed':
       if (mine(e.id)) {
-        const text = `Hunters can see you live until you get ${e.off ? 'out' : 'back in'}`;
+        const text = `Hunters can see you live until you ${e.lingers ? 'move on' : e.off ? 'get out' : 'get back in'}`;
+        if (e.lingers) play('alert');
         // The alarm at the top says the same, unless there is something open on top of it.
         if (document.querySelector('dialog[open]')) return say(text, 'warn');
         notify(text);
         return speak(text);
       }
       play('alert');
-      return say(`${name(e.id)} ${e.off ? 'went somewhere off limits' : 'is outside the zone'}. You can see them live.`, 'warn');
+      return say(`${name(e.id)} ${e.lingers ? 'stayed in one place for too long' : e.off ? 'went somewhere off limits' : 'is outside the zone'}. You can see them live.`, 'warn');
     case 'freeing':
       // A hunter may be standing right beside them, so nothing is said out loud on their phone.
       if (mine(e.id)) return nudge();

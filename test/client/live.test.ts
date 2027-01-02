@@ -55,7 +55,7 @@ function game(role: 'hunter' | 'runner' | 'out', change: { game?: Partial<StateM
       hostId: 'Ana', startedAt: T - 12 * MIN, hideUntil: T - 10 * MIN, endsAt: T + 20 * MIN, endedAt: 0, nextPing: T + MIN,
       drop: null, objectives: null, asking: null, vip: null, waiting: [], floor: { speakers: [], asking: [] }, winner: null, winners: null, swapAt: 0, pause: null, claims: [], houseRules: '', meetAt: 0, savedBy: 0, rounds: 0, teams: null, ...change.game,
     },
-    you: { id: 'Me', role, host: false, tag: '', powerups: { ghost: 0, decoy: 0, scan: 0 }, armed: null, lastPing: null, outsideSince: null, lead: null, safeUntil: null, grab: null, beacon: null, listen: [], warmth: null, thaw: null, saved: false, reminded: false, ...change.you },
+    you: { id: 'Me', role, host: false, tag: '', powerups: { ghost: 0, decoy: 0, scan: 0 }, armed: null, lastPing: null, outsideSince: null, lingers: null, lead: null, safeUntil: null, grab: null, beacon: null, listen: [], warmth: null, thaw: null, saved: false, reminded: false, ...change.you },
     players: change.players ?? [player('Me', role), player('Ana', role === 'hunter' ? 'runner' : 'hunter'), player('Ben', 'runner')],
     pings: change.pings ?? {}, marks: {}, live: {},
   };
@@ -169,6 +169,13 @@ describe('what the lock screen says', () => {
       .toMatchObject({ detail: 'Hurry, or you are caught', urgent: true });
     const seen = [player('Me', 'runner', { exposed: true }), player('Ana', 'hunter')];
     expect(liveView(game('runner', { ...lost, players: seen }), outside, {}, T, 0)).toMatchObject({ detail: 'Go north. Hunters can see you live' });
+  });
+
+  it('tells a runner who has stayed in one place for too long to move on', async () => {
+    const { liveView } = await open();
+    const s = (left: number) => game('runner', { you: { lingers: { ...home, until: T + left } } });
+    expect(liveView(s(20_000), home, {}, T, 0)).toMatchObject({ title: 'Move on', detail: 'If you stay here, hunters will see you live', urgent: true });
+    expect(liveView(s(-1000), home, {}, T, 0)).toMatchObject({ title: 'Move on', detail: 'Hunters can see you live until you do', urgent: true });
   });
 
   it('sends a runner the short way out of somewhere off limits', async () => {
