@@ -53,12 +53,13 @@ export const rest = (tries: number) => pause(Math.min(2000 * 2 ** tries, 30_000)
  * only helps if there is a new version, and without signal it would leave nothing but the browser's own error.
  */
 export const part = <T,>(get: () => Promise<T>) => async (): Promise<T> => {
-  for (let tries = 1; ; tries++) {
+  for (let tries = 1, refused = 0; ; tries++) {
     try {
       return await get();
     } catch {
-      // Some browsers never ask again for a file that failed once.
-      if ((await look()) && (stale || tries > 2)) reload();
+      // Some browsers never ask again for a file that failed once. A try without signal says nothing about that, and
+      // somebody may be filling something in by the time the signal is back.
+      if ((await look()) && (stale || ++refused > 2)) reload();
       await pause(Math.min(1000 * 2 ** (tries - 1), 10_000));
     }
   }

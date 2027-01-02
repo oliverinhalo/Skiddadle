@@ -8,9 +8,9 @@
 .team-head .who b { font-size: var(--t-head); }
 .team-head + .players { border-top: 1px solid var(--line); }
 /* In large text the button goes under the heading. */
-.players-head { min-height: 48px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s4); }
-.players-head .text-button { white-space: nowrap; }
-.players-head .text-button, .player-tools .text-button { color: var(--soft); }
+:is(.players-head, .rules-head) { min-height: 48px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s4); }
+:is(.players-head, .rules-head) .text-button { white-space: nowrap; }
+:is(.players-head, .rules-head) .text-button, .player-tools .text-button { color: var(--soft); }
 p.house-rules { overflow-wrap: anywhere; text-wrap: pretty; }
 .panel.play > p.house-rules { padding: 0 var(--s3) var(--s2); font-size: var(--t-note); }
 .sheet p.house-rules { font-size: var(--t-note); }

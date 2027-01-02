@@ -112,6 +112,9 @@ span.pin.pin { min-width: 0; padding-inline: var(--s3); }
 .presets [aria-pressed='true'], .modes [aria-pressed='true'] { background: var(--ink); color: var(--paper); }
 .presets [aria-pressed='true'] em { font-stretch: 100%; }
 .presets [aria-pressed='true'] small, .modes [aria-pressed='true'] small { color: inherit; opacity: 0.8; }
+.ideas { grid-template-columns: 1fr; margin-top: 0; }
+.ideas b { display: flex; justify-content: space-between; gap: var(--s3); font-size: var(--t-body); }
+.ideas b span { flex: none; font-weight: 400; }
 .modes button:disabled { color: var(--soft); }
 .modes + .row { margin-top: var(--s2); }
 /* One left over has the whole row. */

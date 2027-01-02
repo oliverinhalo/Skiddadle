@@ -4,6 +4,7 @@ import { LINGER_RANGE, NOISES, TRY_EVERY, type Noise, type Pin, type PublicPlaye
 import { type LatLng } from '../../shared/geo';
 import { PRESETS, RANGES, type Settings, huntersAmong, infectionOn, mayTeam, objectivesFor, rescueOn, vipOn } from '../../shared/settings';
 import { SITE_NAME } from '../../shared/vars';
+import { ideaOf } from '../../shared/ideas';
 import { type Zone, finalRadius, inPlay, lastCircle } from '../../shared/zone';
 import { useBack } from '../back';
 import { listed } from '../listed';
@@ -26,6 +27,7 @@ import { BackgroundCard, BackgroundLine } from './Background';
 import { NameForm } from './Home';
 import { PickHost, heirs } from './Host';
 import { HouseRules, WriteHouseRules } from './HouseRules';
+import { Ideas } from './Ideas';
 import { COMPASS_ONLY, Modes, PATCHY, QUESTIONS, VIP, mustReach } from './objectives';
 import { DarkLine } from './DarkLine';
 import { SaveMap } from './SaveMap';
@@ -524,6 +526,8 @@ export function Players({ state }: { state: StateMsg }) {
   );
 }
 
+const RulesTitle = ({ s }: { s: Settings }) => <h2>Rules{ideaOf(s) && <> <span className="count">{ideaOf(s)!.name}</span></>}</h2>;
+
 function Rules({ state, pins, hunting, talk }: { state: StateMsg; pins: string[]; hunting: number | null; talk: boolean }) {
   const { settings, zone } = state.game;
   const [s, set] = useSettings(settings);
@@ -534,7 +538,10 @@ function Rules({ state, pins, hunting, talk }: { state: StateMsg; pins: string[]
   const active = PRESETS.find((p) => Object.entries(p.settings).every(([k, v]) => s[k as keyof Settings] === v));
   return (
     <section>
-      <h2>Rules</h2>
+      <div className="rules-head">
+        <RulesTitle s={s} />
+        <Ideas s={s} set={set} />
+      </div>
       <div className="presets">
         {PRESETS.map((p) => (
           <button key={p.id} type="button" aria-pressed={p === active} onClick={() => set(p.settings)}>
@@ -595,7 +602,7 @@ function Rules({ state, pins, hunting, talk }: { state: StateMsg; pins: string[]
 function RulesSummary({ s, zone, hunters, referee }: { s: Settings; zone: Zone | null; hunters: number; referee: string | null }) {
   return (
     <section>
-      <h2>Rules</h2>
+      <RulesTitle s={s} />
       <dl className="summary">
         <div><dt>Length</dt><dd>{minutes(s.duration)}</dd></div>
         <div><dt>Hunters</dt><dd>{hunters}</dd></div>

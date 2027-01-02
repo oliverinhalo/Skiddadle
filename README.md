@@ -71,6 +71,18 @@ The host sets these in the lobby. Most are under **More rules**, and everyone se
 | **Classic** | 30 min | 2 min | 2 min | shrinks 4 times, to 15% |
 | **Epic** | 90 min | 5 min | 5 min | shrinks 6 times, to 10% |
 
+**Game ideas** sets all the rules for a game with a twist. Change anything you like afterwards.
+
+| | Length | What it is like |
+|---|---|---|
+| **Heist** | 30 min | Runners take 6 spots before time is up. Whoever is caught waits until a friend frees them |
+| **Bodyguard** | 20 min | One runner is the VIP. Hunters win by catching that one, and nobody tells them who it is |
+| **Detectives** | 45 min | Hunters see no spots. They ask questions, and their map goes dark where nobody can be |
+| **Compass hunt** | 20 min | Each ping gives hunters a direction and a distance, and nothing on the map |
+| **Keep moving** | 20 min | Stay in one place for 3 minutes and hunters see you live until you move on |
+| **Last one standing** | 20 min | The zone closes to almost nothing. Step outside and you are caught, and whoever is caught hunts |
+| **Blackout** | 20 min | Nobody is on the map live, not even the hunters. Both sides only get pings of each other |
+
 ### Rules
 
 | Setting | Choices | At first | What it does |
