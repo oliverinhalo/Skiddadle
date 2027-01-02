@@ -61,6 +61,12 @@ export async function adminApi(request: Request, env: Env, path: string): Promis
   if (path === '/api/admin/stats' && request.method === 'GET') {
     return json(await accounts.adminStats());
   }
+  if (path === '/api/admin/told' && request.method === 'POST') {
+    const body = await bodyOf(request) as { id?: unknown; done?: unknown } | null;
+    if (!Number.isSafeInteger(body?.id) || typeof body?.done !== 'boolean') return json({ error: 'Not found.' }, 404);
+    await accounts.dealtWith(body.id as number, body.done);
+    return json({ ok: true });
+  }
   if (path === '/api/admin/accounts' && request.method === 'GET') {
     const params = new URL(request.url).searchParams;
     const query = (params.get('q') ?? '').trim();

@@ -20,6 +20,10 @@ const CHASE_FOR = 2 * 60 * 60_000;
 /** Somebody whose signal went just as the code was right can send it once more. */
 const SPENT_FOR = 2 * 60_000;
 const DAY = 24 * 60 * 60_000;
+/** What people write is deleted after half a year, or a month after it was dealt with. More than this many at once is somebody being a nuisance. */
+const TOLD_FOR = 180 * DAY;
+const DEALT_FOR = 30 * DAY;
+const TOLD_MOST = 1000;
 /** How long the admin panel stays open after a code from the authenticator app. */
 const OPEN_FOR = 12 * 60 * 60_000;
 
@@ -239,6 +243,11 @@ export class AccountStore extends DurableObject<Env> {
       sql.exec(`CREATE TABLE IF NOT EXISTS mode_events (
         run_id TEXT NOT NULL, day TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY (run_id, mode)
       )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS told (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, reply TEXT NOT NULL, about TEXT NOT NULL,
+        created_at INTEGER NOT NULL, done_at INTEGER
+      )`);
+      this.forgetTold();
       sql.exec(`CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY, value TEXT NOT NULL
       )`);
@@ -551,6 +560,7 @@ export class AccountStore extends DurableObject<Env> {
     sql.exec('DELETE FROM entitlements WHERE account_id = ? OR email = ?', accountId, account.email);
     sql.exec("UPDATE payments SET account_id = NULL, email = '' WHERE account_id = ?", accountId);
     sql.exec('DELETE FROM second_factor WHERE account_id = ?', accountId);
+    sql.exec('DELETE FROM told WHERE reply = ?', account.email.toLowerCase());
     sql.exec('INSERT OR IGNORE INTO gone (id) VALUES (?)', accountId);
     sql.exec('DELETE FROM accounts WHERE id = ?', accountId);
     this.board = null;
@@ -709,9 +719,31 @@ export class AccountStore extends DurableObject<Env> {
     return row ?? null;
   }
 
+  private forgetTold() {
+    this.ctx.storage.sql.exec('DELETE FROM told WHERE created_at < ? OR done_at < ?', Date.now() - TOLD_FOR, Date.now() - DEALT_FOR);
+  }
+
+  /** Something a player wrote. Says whether it is the first in a day, or null if there is no room. */
+  tell(text: string, reply: string, about: string): { first: boolean } | null {
+    const sql = this.ctx.storage.sql;
+    this.forgetTold();
+    if (sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM told').toArray()[0].count >= TOLD_MOST) return null;
+    const mailed = Number(sql.exec<{ value: string }>("SELECT value FROM settings WHERE key = 'told.mailed'").toArray()[0]?.value ?? 0);
+    const now = Date.now(), first = now - mailed >= DAY;
+    sql.exec('INSERT INTO told (text, reply, about, created_at) VALUES (?, ?, ?, ?)', text, reply, about, now);
+    if (first) sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('told.mailed', ?)", String(now));
+    return { first };
+  }
+
+  dealtWith(id: number, done: boolean) {
+    this.ctx.storage.sql.exec('UPDATE told SET done_at = ? WHERE id = ?', done ? Date.now() : null, id);
+  }
+
   weeklyReport(since: number) {
     const sql = this.ctx.storage.sql;
+    this.forgetTold();
     return {
+      told: sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM told WHERE done_at IS NULL').toArray()[0]?.count ?? 0,
       signups: sql.exec<{ count: number }>(
         'SELECT COUNT(*) AS count FROM accounts WHERE verified = 1 AND created_at >= ?', since,
       ).toArray()[0]?.count ?? 0,
@@ -815,6 +847,9 @@ export class AccountStore extends DurableObject<Env> {
       signups: sql.exec<{ day: string; count: number }>(
         `SELECT substr(datetime(created_at / 1000, 'unixepoch'), 1, 10) AS day, COUNT(*) AS count
          FROM accounts WHERE verified = 1 GROUP BY day ORDER BY day DESC LIMIT 500`,
+      ).toArray(),
+      told: sql.exec<{ id: number; text: string; reply: string; about: string; createdAt: number }>(
+        'SELECT id, text, reply, about, created_at AS createdAt FROM told WHERE done_at IS NULL ORDER BY id DESC LIMIT 200',
       ).toArray(),
       // Payment pages that SumUp would not open, since the last one that it did.
       refused: sql.exec<{ total: number }>(

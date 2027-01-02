@@ -32,6 +32,7 @@ If a runner says they were not caught, whoever decides is told about how far apa
 | Where to reach your browser, if you tap **Notify me** in a planned game | Server, with that game | The game begins, or you leave it or turn it off |
 | A saved run, with up to 300 points of each route | Server, in the accounts of those who played | They remove it, or delete their account |
 | Account: name, email address, password hash, passes and payments | Server | You delete the account |
+| What you write under **Tell us**, with the version, the kind of phone, and your email address if you gave one | Server, for whoever runs the site | Half a year, a month after it was dealt with, or until you delete the account with that address |
 | Visits: how many each day, from which website and on what kind of device | Server | Kept as totals, without addresses or browsers |
 | Past games, with your own route | Your phone | You remove them, or after 100 games |
 | The last game and the last 8 zones you hosted | Your phone | You remove them |

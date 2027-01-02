@@ -71,6 +71,28 @@ export default async function admin() {
   await menu(boss);
   await boss.getByText(/^SumUp did not open the payment page the last 2 times/).waitFor();
   await boss.screenshot({ path: 'test-results/admin-refused.png' });
+  // Somebody without an account has something to say, and it is there the next time the panel opens.
+  const kim = await phone('kim', { colorScheme: 'dark' });
+  await kim.goto(SITE);
+  await kim.getByRole('button', { name: 'More', exact: true }).click();
+  await kim.press('Something wrong? Tell us');
+  await kim.getByLabel('What went wrong').fill('The ping sound is too quiet on a windy day.\nCould it be louder?');
+  await kim.getByLabel('Your email').fill('kim@example.com');
+  await kim.screenshot({ path: 'test-results/tell.png' });
+  await kim.press('Send');
+  await kim.getByText('Sent. Thank you.').waitFor();
+  await kim.close();
+  assert.ok(out.mails.some((it) => it.to === 'boss@example.com' && it.text.includes('Answer to: kim@example.com')), 'nobody was told');
+  await boss.goto(SITE);
+  await menu(boss);
+  const said = boss.locator('.told li', { hasText: 'The ping sound is too quiet' });
+  await said.getByRole('link', { name: 'kim@example.com' }).waitFor();
+  await boss.locator('.told').scrollIntoViewIfNeeded();
+  await boss.screenshot({ path: 'test-results/admin-told.png' });
+  await said.getByRole('button', { name: 'Done' }).click();
+  await boss.press('Undo');
+  await said.getByRole('button', { name: 'Done' }).click();
+  await boss.getByText('Nothing to read.').waitFor();
   const other = await phone('other');
   await other.goto(SITE);
   await other.getByRole('button', { name: /^(Accounts & scores|Signed in as)/ }).click();
