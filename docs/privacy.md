@@ -5,7 +5,7 @@ What the code does with what it knows about people. The [privacy policy](https:/
 ## Where you are
 
 - Locations are only sent while a game is running.
-- The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed, or has asked for help. It is not hidden in the app: it is not there.
+- The server never sends hunters a runner's live position, unless that runner has stayed outside the zone past the time allowed, has asked for help, or has stayed in one place for too long in a game where the host turned that rule on. It is not hidden in the app: it is not there.
 - A referee, if the host has named one, is the only one who sees everyone live. Everybody can read who that is before the game starts.
 - Somebody who only has the code sees no positions, pings or routes.
 - Without signal, a phone keeps where you went and sends it once the signal is back. That fills the gap in the replay and in your distance, and nobody is caught or shown to hunters by it. In a game on **Poor signal**, standing at an objective or beside a caught friend also counts afterwards.

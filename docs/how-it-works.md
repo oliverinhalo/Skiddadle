@@ -18,7 +18,7 @@ One Cloudflare Worker serves the website and the game. Each game is a [Durable O
 
 ## Who decides
 
-The server does. Phones send where they are and what was tapped. The server works out pings, catches and the zone, and sends each phone only what that player may know. A runner's live position never goes to a hunter's phone, unless that runner stayed outside the zone for too long or asked for help. So there is nothing in the app to dig up.
+The server does. Phones send where they are and what was tapped. The server works out pings, catches and the zone, and sends each phone only what that player may know. A runner's live position never goes to a hunter's phone, unless that runner stayed outside the zone for too long, asked for help, or stayed in one place for too long where the host turned that rule on. So there is nothing in the app to dig up.
 
 Somebody who only has the code sees no positions, pings or routes. They need to have been in the game from the start, or be given a side by the host.
 
