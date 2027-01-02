@@ -36,6 +36,8 @@ import {
   type Noise,
   TRY_EVERY,
   LOW_BATTERY,
+  LINGER_RANGE,
+  LINGER_WARNING,
   OBJECTIVES_OPEN,
   OBJECTIVE_HOLD,
   OBJECTIVE_RANGE,
@@ -190,6 +192,10 @@ export interface Player {
   pings: Ping[];
   outsideSince: number | null;
   exposed: boolean;
+  /** Where runners have to keep moving: the place they are in, since when, and whether they have been told. `quiet` is while nothing is heard from them. */
+  stay: (LatLng & { since: number; told: boolean; quiet: boolean }) | null;
+  /** They stayed there for too long, so hunters see them. */
+  lingers: boolean;
   misses: number;
   lockedUntil: number;
   saidAt: number;
@@ -425,6 +431,8 @@ export class Game {
     for (const p of d.players) {
       p.mark ??= null;
       p.lead ??= null;
+      p.stay ??= null;
+      p.lingers ??= false;
       p.took ??= p.wroteAt ??= p.askedAt ??= 0;
       p.wait ??= null;
       p.safeUntil ??= p.rescues ??= 0;
@@ -692,6 +700,8 @@ export class Game {
       pings: [],
       outsideSince: null,
       exposed: false,
+      stay: null,
+      lingers: false,
       misses: 0,
       lockedUntil: 0,
       saidAt: 0,
@@ -735,11 +745,11 @@ export class Game {
 
   setOnline(id: string, online: boolean, now: number) {
     const p = this.player(id);
-    if (!p) return;
+    // Whoever left, or was removed, comes back as somebody new.
+    if (!p || p.left) return;
     if (online) this.heardFrom(p, now);
     if (p.online === online) return;
     p.online = online;
-    if (online) p.left = false;
     p.offlineAt = online ? 0 : now;
     // The host left while everyone else's phone was asleep.
     const host = this.player(this.d.hostId);
@@ -1672,6 +1682,7 @@ export class Game {
     this.moveGrabs(now);
     if (!this.running) return;
     this.checkEdges(dt * 1000, now);
+    this.checkStays(dt * 1000, now);
     this.checkWin(now);
   }
 
@@ -1719,6 +1730,7 @@ export class Game {
     for (const p of d.players) {
       if (p.caughtAt !== null) p.caughtAt += by;
       if (p.outsideSince !== null) p.outsideSince += by;
+      if (p.stay) p.stay.since += by;
       p.trackedAt += by;
       p.lockedUntil += by;
       p.safeUntil += by;
@@ -1974,6 +1986,43 @@ export class Game {
         }
         this.dirty = true;
       }
+    }
+  }
+
+  /** In a game where runners have to keep moving. Pacing up and down in the same place is staying there. */
+  private checkStays(ms: number, now: number) {
+    const limit = this.d.settings.linger * 60_000;
+    if (!limit) return;
+    for (const p of this.having('runner')) {
+      const { fix, stay } = p;
+      if (!fix) continue;
+      if (!stay || distance(stay, fix) > LINGER_RANGE) {
+        if (p.lingers) this.tell({ kind: 'movedOn' }, (q) => q === p);
+        if (stay?.told) this.dirty = true;
+        p.lingers = false;
+        p.stay = { lat: fix.lat, lng: fix.lng, since: now, told: false, quiet: false };
+        continue;
+      }
+      // They may have moved on by now, with a phone that cannot say so.
+      if (now - fix.at > HOLD_FRESH) {
+        stay.since = Math.min(now, stay.since + ms);
+        stay.quiet = true;
+        continue;
+      }
+      // Their own phone counts as well, and should have the same time left.
+      if (stay.quiet && stay.told) this.fresh.add(p.id);
+      stay.quiet = false;
+      const left = stay.since + limit - now;
+      if (!stay.told && left <= Math.min(LINGER_WARNING, limit / 2)) {
+        stay.told = true;
+        this.tell({ kind: 'lingering' }, (q) => q === p);
+        this.dirty = true;
+      }
+      if (p.lingers || left > 0) continue;
+      p.lingers = true;
+      this.tell({ kind: 'exposed', id: p.id, lingers: true }, (q) => q === p || q.role !== 'runner');
+      this.note({ kind: 'exposed', id: p.id, lingers: true }, now);
+      this.dirty = true;
     }
   }
 
@@ -2488,9 +2537,9 @@ export class Game {
   private standStill() {
     const { d } = this;
     for (const p of d.players) {
-      if (p.outsideSince === null) continue;
-      p.outsideSince = null;
-      p.exposed = false;
+      if (p.outsideSince === null && !p.stay) continue;
+      p.outsideSince = p.stay = null;
+      p.exposed = p.lingers = false;
       this.dirty = true;
     }
     if (!d.drop) return;
@@ -2669,8 +2718,8 @@ export class Game {
     p.armed = null;
     p.decoyAt = null;
     p.pings = [];
-    p.outsideSince = null;
-    p.exposed = false;
+    p.outsideSince = p.stay = null;
+    p.exposed = p.lingers = false;
     p.powerups = { ghost: 0, decoy: 0, scan: 0 };
     p.lead = null;
     this.unask(p.id);
@@ -2760,8 +2809,8 @@ export class Game {
     // Getting away takes every objective, also when the host ends it early or the hunters go home.
     const left = !!d.objectives && d.objectives.taken < d.objectives.total;
     for (const p of d.players) {
-      p.exposed = false;
-      p.outsideSince = null;
+      p.exposed = p.lingers = false;
+      p.outsideSince = p.stay = null;
       if (p.wait) p.tag = '';
       p.wait = null;
       p.safeUntil = 0;
@@ -3042,7 +3091,7 @@ export class Game {
 
   /**
    * The one place that decides who sees whom live. Hunters never get a runner here
-   * unless that runner stayed outside the zone past the grace period, or asked for help.
+   * unless that runner stayed outside the zone past the grace period or in one place for too long, or asked for help.
    * Nor does a caught one, even while waiting to be set free: a hunter may be looking at their phone.
    */
   private canSeeLive(viewer: Player, target: Player): boolean {
@@ -3052,7 +3101,7 @@ export class Game {
     if (this.referee(viewer)) return true;
     if (target.role === 'hunter') return this.side(viewer) !== 'runner' || this.d.settings.huntersLive;
     if (viewer.role === 'runner') return this.d.settings.runnersTogether && this.mates(viewer, target);
-    return target.exposed && !viewer.wait;
+    return (target.exposed || target.lingers) && !viewer.wait;
   }
 
   private canSeePings(viewer: Player, target: Player): boolean {
@@ -3166,6 +3215,7 @@ export class Game {
         armed: viewer.armed,
         lastPing: viewer.role === 'runner' ? (viewer.pings[0] ?? null) : null,
         outsideSince: viewer.outsideSince,
+        lingers: viewer.stay?.told ? { lat: viewer.stay.lat, lng: viewer.stay.lng, until: viewer.stay.since + d.settings.linger * 60_000 } : null,
         lead: viewer.role === 'hunter' && d.settings.compassOnly ? viewer.lead : null,
         safeUntil: viewer.safeUntil > (d.pause?.at ?? now) ? viewer.safeUntil : null,
         grab: viewer.grab,
@@ -3188,7 +3238,8 @@ export class Game {
         gps: p.gps,
         bot: p.bot,
         lost: d.phase === 'active' && p.role !== 'out' && !!p.lost,
-        exposed: p.exposed,
+        exposed: p.exposed || p.lingers,
+        ...(p.lingers && !p.exposed && { lingers: true }),
         catches: p.catches,
         distance: d.phase === 'ended' ? Math.round(p.distance) : 0,
         waiting: !!p.wait,

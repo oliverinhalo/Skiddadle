@@ -158,7 +158,7 @@ describe('the log in words', () => {
       { kind: 'taken', id: 'Bob', left: 2 }, { kind: 'taken', id: 'Cat', left: 0 },
       { kind: 'side', id: 'Cat', role: 'hunter' }, { kind: 'side', id: 'Cat', role: 'out' }, { kind: 'left', id: 'Zed' },
       { kind: 'scan', id: 'Ada' }, { kind: 'ghost', id: 'Bob' }, { kind: 'decoy', id: 'Bob' },
-      { kind: 'exposed', id: 'Bob' }, { kind: 'exposed', id: 'Bob', off: true }, { kind: 'looted', id: 'Bob', what: 'ghost' },
+      { kind: 'exposed', id: 'Bob' }, { kind: 'exposed', id: 'Bob', off: true }, { kind: 'exposed', id: 'Bob', lingers: true }, { kind: 'looted', id: 'Bob', what: 'ghost' },
       { kind: 'paused', id: 'Ada', help: false }, { kind: 'paused', id: 'Bob', help: true }, { kind: 'resumed' }, { kind: 'wiped', team: 1 },
       { kind: 'quiet', id: 'Bob' }, { kind: 'heard', id: 'Bob' },
     ])).toEqual([
@@ -168,7 +168,7 @@ describe('the log in words', () => {
       'Bob took an objective, 2 to go', 'Cat took an objective, the last one',
       'Cat was made a hunter by the host', 'Cat was taken out by the host', 'Someone left',
       'Ada used a scan', 'Bob slipped a ping', 'Bob sent the hunters to a decoy',
-      'Bob was outside the zone, for hunters to see', 'Bob was somewhere off limits, for hunters to see', 'Bob took the supply drop: a ghost',
+      'Bob was outside the zone, for hunters to see', 'Bob was somewhere off limits, for hunters to see', 'Bob stayed in one place for too long, for hunters to see', 'Bob took the supply drop: a ghost',
       'Ada paused the game', 'Bob asked for help', 'The game went on', 'Everyone in The Badgers was caught',
       'Bob lost signal', 'Bob had signal again',
     ]);

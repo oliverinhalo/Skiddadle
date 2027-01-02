@@ -98,6 +98,7 @@ export function liveView(s: StateMsg, me: LatLng | null, live: LivePositions, no
     const orElse = game.settings.penalty === 'out' ? 'or you are caught' : 'or hunters will see you live';
     return say(back?.off ? 'Off limits' : 'Get back in the zone', seen ? and(go, 'Hunters can see you live') : `${go || 'Hurry'}, ${orElse}`, true);
   }
+  if (you.lingers) return say('Move on', at < you.lingers.until ? 'If you stay here, hunters will see you live' : 'Hunters can see you live until you do', true);
   // The lock screen is easily read by a hunter, so it does not say how a rescue is going.
   if (amWaiting(s)) return say('Stay where you are', `You are caught. A friend can set you free. ${runners}`);
   if (you.role === 'out') return say(runners, amReferee(s) ? 'You are the referee' : 'You are out of this one. Watch the hunt');

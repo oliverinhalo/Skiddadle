@@ -24,6 +24,7 @@ export function watchOver({ game, players }: Pick<StateMsg, 'game' | 'players'>,
     const trouble = p.lost ? 'Signal lost'
       : !p.bot && p.gps !== 'ok' ? 'Location off'
       : edge && edge.metres < -Math.min(20, l[2] / 2) ? (edge.off ? 'Off limits' : 'Outside the zone')
+      : p.lingers ? 'Not moving'
       : p.battery !== null ? `Battery ${p.battery}%`
       : null;
     return { p, at, trouble };

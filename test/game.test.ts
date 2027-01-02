@@ -72,6 +72,16 @@ describe('lobby', () => {
     expect(game.join('Cat', undefined, now).name).toBe('Cat 2');
   });
 
+  it('does not let somebody who was removed back in by a phone that still has a line', () => {
+    begin();
+    send(ada, { t: 'kick', id: cat.id });
+    game.setOnline(cat.id, true, now);
+    expect(game.player(cat.id)).toMatchObject({ online: false, left: true, role: 'out' });
+    const again = game.join('Cat', undefined, now);
+    expect(again.id).not.toBe(cat.id);
+    expect(again.role).toBe('out');
+  });
+
   it('lets only the host change things', () => {
     expect(() => send(bob, { t: 'start' })).toThrow(Refused);
     expect(() => send(bob, { t: 'settings', patch: { duration: 5 } })).toThrow(Refused);

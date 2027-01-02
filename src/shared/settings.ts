@@ -34,6 +34,8 @@ export interface Settings {
   /** Seconds outside the zone before the penalty lands. */
   grace: number;
   penalty: 'reveal' | 'out';
+  /** Minutes a runner can stay in one place. After that hunters see them live, until they move on. 0 is as long as they like. */
+  linger: number;
   /** Uses of each power-up per player. 0 turns them off. */
   powerups: number;
   /** Supply drops land during the game, and the first player there gets a power-up. */
@@ -73,6 +75,7 @@ export const DEFAULTS: Settings = {
   vip: false,
   grace: 20,
   penalty: 'reveal',
+  linger: 0,
   powerups: 1,
   drops: true,
   objectives: 0,
@@ -94,6 +97,7 @@ export const RANGES = {
   shrinks: [0, 8],
   finalPct: [5, 80],
   grace: [5, 120],
+  linger: [0, 30],
   powerups: [0, 5],
   objectives: [0, 12],
   teams: [0, TEAM_NAMES.length],
@@ -166,7 +170,7 @@ export const vipOn = (s: Settings) => s.vip && !s.teams && !infectionOn(s);
 
 /** A house has no zone to draw, and nothing in it has a place on a map. */
 function tidyIndoors(s: Settings) {
-  Object.assign(s, { shrinks: 0, objectives: 0, drops: false, compassOnly: false, questions: false, autoCatch: false, rescue: s.play === 'freeze' });
+  Object.assign(s, { shrinks: 0, linger: 0, objectives: 0, drops: false, compassOnly: false, questions: false, autoCatch: false, rescue: s.play === 'freeze' });
   if (s.play === 'hide') return;
   s.infection = false;
   if (s.play === 'freeze') return;

@@ -770,6 +770,7 @@ export class GameRoom extends DurableObject<Env> {
     if (settings.infection) modes.push('infection');
     if (settings.autoCatch) modes.push('automatic catches');
     if (settings.swap) modes.push('sides change');
+    if (settings.linger) modes.push('keep moving');
     if (settings.patchy) modes.push('poor signal');
 
     // All of it before anything is sent, because the next round may begin meanwhile.

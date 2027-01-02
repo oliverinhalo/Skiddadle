@@ -66,6 +66,8 @@ export interface PublicPlayer {
   lost: boolean;
   /** Outside the zone too long, so visible live. */
   exposed: boolean;
+  /** That is because they stayed in one place, and not outside the zone. */
+  lingers?: true;
   catches: number;
   distance: number;
   /** Caught, but a free runner can still set them free. Their role is `out` until then. */
@@ -152,6 +154,8 @@ export interface You {
   armed: 'ghost' | 'decoy' | null;
   lastPing: Ping | null;
   outsideSince: number | null;
+  /** Runners who have to keep moving: the place they have been in for too long, and when hunters see them live. Null while there is time. */
+  lingers: (LatLng & { until: number }) | null;
   /** Hunters in a compass-only game: the way to the nearest runner, as of the last ping. */
   lead: Lead | null;
   /** Just set free, so nobody can catch you until this time, and you cannot set anyone free. */
@@ -344,7 +348,9 @@ export type GameEvent =
   | { kind: 'found'; id: string }
   /** `off` is whether they are somewhere that is off limits, and not outside the zone itself. */
   | { kind: 'outside'; off?: true }
-  | { kind: 'exposed'; id: string; off?: true }
+  | { kind: 'exposed'; id: string; off?: true; lingers?: true }
+  /** Only to that runner: they have to move on soon, and then that hunters no longer see them live. */
+  | { kind: 'lingering' | 'movedOn' }
   | { kind: 'zone'; stage: number }
   | { kind: 'paused'; id: string; help: boolean }
   | { kind: 'resumed' }
@@ -429,7 +435,7 @@ export type Happening =
   | { kind: 'vip'; id: string }
   /** Nothing was heard from their phone for a while, and then it was back. */
   | { kind: 'quiet' | 'heard'; id: string }
-  | { kind: 'exposed'; id: string; off?: true }
+  | { kind: 'exposed'; id: string; off?: true; lingers?: true }
   | { kind: 'looted'; id: string; what: PowerUp }
   | { kind: 'paused'; id: string; help: boolean }
   | { kind: 'wiped'; team: number }
@@ -612,6 +618,10 @@ export const BOT_TAG_RANGE = 25;
 /** How close you must be to pick up a supply drop, in metres. */
 export const DROP_RANGE = 20;
 /** How close a runner must stay to an objective, in metres, and for how long. */
+/** Where runners have to keep moving: how many metres from where they were is somewhere else, and how long before it is too late they hear. */
+export const LINGER_RANGE = 30;
+export const LINGER_WARNING = 60_000;
+
 export const OBJECTIVE_RANGE = 25;
 export const OBJECTIVE_HOLD = 15_000;
 export const OBJECTIVES_OPEN = 3;
