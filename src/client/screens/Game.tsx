@@ -4,6 +4,7 @@ import { followAlarm } from '../alarm';
 import { keepAwake } from '../awake';
 import { useLowBattery } from '../battery';
 import { type GameEvent, LOW_BATTERY, type Proof, SAYINGS, type StateMsg, wonBy } from '../../shared/protocol';
+import { MORE_TIME } from '../../shared/settings';
 import { type Zone, inPlay, stepOut, zoneCenter } from '../../shared/zone';
 import { offset } from '../../shared/geo';
 import { followBackground, useBackground } from '../background';
@@ -270,6 +271,9 @@ function announce(e: GameEvent, s: StateMsg) {
     case 'resumed':
       play('go');
       return say('The game is back on');
+    case 'longer':
+      play('go');
+      return say(`${mine(e.id) ? 'You' : name(e.id)} added ${MORE_TIME} minutes`);
     case 'ok':
       play('back');
       return say(mine(e.id) ? 'Glad you are OK' : `${name(e.id)} is OK`);

@@ -151,6 +151,10 @@ export const playersNeeded = (s: Settings) => (s.play === 'sardines' ? 3 : 2);
 /** At most one a minute, so that a short game with a lot of them can still be won. */
 export const objectivesFor = (s: Settings) => Math.min(s.objectives, s.duration);
 
+/** Minutes that the host can add to a game that is on, as often as the longest game allows. */
+export const MORE_TIME = 5;
+export const mayBeLonger = ({ hideUntil, endsAt }: { hideUntil: number; endsAt: number }) => endsAt - hideUntil + MORE_TIME * 60_000 <= RANGES.duration[1] * 60_000;
+
 /** Nobody hunts against their own team. */
 export const infectionOn = (s: Settings) => s.infection && !s.teams;
 

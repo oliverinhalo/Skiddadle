@@ -357,6 +357,15 @@ export function planZone(
 }
 
 /** Only the current and next circle are ever exposed, so nobody can plan for the last one. */
+/** The game ends later. What everyone has been told about the zone stays, and the shrinks after that are spread over the new time. */
+export function stretchPlan(plan: ZonePlan, now: number, endAt: number, newEnd: number) {
+  const coming = plan.windows.filter((w) => w.reveal > now);
+  if (!coming.length) return;
+  const from = coming[0].reveal;
+  const later = (at: number) => from + (at - from) * ((newEnd - from) / (endAt - from));
+  for (const w of coming) Object.assign(w, { reveal: later(w.reveal), start: later(w.start), end: later(w.end) });
+}
+
 export function zoneStateAt(plan: ZonePlan, now: number): ZoneState {
   const stages = plan.windows.length;
   if (!stages) {

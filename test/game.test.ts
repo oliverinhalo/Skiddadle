@@ -3,7 +3,7 @@ import { Game, type Player, Refused } from '../src/server/game';
 import { type LatLng, distance, offset } from '../src/shared/geo';
 import { type ClientMsg, type GameEvent, HOUSE_RULES_LENGTH, LINES_KEPT, OBJECTIVES_OPEN, PLAN_AHEAD } from '../src/shared/protocol';
 import { type Ask } from '../src/shared/questions';
-import { DEFAULTS, type Settings, huntersAmong, huntersFor, mergeSettings, objectivesFor, rescueOn, vipOn } from '../src/shared/settings';
+import { DEFAULTS, type Settings, huntersAmong, huntersFor, mayBeLonger, mergeSettings, objectivesFor, rescueOn, vipOn } from '../src/shared/settings';
 import { insideBase } from '../src/shared/zone';
 
 const CENTER = { lat: 51.5073, lng: -0.1657 };
@@ -1205,6 +1205,83 @@ describe('talking to everyone', () => {
     send(cat, { t: 'kick', id: dan.id });
     send(cat, { t: 'kick', id: bob.id });
     expect(game.d.floor).toEqual({ speakers: [], asking: [] });
+  });
+});
+
+describe('five more minutes', () => {
+  const MIN = 60_000;
+
+  it('gives everyone more time, when the host says so', () => {
+    expect(() => send(ada, { t: 'longer' })).not.toThrow();
+    expect(game.d.endsAt).toBe(0);
+    begin({ shrinks: 0 });
+    wait(60);
+    const end = game.d.endsAt;
+    expect(() => send(bob, { t: 'longer' })).toThrow('Only the host');
+    send(ada, { t: 'longer' });
+    expect(view(bob).game.endsAt).toBe(end + 5 * MIN);
+    expect(kinds(bob)).toContain('longer');
+    expect(game.log().at(-1)).toEqual({ kind: 'longer', id: ada.id, at: now });
+    while (now < end + 4 * MIN) {
+      for (const p of [ada, bob, cat]) go(p, p.fix!);
+      wait(1);
+    }
+    expect(game.running).toBe(true);
+    wait(61);
+    expect(game.d).toMatchObject({ phase: 'ended', winner: 'runners' });
+    send(ada, { t: 'longer' });
+    expect(game.d.phase).toBe('ended');
+  });
+
+  it('spreads the shrinks to come over it, and leaves the one that everybody has seen', () => {
+    begin({ shrinks: 4, duration: 10 });
+    // In the second of five parts, before it shrinks.
+    wait(30 + 150);
+    const { plan } = game.d;
+    const was = structuredClone(plan!.windows), circles = structuredClone(plan!.circles), end = game.d.endsAt;
+    const seen = view(bob).game.live;
+    send(ada, { t: 'longer' });
+    expect(view(bob).game.live).toEqual(seen);
+    const windows = game.d.plan!.windows;
+    expect(windows.slice(0, 2)).toEqual(was.slice(0, 2));
+    expect(windows[2].reveal).toBe(was[1].end);
+    // Three parts of two minutes have become three of eleven thirds.
+    for (const w of windows.slice(2)) expect(w.end - w.reveal).toBeCloseTo((11 / 3) * MIN, -2);
+    expect(end + 5 * MIN - windows[3].end).toBeCloseTo((11 / 3) * MIN, -2);
+    expect(game.d.plan!.circles).toEqual(circles);
+  });
+
+  it('works while the game is stopped as it does a moment before', () => {
+    const ends = [false, true].map((stopped) => {
+      now = 1_700_000_000_000;
+      game = new Game(Game.create('BCDFG', 'key', false, now), seeded(7));
+      [ada, bob, cat] = ['Ada', 'Bob', 'Cat'].map((name, i) => game.join(name, i ? undefined : 'key', now));
+      begin({ shrinks: 4, swap: 10 });
+      wait(200);
+      expect(game.d.swapAt).toBe(0);
+      if (stopped) {
+        send(ada, { t: 'pause' });
+        wait(300);
+      }
+      send(ada, { t: 'longer' });
+      if (stopped) send(ada, { t: 'carryOn' });
+      const by = stopped ? 300_000 : 0;
+      // There is time again for the sides to change.
+      expect(game.d.swapAt).toBeGreaterThan(0);
+      return [game.d.endsAt, game.d.swapAt, ...game.d.plan!.windows.flatMap((w) => [w.reveal, w.start, w.end])].map((at) => Math.round(at - by));
+    });
+    expect(ends[1]).toEqual(ends[0]);
+  });
+
+  it('stops at the longest a game can be', () => {
+    begin({ duration: 170 });
+    wait(31);
+    send(ada, { t: 'longer' });
+    expect(mayBeLonger(view(ada).game)).toBe(true);
+    send(ada, { t: 'longer' });
+    expect(mayBeLonger(view(ada).game)).toBe(false);
+    expect(() => send(ada, { t: 'longer' })).toThrow('as long as a game can be');
+    expect(game.d.endsAt - game.d.hideUntil).toBe(180 * MIN);
   });
 });
 

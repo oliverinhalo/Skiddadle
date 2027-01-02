@@ -1,5 +1,5 @@
 import type { LogEntry, PowerUp, Proof, PublicPlayer, Role } from '../shared/protocol';
-import type { Play } from '../shared/settings';
+import { MORE_TIME, type Play } from '../shared/settings';
 import type { Team } from '../shared/teams';
 import { listed } from './listed';
 import { clock } from './ui/format';
@@ -111,6 +111,7 @@ export function logLines(round: Round<Named> & {
       case 'looted': return { text: `${name(e.id)} took the supply drop: ${PRIZE[e.what]}`, side: e.what === 'scan' ? 'hunter' : 'runner' };
       case 'paused': return { text: e.help ? `${name(e.id)} asked for help` : `${name(e.id)} paused the game` };
       case 'resumed': return { text: 'The game went on' };
+      case 'longer': return { text: `${name(e.id)} added ${MORE_TIME} minutes` };
       case 'wiped': return { text: `Everyone in ${round.teams?.[e.team]?.name ?? 'one team'} was caught` };
       case 'it': return e.by ? { text: `${name(e.by)} tagged ${name(e.id)}`, side: 'hunter', big: true } : { text: `${name(e.id)} was it next`, side: 'hunter' };
       case 'spotted': return { text: `${name(e.id)} found them, ${e.left === 1 ? 'one' : e.left} still looking`, side: 'runner', big: true };

@@ -73,7 +73,7 @@ import {
 } from '../shared/protocol';
 import { type Notice, cleanPush } from './push';
 import { ASKS, ASKS_EACH, type Ask, type Asking, type Clue, askRange, isYes, mayBe } from '../shared/questions';
-import { DEFAULTS, type Settings, huntersAmong, huntersFor, infectionOn, mergeSettings, objectivesFor, playersNeeded, rescueOn, vipOn } from '../shared/settings';
+import { DEFAULTS, MORE_TIME, type Settings, huntersAmong, huntersFor, infectionOn, mayBeLonger, mergeSettings, objectivesFor, playersNeeded, rescueOn, vipOn } from '../shared/settings';
 import { TEAM_NAMES, type Team, newTeams } from '../shared/teams';
 import {
   type Zone,
@@ -89,6 +89,7 @@ import {
   planZone,
   roomiest,
   stepOut,
+  stretchPlan,
   zoneStateAt,
 } from '../shared/zone';
 import { wayRound } from './wayRound';
@@ -1009,6 +1010,22 @@ export class Game {
         if (!this.running) return;
         this.end(this.having('runner').length ? 'runners' : 'hunters', now);
         break;
+      case 'longer': {
+        host();
+        // Once time is up it only waits for word from phones without signal.
+        if (!this.running || this.timeUp(now)) return;
+        if (!mayBeLonger(d)) throw new Refused('This is as long as a game can be.');
+        const end = d.endsAt + MORE_TIME * 60_000;
+        // Nothing has moved since the game was stopped.
+        const at = d.pause?.at ?? now;
+        if (d.plan) stretchPlan(d.plan, at, d.endsAt, end);
+        d.endsAt = end;
+        // There was no time left for it.
+        if (!d.swapAt) this.restartSwap(at);
+        this.tell({ kind: 'longer', id });
+        this.note({ kind: 'longer', id }, now);
+        break;
+      }
       case 'again':
         host();
         if (d.phase !== 'ended') return;
