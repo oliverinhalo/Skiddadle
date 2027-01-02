@@ -19,6 +19,7 @@ export function carryOn(state: StateMsg, now: number): StateMsg {
     next.ahead = null;
   }
   if (game.drop && now >= game.drop.until) next.drop = null;
+  if (game.surprise && now >= game.surprise.until) next.surprise = null;
   // Nobody here knows whether sides changed then, or whether somebody was caught before that.
   if (game.swapAt && now >= game.swapAt) next.swapAt = 0;
   // Once time is up nobody has to get back in the zone any more, or anywhere else.

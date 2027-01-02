@@ -14,7 +14,7 @@ export const amWaiting = ({ you, players }: Pick<StateMsg, 'you' | 'players'>) =
 export const mySide = (s: Pick<StateMsg, 'you' | 'players'>): Role => (amWaiting(s) ? 'runner' : s.you.role);
 
 /** For whoever is on the move. Someone who has to stay where they are has no map to see it on. */
-const AFOOT = new Set<GameEvent['kind']>(['pinged', 'ghosted', 'zone', 'closing', 'dropped', 'looted', 'exposed', 'marked']);
+const AFOOT = new Set<GameEvent['kind']>(['pinged', 'ghosted', 'zone', 'closing', 'dropped', 'looted', 'surprise', 'fogged', 'exposed', 'marked']);
 export const isNews = (e: Pick<GameEvent, 'kind'>, s: Pick<StateMsg, 'you' | 'players'>) => !amWaiting(s) || !AFOOT.has(e.kind);
 
 /** The server's own rule, which forgives a phone that is not sure where it is. */

@@ -37,6 +37,11 @@ export const IDEAS: { name: string; what: string; settings: Partial<Settings> }[
     what: 'Nobody is on the map live, not even the hunters. Both sides only get pings of each other.',
     settings: { duration: 20, pingEvery: 60, huntersLive: false, runnersTogether: false },
   },
+  {
+    name: 'Chaos',
+    what: 'Every few minutes something happens to everyone: the lights go on, fog comes up, or hunters vanish.',
+    settings: { duration: 20, pingEvery: 60, surprises: true, powerups: 2 },
+  },
 ];
 
 /** What is about the people and the place, and not about the game, stays as the host has it. */

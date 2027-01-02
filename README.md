@@ -82,6 +82,7 @@ The host sets these in the lobby. Most are under **More rules**, and everyone se
 | **Keep moving** | 20 min | Stay in one place for 3 minutes and hunters see you live until you move on |
 | **Last one standing** | 20 min | The zone closes to almost nothing. Step outside and you are caught, and whoever is caught hunts |
 | **Blackout** | 20 min | Nobody is on the map live, not even the hunters. Both sides only get pings of each other |
+| **Chaos** | 20 min | Every few minutes something happens to everyone: the lights go on, fog comes up, or hunters vanish |
 
 ### Rules
 
@@ -104,6 +105,7 @@ The host sets these in the lobby. Most are under **More rules**, and everyone se
 | Sides change if nobody is caught for | Never, or 1 to 30 min | Never | A hunter and a runner change places |
 | Power-ups each | Off, or 1 to 5 | 1 | |
 | Supply drops | On or off | On | A power-up lands in the zone, and the first one there gets it |
+| Surprises | On or off | Off | Every few minutes something happens to everyone at once. Hunters see every runner live for 20 seconds, hunters vanish from the map for a minute, fog hides everyone from a ping, or everyone gets a power-up |
 | Write down what people say | On or off | On | What is said also comes up as text, for whoever has the sound off |
 
 ### Ways to change the game

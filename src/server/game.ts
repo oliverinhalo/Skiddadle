@@ -15,6 +15,7 @@ import {
   GRAB_HOLD,
   GRAB_RANGE,
   type GameEvent,
+  type GameView,
   type Gps,
   type Happening,
   LAST_TEAM,
@@ -55,11 +56,13 @@ import {
   type Role,
   SAID_LENGTH,
   SAYINGS,
+  SURPRISE_LASTS,
   SWAP_SAFE,
   type Saying,
   type Sent,
   type Side,
   type StateMsg,
+  type Surprise,
   TAG_SAFE,
   TOUCH_DBM,
   TRAIL_PART,
@@ -297,6 +300,10 @@ export interface GameData {
   nextPing: number;
   drop: Drop | null;
   nextDrop: number;
+  surprise: GameView['surprise'];
+  nextSurprise: number;
+  /** So that the same thing does not happen twice in a row. */
+  lastSurprise: Surprise | null;
   /** Last zone stage announced, and last one announced as closing. */
   stageSeen: number;
   closingSeen: number;
@@ -428,6 +435,9 @@ export class Game {
     d.swapAt ??= 0;
     d.winners ??= null;
     d.turns ??= [];
+    d.surprise ??= null;
+    d.lastSurprise ??= null;
+    d.nextSurprise ??= 0;
     for (const p of d.players) {
       p.mark ??= null;
       p.lead ??= null;
@@ -475,6 +485,9 @@ export class Game {
       nextPing: 0,
       drop: null,
       nextDrop: 0,
+      surprise: null,
+      nextSurprise: 0,
+      lastSurprise: null,
       stageSeen: 0,
       closingSeen: 0,
       winner: null,
@@ -1452,6 +1465,8 @@ export class Game {
     d.turns = [];
     d.drop = null;
     d.nextDrop = d.hideUntil + this.dropEvery;
+    d.surprise = d.lastSurprise = null;
+    d.nextSurprise = s.surprises ? d.hideUntil + this.untilSurprise() : 0;
     d.stageSeen = 0;
     d.closingSeen = 0;
     d.winner = null;
@@ -1670,11 +1685,13 @@ export class Game {
 
     this.moveSwap(now);
     if (now >= d.nextPing) {
-      this.ping(now);
+      if (d.surprise?.what === 'fog') this.skipPing();
+      else this.ping(now);
       this.planPing(now);
     }
     this.announceZone(now);
     this.moveDrops(now);
+    this.moveSurprises(now);
     this.moveObjectives(dt * 1000, now);
     if (!this.running) return;
     this.moveRescues(dt * 1000, now);
@@ -1714,6 +1731,8 @@ export class Game {
     d.endsAt += by;
     d.nextPing += by;
     d.nextDrop += by;
+    d.nextSurprise += by;
+    if (d.surprise) d.surprise = { ...d.surprise, until: d.surprise.until + by };
     if (d.swapAt) d.swapAt += by;
     if (d.drop) {
       d.drop.at += by;
@@ -1778,6 +1797,47 @@ export class Game {
     this.tell({ kind: 'looted', side, id: p.id, what }, own);
     this.tell({ kind: 'looted', side, id: null, what: null }, (q) => !own(q));
     this.note({ kind: 'looted', id: p.id, what }, now);
+    this.dirty = true;
+  }
+
+  // ---- surprises ---------------------------------------------------------------
+
+  /** Four or five a game, and nobody can tell when. */
+  private untilSurprise() {
+    return Math.round(Math.min(600, Math.max(60, this.d.settings.duration * 12)) * (700 + 600 * this.random()));
+  }
+
+  private moveSurprises(now: number) {
+    const { d } = this;
+    if (d.surprise && d.surprise.what !== 'fog' && now >= d.surprise.until) {
+      d.surprise = null;
+      this.dirty = true;
+    }
+    if (!d.settings.surprises || now < d.nextSurprise) return;
+    d.nextSurprise = now + this.untilSurprise();
+    // The last minute is exciting enough, and two at once are too much to follow.
+    if (d.endsAt - now < 60_000 || d.surprise) return;
+    const { compassOnly, questions, huntersLive } = d.settings;
+    const can: Surprise[] = ['gift'];
+    if (d.nextPing < d.endsAt) can.push('fog');
+    // Where hunters get no spots at all, this would be the end of it.
+    if (!compassOnly && !questions) can.push('lights');
+    if (huntersLive) can.push('vanish');
+    const other = can.filter((it) => it !== d.lastSurprise);
+    const what = other[Math.floor(this.random() * other.length)] ?? 'gift';
+    d.lastSurprise = what;
+    if (what === 'gift') {
+      for (const p of d.players) if (p.role !== 'out') p.powerups[p.role === 'hunter' ? 'scan' : this.random() < 0.5 ? 'ghost' : 'decoy']++;
+    } else d.surprise = { what, until: what === 'fog' ? d.nextPing : now + SURPRISE_LASTS[what] };
+    this.tell({ kind: 'surprise', what });
+    this.note({ kind: 'surprise', what }, now);
+    this.dirty = true;
+  }
+
+  /** Nobody learns anything from this ping. Whoever had a ghost or a decoy ready for it still has it. */
+  private skipPing() {
+    this.d.surprise = null;
+    this.tell({ kind: 'fogged' });
     this.dirty = true;
   }
 
@@ -2803,6 +2863,7 @@ export class Game {
     d.claims = [];
     d.overtime = null;
     d.swapAt = 0;
+    d.surprise = null;
     this.clockIt(now);
     d.winners = this.champions();
     const earned = new Map<Player, number>();
@@ -3091,7 +3152,8 @@ export class Game {
 
   /**
    * The one place that decides who sees whom live. Hunters never get a runner here
-   * unless that runner stayed outside the zone past the grace period or in one place for too long, or asked for help.
+   * unless that runner stayed outside the zone past the grace period or in one place for too long, or asked for help, or
+   * the lights are on for everyone.
    * Nor does a caught one, even while waiting to be set free: a hunter may be looking at their phone.
    */
   private canSeeLive(viewer: Player, target: Player): boolean {
@@ -3099,9 +3161,10 @@ export class Game {
     if (this.needsHelp(target)) return true;
     if (target.role === 'out') return false;
     if (this.referee(viewer)) return true;
-    if (target.role === 'hunter') return this.side(viewer) !== 'runner' || this.d.settings.huntersLive;
+    const going = this.d.surprise?.what;
+    if (target.role === 'hunter') return this.side(viewer) !== 'runner' || (this.d.settings.huntersLive && going !== 'vanish');
     if (viewer.role === 'runner') return this.d.settings.runnersTogether && this.mates(viewer, target);
-    return (target.exposed || target.lingers) && !viewer.wait;
+    return (target.exposed || target.lingers || going === 'lights') && !viewer.wait;
   }
 
   private canSeePings(viewer: Player, target: Player): boolean {
@@ -3189,6 +3252,7 @@ export class Game {
         endedAt: d.endedAt,
         nextPing: d.nextPing,
         drop: d.drop,
+        surprise: d.surprise,
         objectives: this.objectivesFor(viewer),
         asking: this.askingFor(viewer),
         waiting: this.waitingFor(viewer),
