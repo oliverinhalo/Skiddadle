@@ -149,9 +149,7 @@ export async function paymentsApi(request: Request, env: Env, path: string): Pro
     }
     if (!checkout?.id || !checkout.hosted_checkout_url?.startsWith('https://checkout.sumup.com/')) {
       await accounts.closePayment(id);
-      return json({
-        error: 'SumUp could not start checkout. Confirm your merchant identity is verified and online payments are enabled, then try again.',
-      }, 502);
+      return json({ error: 'The payment page did not open, and nothing was paid. Try again in a few minutes.' }, 502);
     }
     await accounts.setPaymentReference(id, checkout.id, checkout.hosted_checkout_url);
     return json({ url: checkout.hosted_checkout_url });

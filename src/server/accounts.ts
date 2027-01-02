@@ -816,7 +816,11 @@ export class AccountStore extends DurableObject<Env> {
         `SELECT substr(datetime(created_at / 1000, 'unixepoch'), 1, 10) AS day, COUNT(*) AS count
          FROM accounts WHERE verified = 1 GROUP BY day ORDER BY day DESC LIMIT 500`,
       ).toArray(),
-      paymentsReady: true,
+      // Payment pages that SumUp would not open, since the last one that it did.
+      refused: sql.exec<{ total: number }>(
+        `SELECT COUNT(*) AS total FROM payments WHERE status = 'failed' AND provider_ref IS NULL
+         AND created_at > (SELECT COALESCE(MAX(created_at), 0) FROM payments WHERE provider_ref IS NOT NULL)`,
+      ).toArray()[0]?.total ?? 0,
     };
   }
 

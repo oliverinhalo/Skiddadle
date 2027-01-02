@@ -211,7 +211,7 @@ Passes are paid with [SumUp](https://developer.sumup.com/online-payments/checkou
 5. Save it as a secret of the Worker: `npx wrangler secret put SUMUP_API_KEY`. Never put it in a file, in GitHub or in a chat.
 6. Push your change to `main`, or run **Ship** again. Then buy a pass yourself, to see that it arrives.
 
-Change the prices at any time in the admin panel, up to £1,000. SumUp tells the Worker about each payment, and the Worker asks SumUp whether it is true before it hands out the pass. Until payments are set up, accounts and free passes work, and nothing is on sale.
+Change the prices at any time in the admin panel, up to £1,000. SumUp tells the Worker about each payment, and the Worker asks SumUp whether it is true before it hands out the pass. The admin panel tells you when SumUp does not open the payment page for somebody. Until payments are set up, accounts and free passes work, and nothing is on sale.
 
 ## Every option
 

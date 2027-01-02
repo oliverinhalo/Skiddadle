@@ -153,7 +153,7 @@ describe('paying', () => {
     const { buy } = await signUp('down@example.com');
     out.is.paymentsDown = true;
     expect((await api('/api/payments/prices')).body).toMatchObject({ hosting: 'sold' });
-    expect((await buy('game')).status).toBe(502);
+    expect(await buy('game')).toMatchObject({ status: 502, body: { error: expect.stringContaining('nothing was paid') } });
     out.is.paymentsDown = false;
     expect((await buy('game')).status).toBe(200);
   });
